@@ -69,6 +69,9 @@ class RolePermissionSeeder extends Seeder
             'wfh.team_report.create',
             'wfh.team_report.approve',
             'wfh.team_report.reject',
+
+            // Organization management
+            'organization.manage',
         ];
 
         foreach ($permissions as $perm) {
