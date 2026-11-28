@@ -783,3 +783,36 @@ export interface DashboardAttention {
   }>;
   threshold_note: string;
 }
+
+// ── Organization Management (modul organization-management) ─────────
+
+/**
+ * `#/components/schemas/FieldResource` — singleton bidang dari
+ * `GET/PUT /admin/organization/field`. `head` hadir bila relasi di-load;
+ * `teams_count` hanya bila `withCount`.
+ */
+export interface FieldResource {
+  id: number;
+  name: string;
+  head_id: number | null;
+  head?: { id: number; name: string } | null;
+  teams_count?: number;
+}
+
+/** `#/components/schemas/UpdateFieldRequest` — `head_id` null mengosongkan kepala. */
+export interface UpdateFieldInput {
+  name: string;
+  head_id?: number | null;
+}
+
+/**
+ * `#/components/schemas/PickerUser` — baris lean `GET /users` (picker):
+ * hanya id/name/nip/team; `team` null untuk user tanpa tim (kandidat kepala
+ * bidang/ketua — hasil Task 4 backend).
+ */
+export interface PickerUser {
+  id: number;
+  name: string;
+  nip: string | null;
+  team: TeamNested | null;
+}

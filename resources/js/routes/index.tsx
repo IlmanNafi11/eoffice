@@ -43,6 +43,7 @@ const UsersPage = lazy(() => import("@/pages/admin/UsersPage").then((m) => ({ de
 const UserFormPage = lazy(() => import("@/pages/admin/UserFormPage").then((m) => ({ default: m.UserFormPage })));
 const RolesPage = lazy(() => import("@/pages/admin/RolesPage").then((m) => ({ default: m.RolesPage })));
 const SettingsPage = lazy(() => import("@/pages/admin/SettingsPage").then((m) => ({ default: m.SettingsPage })));
+const FieldPage = lazy(() => import("@/pages/admin/FieldPage").then((m) => ({ default: m.FieldPage })));
 
 // Placeholder HomePage dihapus (cutover dashboard T6).
 
@@ -82,6 +83,7 @@ export const router = createBrowserRouter([
           { path: "/admin/users/:userId/edit", element: <UserFormPage /> },
           { path: "/admin/roles", element: <RolesPage /> },
           { path: "/admin/settings", element: <SettingsPage /> },
+          { path: "/organization/field", element: <FieldPage /> }
         ],
       },
     ],

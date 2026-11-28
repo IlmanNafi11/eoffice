@@ -1,0 +1,133 @@
+/**
+ * Test unit modul `@/api/organization` (modul organization-management).
+ * Mengunci kontrak 3 operasi aktif saat ini (field show/update, picker
+ * `GET /users`): bentuk payload JSON, params query, dan pemetaan envelope.
+ */
+import { beforeEach, describe, expect, it } from "vitest";
+import { AxiosError, AxiosHeaders } from "axios";
+import type { AxiosResponse, InternalAxiosRequestConfig } from "axios";
+import { getField, listAssignableUsers, updateField } from "@/api/organization";
+import { httpClient, setAuthToken } from "@/api/client";
+import type { FieldResource } from "@/api/types";
+
+type Recorded = {
+  method?: string;
+  url?: string;
+  headers: AxiosHeaders;
+  params?: unknown;
+  data?: unknown;
+};
+
+const queue: Array<{ status: number; body: unknown }> = [];
+const requests: Recorded[] = [];
+
+function fakeAdapter(config: InternalAxiosRequestConfig) {
+  requests.push({
+    method: config.method,
+    url: config.url,
+    headers: AxiosHeaders.from(config.headers),
+    params: config.params,
+    data: config.data,
+  });
+  const next = queue.shift();
+  if (!next) throw new Error("fakeAdapter: no queued response");
+  const response = {
+    status: next.status,
+    statusText: next.status === 200 ? "OK" : "Error",
+    data: next.body,
+    headers: {},
+    config,
+  } as AxiosResponse;
+  if (next.status >= 200 && next.status < 300) return Promise.resolve(response);
+  return Promise.reject(
+    new AxiosError("Request failed", AxiosError.ERR_BAD_REQUEST, config, {}, response),
+  );
+}
+
+beforeEach(() => {
+  queue.length = 0;
+  requests.length = 0;
+  window.localStorage.clear();
+  setAuthToken(null);
+  httpClient.defaults.adapter = fakeAdapter;
+});
+
+const ok = (body: unknown) => queue.push({ status: 200, body });
+
+const fieldResource: FieldResource = {
+  id: 1,
+  name: "Bidang Aplikasi Dan Informatika",
+  head_id: 12,
+  head: { id: 12, name: "Kepala Bidang" },
+  teams_count: 3,
+};
+
+// Body JSON yang tiba di adapter: axios sudah serialize ke string.
+function jsonBody(i = 0): unknown {
+  const raw = requests[i]?.data;
+  return typeof raw === "string" ? (JSON.parse(raw) as unknown) : raw;
+}
+
+describe("api/organization — field singleton", () => {
+  it("getField membaca envelope {data} dari GET /admin/organization/field", async () => {
+    ok({ success: true, data: fieldResource, message: null });
+
+    const out = await getField();
+
+    expect(requests[0]?.method).toBe("get");
+    expect(requests[0]?.url).toBe("/admin/organization/field");
+    expect(out).toEqual(fieldResource);
+  });
+
+  it("getField tanpa data melempar (requireData — bug backend, bukan null diam)", async () => {
+    ok({ success: true, message: null });
+
+    await expect(getField()).rejects.toThrow("getField");
+  });
+
+  it("updateField mengirim PUT dengan body persis dan membaca resource balik", async () => {
+    ok({ success: true, data: fieldResource, message: "Bidang berhasil diperbarui." });
+
+    const out = await updateField({ name: "Bidang Aplikasi Dan Informatika", head_id: 12 });
+
+    expect(requests[0]?.method).toBe("put");
+    expect(requests[0]?.url).toBe("/admin/organization/field");
+    expect(jsonBody()).toEqual({ name: "Bidang Aplikasi Dan Informatika", head_id: 12 });
+    expect(out).toEqual(fieldResource);
+  });
+
+  it("updateField mengirim head_id null apa adanya (kosongkan kepala bidang)", async () => {
+    ok({ success: true, data: { ...fieldResource, head_id: null, head: null }, message: null });
+
+    await updateField({ name: "Bidang Aplikasi Dan Informatika", head_id: null });
+
+    expect(jsonBody()).toEqual({ name: "Bidang Aplikasi Dan Informatika", head_id: null });
+  });
+});
+
+describe("api/organization — picker user", () => {
+  it("listAssignableUsers membaca envelope {data} dari GET /users tanpa params", async () => {
+    ok({
+      success: true,
+      data: [
+        { id: 12, name: "Kepala Bidang", nip: "198001012023011001", team: null },
+      ],
+      message: null,
+    });
+
+    const out = await listAssignableUsers();
+
+    expect(requests[0]?.method).toBe("get");
+    expect(requests[0]?.url).toBe("/users");
+    expect(requests[0]?.params).toBeUndefined();
+    expect(out).toEqual([
+      { id: 12, name: "Kepala Bidang", nip: "198001012023011001", team: null },
+    ]);
+  });
+
+  it("listAssignableUsers tanpa data melempar (requireData)", async () => {
+    ok({ success: true, message: null });
+
+    await expect(listAssignableUsers()).rejects.toThrow("listAssignableUsers");
+  });
+});
