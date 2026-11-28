@@ -2,13 +2,17 @@
 
 namespace App\Domains\Organization\Http\Controllers;
 
+use App\Domains\Organization\Http\Requests\StoreTeamMembersRequest;
 use App\Domains\Organization\Http\Requests\StoreTeamRequest;
 use App\Domains\Organization\Http\Requests\UpdateTeamRequest;
+use App\Domains\Organization\Http\Resources\TeamDetailResource;
+use App\Domains\Organization\Http\Resources\TeamMemberResource;
 use App\Domains\Organization\Http\Resources\TeamResource;
 use App\Domains\Organization\Repositories\TeamRepositoryInterface;
 use App\Domains\Organization\Services\TeamMembershipService;
 use App\Models\Field;
 use App\Models\Team;
+use App\Models\User;
 use App\Support\Constants\Roles;
 use App\Support\Http\ApiResponse;
 use Illuminate\Database\Eloquent\Collection;
@@ -97,11 +101,18 @@ class TeamController extends Controller
         );
     }
 
+    /**
+     * Detail view: leader, member count and the member list in one round
+     * trip so the detail page needs a single fetch.
+     */
     public function adminShow(Team $team): JsonResponse
     {
         $this->authorize('organization.manage');
 
-        return ApiResponse::ok(new TeamResource($this->loadDetail($team)));
+        $team->load(['leader', 'members:id,name,nip,position,team_id']);
+        $team->loadCount('members');
+
+        return ApiResponse::ok(new TeamDetailResource($team));
     }
 
     public function adminUpdate(UpdateTeamRequest $request, Team $team): JsonResponse
@@ -113,7 +124,7 @@ class TeamController extends Controller
 
             $leaderId = $request->input('leader_id');
 
-            if ($leaderId !== null && $leaderId !== $team->leader_id) {
+            if ($leaderId !== null && (int) $leaderId !== $team->leader_id) {
                 // Moving the new leader in also demotes the old team they
                 // led; that restores the leader∈member invariant.
                 $this->membership->assign($team->id, [(int) $leaderId]);
@@ -140,6 +151,43 @@ class TeamController extends Controller
         $team->delete();
 
         return ApiResponse::deleted();
+    }
+
+    // ----- Membership (permission:organization.manage) -----
+
+    public function membersIndex(Team $team): JsonResponse
+    {
+        $this->authorize('organization.manage');
+
+        return ApiResponse::ok(TeamMemberResource::collection($this->freshMembers($team)));
+    }
+
+    /** Bulk add/move: overwrites each user's team_id from any prior team. */
+    public function membersStore(StoreTeamMembersRequest $request, Team $team): JsonResponse
+    {
+        $this->authorize('organization.manage');
+
+        $this->membership->assign($team->id, $request->input('user_ids'));
+
+        return ApiResponse::ok($this->freshMembers($team), 'Anggota tim berhasil diperbarui.');
+    }
+
+    public function membersDestroy(Team $team, User $user): Response
+    {
+        $this->authorize('organization.manage');
+
+        $this->membership->remove($team->id, $user->id);
+
+        return ApiResponse::deleted();
+    }
+
+    private function freshMembers(Team $team): Collection
+    {
+        return User::query()
+            ->select(['id', 'name', 'nip', 'position', 'team_id'])
+            ->where('team_id', $team->id)
+            ->orderBy('name')
+            ->get();
     }
 
     private function loadDetail(Team $team): Team

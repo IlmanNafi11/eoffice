@@ -62,6 +62,9 @@ Route::middleware(['auth:sanctum', 'password.changed'])->group(function () {
         Route::get('/admin/organization/teams/{team}', [TeamController::class, 'adminShow']);
         Route::put('/admin/organization/teams/{team}', [TeamController::class, 'adminUpdate']);
         Route::delete('/admin/organization/teams/{team}', [TeamController::class, 'adminDestroy']);
+        Route::get('/admin/organization/teams/{team}/members', [TeamController::class, 'membersIndex']);
+        Route::post('/admin/organization/teams/{team}/members', [TeamController::class, 'membersStore']);
+        Route::delete('/admin/organization/teams/{team}/members/{user}', [TeamController::class, 'membersDestroy']);
     });
     // Admin User Management
     Route::middleware('permission:user.manage')->group(function () {
