@@ -1,0 +1,176 @@
+/**
+ * Unit test TeamsPage (modul organization-management — plan Task 10).
+ * Kontrak yang dijaga:
+ * - mount → `listOrganizationTeams` (tabel nama/ketua/jumlah anggota);
+ * - dialog Buat Tim: memilih ketua yang masih anggota tim lain menampilkan
+ *   copy `Anda akan memindahkan <nama> dari Tim <tim lama>.`; submit memanggil
+ *   `createTeam` dengan body persis lalu refresh tabel;
+ * - warning pindah leader TIDAK muncul bila ketua tanpa tim;
+ * - hapus tim → konfirmasi menyebut arsip laporan tetap ada → `deleteTeam`.
+ */
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { Mock } from "vitest";
+import { userEvent } from "@/test/portal";
+import { render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { Provider } from "react-redux";
+import type { TeamListResource } from "@/api/types";
+
+vi.mock("@/api/organization", () => ({
+  listOrganizationTeams: vi.fn(),
+  createTeam: vi.fn(),
+  updateTeam: vi.fn(),
+  deleteTeam: vi.fn(),
+  getField: vi.fn(),
+  updateField: vi.fn(),
+  listAssignableUsers: vi.fn(),
+}));
+
+import * as organizationApi from "@/api/organization";
+import { TeamsPage } from "@/pages/admin/TeamsPage";
+import { makeStore } from "@/store";
+import { setUser } from "@/store/authSlice";
+import { ApiError } from "@/api/client";
+import { Toaster } from "@/components/ui/sonner";
+
+const mockedList = organizationApi.listOrganizationTeams as unknown as Mock;
+const mockedCreate = organizationApi.createTeam as unknown as Mock;
+const mockedDelete = organizationApi.deleteTeam as unknown as Mock;
+const mockedListAssignableUsers = organizationApi.listAssignableUsers as unknown as Mock;
+
+const teams: TeamListResource[] = [
+  { id: 3, name: "Tim Aplikasi", leader_id: 12, field_id: 1, leader_name: "Sari Dewi", members_count: 4 },
+  { id: 5, name: "Tim Jaringan", leader_id: null, field_id: 1, leader_name: null, members_count: 0 },
+];
+
+const pickerUsers = [
+  { id: 12, name: "Sari Dewi", nip: "199101012024011002", team: { id: 3, name: "Tim Aplikasi" } },
+  { id: 20, name: "Budi Santoso", nip: "199001012024011001", team: null },
+];
+
+const adminUser = {
+  id: 1,
+  name: "Admin Utama",
+  nip: "198001012023011001",
+  email: "admin@kominfo.go.id",
+  must_change_password: false,
+  is_active: true,
+  roles: ["admin"],
+  permissions: ["organization.manage"],
+};
+
+function renderPage() {
+  const store = makeStore();
+  store.dispatch(setUser(adminUser));
+  render(
+    <Provider store={store}>
+      <MemoryRouter>
+        <Toaster position="top-right" richColors />
+        <TeamsPage />
+      </MemoryRouter>
+    </Provider>,
+  );
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  mockedList.mockResolvedValue(teams);
+  mockedListAssignableUsers.mockResolvedValue(pickerUsers);
+  mockedCreate.mockImplementation(async (input: { name: string; leader_id?: number | null }) => {
+    const created: TeamListResource = {
+      id: 9,
+      name: input.name,
+      leader_id: input.leader_id ?? null,
+      field_id: 1,
+      leader_name: null,
+      members_count: 0,
+    };
+    // The page refetches after a successful create.
+    mockedList.mockResolvedValue([...teams, created]);
+    return created;
+  });
+  mockedDelete.mockResolvedValue(undefined);
+});
+
+describe("TeamsPage — tabel tim", () => {
+  it("mount memuat daftar tim dengan nama, ketua, dan jumlah anggota", async () => {
+    renderPage();
+
+    await waitFor(() => expect(screen.getByText("Tim Aplikasi")).toBeTruthy());
+    expect(screen.getByText("Sari Dewi")).toBeTruthy();
+    expect(screen.getByText("Tim Jaringan")).toBeTruthy();
+    expect(screen.getByTestId("team-row-3")).toBeTruthy();
+    expect(screen.getByTestId("team-row-5")).toBeTruthy();
+  });
+
+  it("menampilkan pesan kosong bila belum ada tim", async () => {
+    mockedList.mockResolvedValue([]);
+    renderPage();
+
+    await waitFor(() => expect(screen.getByText(/Belum ada tim/)).toBeTruthy());
+  });
+});
+
+describe("TeamsPage — dialog Buat Tim", () => {
+  it("submit memanggil createTeam dengan body persis lalu refresh tabel", async () => {
+    renderPage();
+    await waitFor(() => expect(screen.getByTestId("team-row-3")).toBeTruthy());
+
+    await userEvent.click(screen.getByTestId("create-team-button"));
+    await userEvent.type(screen.getByLabelText("Nama Tim"), "Tim Baru");
+    await userEvent.click(screen.getByTestId("create-team-submit"));
+
+    await waitFor(() => expect(mockedCreate).toHaveBeenCalledTimes(1));
+    expect(mockedCreate).toHaveBeenCalledWith({ name: "Tim Baru", leader_id: null });
+    expect(mockedList).toHaveBeenCalledTimes(2);
+    expect(screen.getByTestId("team-row-9")).toBeTruthy();
+  });
+
+  it("menampilkan warning pindah leader hanya saat ketua masih anggota tim lain", async () => {
+    renderPage();
+    await waitFor(() => expect(screen.getByTestId("team-row-3")).toBeTruthy());
+
+    await userEvent.click(screen.getByTestId("create-team-button"));
+
+    // No leader chosen yet → no warning.
+    expect(screen.queryByText(/Anda akan memindahkan/)).toBeNull();
+
+    // Choose Sari Dewi (member of Tim Aplikasi) → warning with both names.
+    await userEvent.click(screen.getByTestId("leader-option-12"));
+    const warning = screen.getByTestId("leader-move-warning");
+    expect(warning.textContent).toBe("Anda akan memindahkan Sari Dewi dari Tim Aplikasi.");
+
+    // Switch to Budi (team-less) → warning disappears.
+    await userEvent.click(screen.getByTestId("leader-option-20"));
+    expect(screen.queryByText(/Anda akan memindahkan/)).toBeNull();
+  });
+
+  it("gagal create menampilkan toast error tanpa crash", async () => {
+    mockedCreate.mockRejectedValue(new ApiError("api", "Nama tim sudah dipakai.", { status: 422 }));
+    renderPage();
+    await waitFor(() => expect(screen.getByTestId("team-row-3")).toBeTruthy());
+
+    await userEvent.click(screen.getByTestId("create-team-button"));
+    await userEvent.type(screen.getByLabelText("Nama Tim"), "Tim Aplikasi");
+    await userEvent.click(screen.getByTestId("create-team-submit"));
+
+    await waitFor(() => expect(screen.getByText("Nama tim sudah dipakai.")).toBeTruthy());
+    expect(screen.getByTestId("team-row-3")).toBeTruthy();
+  });
+});
+
+describe("TeamsPage — hapus tim", () => {
+  it("konfirmasi hapus menyebut arsip laporan lalu memanggil deleteTeam", async () => {
+    renderPage();
+    await waitFor(() => expect(screen.getByTestId("team-row-3")).toBeTruthy());
+
+    await userEvent.click(screen.getByTestId("delete-team-3"));
+
+    expect(screen.getByText(/arsip laporan WFH tim tetap ada/i)).toBeTruthy();
+
+    await userEvent.click(screen.getByTestId("confirm-delete-team"));
+
+    await waitFor(() => expect(mockedDelete).toHaveBeenCalledWith(3));
+    expect(mockedList).toHaveBeenCalledTimes(2);
+  });
+});

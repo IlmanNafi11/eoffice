@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { AxiosError, AxiosHeaders } from "axios";
 import type { AxiosResponse, InternalAxiosRequestConfig } from "axios";
 import { getField, listAssignableUsers, updateField } from "@/api/organization";
+import * as organizationApi from "@/api/organization";
 import { httpClient, setAuthToken } from "@/api/client";
 import type { FieldResource } from "@/api/types";
 
@@ -129,5 +130,36 @@ describe("api/organization — picker user", () => {
     ok({ success: true, message: null });
 
     await expect(listAssignableUsers()).rejects.toThrow("listAssignableUsers");
+  });
+});
+
+describe("api/organization — team CRUD", () => {
+  it("listOrganizationTeams membaca envelope {data}", async () => {
+    ok({ success: true, data: [{ id: 3, name: "Tim Aplikasi", leader_id: null, field_id: 1, members_count: 2 }], message: null });
+
+    const out = await organizationApi.listOrganizationTeams();
+
+    expect(requests[0]?.method).toBe("get");
+    expect(requests[0]?.url).toBe("/admin/organization/teams");
+    expect(out).toHaveLength(1);
+  });
+
+  it("createTeam mengirim POST dengan body persis", async () => {
+    ok({ success: true, data: { id: 4, name: "Tim Baru", leader_id: 12, field_id: 1 }, message: null });
+
+    await organizationApi.createTeam({ name: "Tim Baru", leader_id: 12 });
+
+    expect(requests[0]?.method).toBe("post");
+    expect(requests[0]?.url).toBe("/admin/organization/teams");
+    expect(jsonBody()).toEqual({ name: "Tim Baru", leader_id: 12 });
+  });
+
+  it("deleteTeam melakukan DELETE tanpa mengharapkan data", async () => {
+    queue.push({ status: 204, body: null });
+
+    await expect(organizationApi.deleteTeam(4)).resolves.toBeUndefined();
+
+    expect(requests[0]?.method).toBe("delete");
+    expect(requests[0]?.url).toBe("/admin/organization/teams/4");
   });
 });

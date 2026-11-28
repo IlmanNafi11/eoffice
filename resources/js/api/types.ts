@@ -816,3 +816,23 @@ export interface PickerUser {
   nip: string | null;
   team: TeamNested | null;
 }
+
+/** Baris admin CRUD tim: `GET/POST/PUT /admin/organization/teams`. */
+export interface TeamListResource {
+  id: number;
+  name: string;
+  leader_id: number | null;
+  field_id: number | null;
+  leader_name?: string | null;
+  members_count?: number;
+}
+
+export interface CreateTeamInput {
+  name: string;
+  leader_id?: number | null;
+}
+
+export interface UpdateTeamInput {
+  name: string;
+  leader_id?: number | null;
+}

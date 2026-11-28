@@ -2,9 +2,10 @@
  * Modul API domain Organization Management (modul organization-management).
  *
  * Kontrak `postman/specs/openapi.yaml` tag `Organization` — bagian field/picker
- * (plan Task 6; bagian team menyusul di Task 10):
+ * (plan Task 6) dan team CRUD (plan Task 10):
  * - `GET/PUT /admin/organization/field` — singleton bidang, gate
  *   `permission:organization.manage`.
+ * - `GET/POST/PUT/DELETE /admin/organization/teams` — CRUD tim soft delete.
  * - `GET /users` — picker user (op lama, dipakai ulang; admin melihat user
  *   tanpa tim sejak Task 4 backend).
  *
@@ -12,7 +13,7 @@
  * (envelope tanpa `data` = bug backend, gagal-nyata).
  */
 import { api, requireData } from "@/api/client";
-import { FieldResource, PickerUser, UpdateFieldInput } from "@/api/types";
+import { CreateTeamInput, FieldResource, PickerUser, TeamListResource, UpdateFieldInput, UpdateTeamInput } from "@/api/types";
 
 /**
  * GET /admin/organization/field — singleton bidang; 404 "Bidang tidak
@@ -43,4 +44,36 @@ export async function listAssignableUsers(fieldId?: number): Promise<PickerUser[
 
   const res = await api.get<PickerUser[]>("/users", Object.keys(params).length > 0 ? { params } : {});
   return requireData(res.data, "listAssignableUsers");
+}
+
+/**
+ * GET /admin/organization/teams — daftar tim hidup (soft-deleted tidak
+ * muncul) dengan `leader_name` + `members_count`.
+ */
+export async function listOrganizationTeams(): Promise<TeamListResource[]> {
+  const res = await api.get<TeamListResource[]>("/admin/organization/teams");
+  return requireData(res.data, "listOrganizationTeams");
+}
+
+/**
+ * POST /admin/organization/teams — body `{name, leader_id?}`; server yang
+ * mem-bind `field_id` singleton dan memindahkan leader terpilih ke tim baru.
+ */
+export async function createTeam(input: CreateTeamInput): Promise<TeamListResource> {
+  const res = await api.post<TeamListResource>("/admin/organization/teams", input);
+  return requireData(res.data, "createTeam");
+}
+
+/**
+ * PUT /admin/organization/teams/{id} — rename + pindah ketua lintas tim
+ * (server yang memindahkan; konfirmasi UI dilakukan sebelum submit).
+ */
+export async function updateTeam(id: number, input: UpdateTeamInput): Promise<TeamListResource> {
+  const res = await api.put<TeamListResource>(`/admin/organization/teams/${id}`, input);
+  return requireData(res.data, "updateTeam");
+}
+
+/** DELETE /admin/organization/teams/{id} — soft delete; resolve tanpa data. */
+export async function deleteTeam(id: number): Promise<void> {
+  await api.del(`/admin/organization/teams/${id}`);
 }
