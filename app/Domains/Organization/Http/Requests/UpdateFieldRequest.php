@@ -3,7 +3,7 @@
 namespace App\Domains\Organization\Http\Requests;
 
 use App\Models\Field;
-use App\Support\Organization\LiveUserRule;
+use App\Support\Organization\ScopedLiveUserRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -27,7 +27,7 @@ class UpdateFieldRequest extends FormRequest
                     ->whereNull('deleted_at')
                     ->ignore(Field::query()->value('id')),
             ],
-            'head_id' => ['nullable', new LiveUserRule],
+            'head_id' => ['nullable', 'integer', ScopedLiveUserRule::forActor($this->user())],
         ];
     }
 }

@@ -21,7 +21,7 @@ class StoreUserRequest extends FormRequest
             'name' => ['required', 'string', 'max:255'],
             'nip' => ['required', 'string', 'max:50', 'unique:users,nip'],
             'email' => ['required', 'email', 'unique:users,email'],
-            'team_id' => ['nullable', 'exists:teams,id'],
+            'team_id' => ['nullable', Rule::exists('teams', 'id')->whereNull('deleted_at')],
             'rank' => ['nullable', 'string', 'max:255'],
             'position' => ['nullable', 'string', 'max:255'],
             'phone' => ['nullable', 'string', 'max:20'],

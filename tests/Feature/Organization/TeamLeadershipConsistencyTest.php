@@ -103,5 +103,8 @@ class TeamLeadershipConsistencyTest extends TestCase
 
         $this->assertNull($team->fresh()->leader_id);
         $this->assertNull(User::query()->find($leader->id));
+        // Restoring the user must not rejoin the old team through a stale
+        // users.team_id (ship review #27 nit G5).
+        $this->assertNull($leader->fresh(['team'])->team_id);
     }
 }

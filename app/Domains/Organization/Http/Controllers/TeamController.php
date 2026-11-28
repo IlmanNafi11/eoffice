@@ -138,7 +138,13 @@ class TeamController extends Controller
 
             $leaderId = $request->input('leader_id');
 
-            if ($leaderId !== null && (int) $leaderId !== $team->leader_id) {
+            if ($request->has('leader_id')
+                && $leaderId === null
+                && $team->leader_id !== null) {
+                // An explicit `leader_id: null` releases the leader without
+                // touching their membership (ship review #27 R7).
+                $team->update(['leader_id' => null]);
+            } elseif ($leaderId !== null && (int) $leaderId !== $team->leader_id) {
                 // Moving the new leader in also demotes the old team they
                 // led; that restores the leader∈member invariant.
                 $this->membership->assign($team->id, [(int) $leaderId]);

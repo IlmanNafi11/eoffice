@@ -145,7 +145,14 @@ class UserController extends Controller
     {
         $this->authorize('user.update');
 
-        $data = $request->only(['name', 'nip', 'email', 'rank', 'position', 'phone', 'is_active']);
+        $data = $request->only(['name', 'nip', 'email', 'rank', 'position', 'phone']);
+
+        // `boolean` accepts false/0/'0'/'false'; normalise once so the
+        // offboarding guard below cannot be bypassed by a representation the
+        // strict comparison would miss (ship review #27).
+        if ($request->has('is_active')) {
+            $data['is_active'] = $request->boolean('is_active');
+        }
 
         // `team_id` present = the client sent a team decision; `false` = the
         // key was omitted, leave the membership alone.

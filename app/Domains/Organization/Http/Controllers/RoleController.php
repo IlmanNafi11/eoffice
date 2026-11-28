@@ -32,7 +32,10 @@ class RoleController extends Controller
 
         // Prevent stripping critical permissions from protected roles (lockout prevention)
         if (in_array($role->name, Roles::PROTECTED, true)) {
-            $critical = ['role.manage', 'permission.manage', 'user.manage'];
+            // organization.manage joins the critical set: the org pages are the
+            // only way to fix a mistake in teams/fields, so losing it locks an
+            // admin out of the repair path (ship review #27).
+            $critical = ['role.manage', 'permission.manage', 'user.manage', 'organization.manage'];
             $missing = array_diff($critical, $permissions);
 
             if (! empty($missing)) {

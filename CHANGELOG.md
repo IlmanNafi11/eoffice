@@ -5,6 +5,33 @@ Rilis internal dibatasi oleh modul; lihat `SPEC-*.md` untuk kontrak tiap modul.
 
 ## [Unreleased]
 
+### Fixed (full-stack, 2026-11-28 — tuntas temuan ship review #27)
+- `is_leader` pada `/api/admin/organization/teams/{id}` kini benar: resource
+  detail menyuntikkan `leader_id` ke baris anggota, sama seperti endpoint
+  anggota. Sebelumnya lencana "Ketua" dan tombol aksi mengikuti field yang
+  selalu `false`.
+- Laporan tim terarsip tetap terbaca setelah timnya di-soft-delete:
+  `WfhTeamReport::team()` memakai `withTrashed()`, jadi halaman detail/ekspor
+  tidak 500 dan filter bidang tidak kehilangan baris.
+- Update tim dengan `leader_id: null` benar-benar melepas ketua tanpa
+  mengeluarkan user dari tim; sebelumnya null dianggap "tidak berubah".
+- `users.team_id` menolak tim yang sudah dihapus (create + update), dan
+  `team_id`/`leader_id`/`head_id` non-skalar dijawab 422, bukan 500.
+- Offboarding tidak lagi bisa dilewati dengan `is_active` berbentuk `0` /
+  `"false"`: flag dinormalisasi sebelum guard cabut-token dan demosi ketua.
+- Picker `/api/users` tidak lagi memuat user terhapus, dan `%` / `_` pada `q`
+  dicocokkan literal (escape LIKE), bukan wildcard.
+- `organization.manage` masuk daftar permission kritis untuk role terproteksi:
+  admin tidak bisa mengunci dirinya keluar dari halaman perbaikan organisasi.
+- **Scoping tulis** (security Medium #1): `POST/PUT` tim, `PUT` bidang, dan
+  bulk-assign anggota memakai `ScopedLiveUserRule` — ketua/anggota/kepala
+  bidang hanya bisa dipilih dari bidang pemanggil (atau tanpa tim). Sebelumnya
+  kepala bidang bisa menarik admin bidang lain menjadi ketua timnya. Pemanggil
+  tanpa bidang tidak bisa menetapkan siapa pun (scope kosong ≠ akses penuh).
+- Frontend Tim/Detail Tim: hapus tim kembali ke daftar, tombol "Lepas ketua",
+  refresh memuat ulang daftar tim sehingga peringatan pindah tidak memakai data
+  basi, dan tombol "Jadikan ketua" tidak lagi dirender untuk ketua aktif.
+
 ### Fixed (full-stack, 2026-11-28 — tuntas temuan ship review #26)
 - Semua perubahan `users.team_id` dan offboarding (hapus user, hapus tim,
   import) kini lewat `TeamMembershipService` dalam satu transaksi — invarian

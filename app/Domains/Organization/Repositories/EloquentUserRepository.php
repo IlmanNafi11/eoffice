@@ -25,7 +25,7 @@ class EloquentUserRepository extends EloquentRepository implements UserRepositor
         ?string $search = null,
         int $limit = 100,
     ): Collection {
-        $query = $this->model->newQuery()->where('is_active', true);
+        $query = $this->model->newQuery()->where('is_active', true)->whereNull('deleted_at');
 
         if ($fieldId !== null) {
             $query->whereHas('team', fn ($team) => $team->where('field_id', $fieldId));
@@ -35,10 +35,18 @@ class EloquentUserRepository extends EloquentRepository implements UserRepositor
 
         if ($search !== null && $search !== '') {
             $needle = mb_strtolower($search);
+            // Escape LIKE metacharacters so `%` and `_` match themselves
+            // literally — a search box is a filter, not a wildcard injection
+            // surface (ship review #27).
+            $pattern = '%'.str_replace(
+                ['\\', '%', '_'],
+                ['\\\\', '\\%', '\\_'],
+                $needle,
+            ).'%';
 
-            $query->where(function ($q) use ($needle): void {
-                $q->whereRaw('LOWER(name) LIKE ?', ['%'.$needle.'%'])
-                    ->orWhereRaw('LOWER(nip) LIKE ?', ['%'.$needle.'%']);
+            $query->where(function ($q) use ($pattern): void {
+                $q->whereRaw('LOWER(name) LIKE ?', [$pattern])
+                    ->orWhereRaw('LOWER(nip) LIKE ?', [$pattern]);
             });
         }
 

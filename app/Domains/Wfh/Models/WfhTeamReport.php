@@ -31,9 +31,15 @@ class WfhTeamReport extends Model
         'supervisor_signed_at' => 'datetime',
     ];
 
+    /**
+     * `withTrashed()` keeps an archived report readable after its team is
+     * soft-deleted — the delete dialog promises the archive survives, and
+     * `TeamReportScope` (and `TeamReportResource`) resolve the team through
+     * this relation (ship review #27).
+     */
     public function team(): BelongsTo
     {
-        return $this->belongsTo(Team::class);
+        return $this->belongsTo(Team::class)->withTrashed();
     }
 
     public function creator(): BelongsTo

@@ -22,7 +22,7 @@ class UpdateUserRequest extends FormRequest
             'name' => ['sometimes', 'string', 'max:255'],
             'nip' => ['sometimes', 'string', 'max:50', Rule::unique('users', 'nip')->ignore($userId)],
             'email' => ['sometimes', 'email', Rule::unique('users', 'email')->ignore($userId)],
-            'team_id' => ['nullable', 'exists:teams,id'],
+            'team_id' => ['nullable', Rule::exists('teams', 'id')->whereNull('deleted_at')],
             'rank' => ['nullable', 'string', 'max:255'],
             'position' => ['nullable', 'string', 'max:255'],
             'phone' => ['nullable', 'string', 'max:20'],

@@ -15,7 +15,7 @@
  * - hapus tim: copy menyebut soft delete + arsip laporan WFH utuh.
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { useParams } from "react-router-dom";
+import { useNavigate, useParams } from "react-router-dom";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -55,8 +55,9 @@ import { useAppSelector } from "@/store/hooks";
 
 export function TeamDetailPage() {
   const { teamId } = useParams<{ teamId: string }>();
-  const id = Number(teamId);
   const currentUser = useAppSelector(selectUser);
+  const navigate = useNavigate();
+  const id = Number(teamId);
   const editable = can(currentUser, "organization.manage");
 
   const [loading, setLoading] = useState(true);
@@ -73,9 +74,14 @@ export function TeamDetailPage() {
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [userSearch, setUserSearch] = useState("");
 
+  // One refresh path for every mutation: the detail (members + leader flag)
+  // AND the team list. A move/demote changes a *sibling* team's leader, so a
+  // detail-only refresh would keep warning about a leader who no longer is
+  // one (ship review #27).
   const refresh = useCallback(async () => {
-    const fresh = await getTeam(id);
+    const [fresh, teams] = await Promise.all([getTeam(id), listOrganizationTeams()]);
     setTeam(fresh);
+    setAllTeams(teams);
     return fresh;
   }, [id]);
 
@@ -194,6 +200,21 @@ export function TeamDetailPage() {
     }
   };
 
+  // Releasing the leader keeps their membership: only `leader_id` is cleared.
+  const clearLeader = async () => {
+    if (!team) return;
+    setBusy(true);
+    try {
+      await updateTeam(team.id, { name: team.name, leader_id: null });
+      await refresh();
+      toast.success("Ketua tim dilepas.");
+    } catch (error) {
+      toast.error(toUiError(error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const kick = async (memberId: number) => {
     setBusy(true);
     try {
@@ -215,6 +236,9 @@ export function TeamDetailPage() {
       await deleteTeam(team.id);
       setDeleteOpen(false);
       toast.success("Tim berhasil dihapus.");
+      // The team no longer exists — land back on the list instead of a
+      // "Tim tidak ditemukan." detail page (ship review #27).
+      navigate("/organization/teams");
     } catch (error) {
       toast.error(toUiError(error).message);
     } finally {
@@ -247,6 +271,16 @@ export function TeamDetailPage() {
           </CardDescription>
           {editable && (
             <CardAction className="flex gap-2">
+              {team.leader_id !== null && (
+                <Button
+                  variant="outline"
+                  data-testid="clear-leader"
+                  pending={busy}
+                  onClick={() => void clearLeader()}
+                >
+                  Lepas ketua
+                </Button>
+              )}
               <Button variant="outline" data-testid="add-members-button" onClick={() => setAddOpen(true)}>
                 Tambah anggota
               </Button>
@@ -298,15 +332,17 @@ export function TeamDetailPage() {
                       {editable ? (
                         <td className="py-2">
                           <div className="flex gap-2">
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              data-testid={`set-leader-${member.id}`}
-                              disabled={busy || member.is_leader}
-                              onClick={() => void setLeader(member.id)}
-                            >
-                              Jadikan ketua
-                            </Button>
+                            {!member.is_leader && (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                data-testid={`set-leader-${member.id}`}
+                                disabled={busy}
+                                onClick={() => void setLeader(member.id)}
+                              >
+                                Jadikan ketua
+                              </Button>
+                            )}
                             <Button
                               size="sm"
                               variant="destructive"

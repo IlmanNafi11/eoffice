@@ -182,3 +182,24 @@ describe("TeamsPage — hapus tim", () => {
     expect(mockedList).toHaveBeenCalledTimes(2);
   });
 });
+
+describe("TeamsPage — read-only", () => {
+  it("user tanpa organization.manage melihat daftar tim tanpa kontrol pengelolaan", async () => {
+    const store = makeStore();
+    store.dispatch(setUser({ ...adminUser, permissions: [] }));
+    render(
+      <Provider store={store}>
+        <MemoryRouter>
+          <Toaster position="top-right" richColors />
+          <TeamsPage />
+        </MemoryRouter>
+      </Provider>,
+    );
+
+    await waitFor(() => expect(screen.getByTestId("team-row-3")).toBeTruthy());
+
+    expect(screen.queryByTestId("create-team-button")).toBeNull();
+    expect(screen.queryByTestId("delete-team-3")).toBeNull();
+    expect(screen.getByText("Tim Aplikasi")).toBeTruthy();
+  });
+});

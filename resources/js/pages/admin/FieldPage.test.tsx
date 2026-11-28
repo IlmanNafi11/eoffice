@@ -148,3 +148,22 @@ describe("FieldPage — simpan", () => {
     expect(mockedGetField).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("FieldPage — read-only", () => {
+  it("user tanpa organization.manage melihat bidang tanpa kontrol pengelolaan", async () => {
+    const store = makeStore();
+    store.dispatch(setUser({ ...adminUser, permissions: [] }));
+    render(
+      <Provider store={store}>
+        <Toaster position="top-right" richColors />
+        <FieldPage />
+      </Provider>,
+    );
+
+    await waitFor(() => expect(screen.getByDisplayValue("Bidang Aplikasi Dan Informatika")).toBeTruthy());
+
+    expect((screen.getByDisplayValue("Bidang Aplikasi Dan Informatika") as HTMLInputElement).disabled).toBe(true);
+    expect(screen.queryByRole("button", { name: /simpan/i })).toBeNull();
+    expect(screen.getByRole("combobox", { name: /kepala bidang/i })).toBeTruthy();
+  });
+});

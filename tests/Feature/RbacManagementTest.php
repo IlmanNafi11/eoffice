@@ -145,9 +145,10 @@ class RbacManagementTest extends TestCase
 
         $adminRole = Role::where('name', 'admin')->first();
 
-        // Keep all critical permissions, add nothing else
+        // Keep all critical permissions (organization.manage joined the set in
+        // ship review #27), add nothing else
         $this->putJson("/api/admin/roles/{$adminRole->id}/permissions", [
-            'permissions' => ['role.manage', 'permission.manage', 'user.manage'],
+            'permissions' => ['role.manage', 'permission.manage', 'user.manage', 'organization.manage'],
         ])
             ->assertStatus(200)
             ->assertJsonPath('success', true);

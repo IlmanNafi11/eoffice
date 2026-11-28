@@ -2,7 +2,7 @@
 
 namespace App\Domains\Organization\Http\Requests;
 
-use App\Support\Organization\LiveUserRule;
+use App\Support\Organization\ScopedLiveUserRule;
 use Illuminate\Foundation\Http\FormRequest;
 
 class StoreTeamMembersRequest extends FormRequest
@@ -15,8 +15,8 @@ class StoreTeamMembersRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'user_ids' => ['required', 'array', 'min:1'],
-            'user_ids.*' => ['integer', new LiveUserRule],
+            'user_ids' => ['required', 'array', 'min:1', 'max:100'],
+            'user_ids.*' => ['integer', ScopedLiveUserRule::forActor($this->user())],
         ];
     }
 }

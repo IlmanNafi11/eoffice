@@ -91,6 +91,38 @@ function renderPage() {
   );
 }
 
+/** Full router so a successful delete can actually navigate to the list. */
+function renderWithRoutes() {
+  const store = makeStore();
+  store.dispatch(setUser(adminUser));
+  render(
+    <Provider store={store}>
+      <MemoryRouter initialEntries={["/organization/teams/3"]}>
+        <Toaster position="top-right" richColors />
+        <Routes>
+          <Route path="/organization/teams" element={<div data-testid="teams-list-marker" />} />
+          <Route path="/organization/teams/:teamId" element={<TeamDetailPage />} />
+        </Routes>
+      </MemoryRouter>
+    </Provider>,
+  );
+}
+
+function renderReadOnly() {
+  const store = makeStore();
+  store.dispatch(setUser({ ...adminUser, permissions: [] }));
+  render(
+    <Provider store={store}>
+      <MemoryRouter initialEntries={["/organization/teams/3"]}>
+        <Toaster position="top-right" richColors />
+        <Routes>
+          <Route path="/organization/teams/:teamId" element={<TeamDetailPage />} />
+        </Routes>
+      </MemoryRouter>
+    </Provider>,
+  );
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
   mockedGetTeam.mockResolvedValue(teamDetail);
@@ -209,5 +241,125 @@ describe("TeamDetailPage — tambah anggota", () => {
 
     await waitFor(() => expect(screen.getByText("Tim masih memiliki anggota aktif.")).toBeTruthy());
     expect(screen.getByTestId("delete-team-button")).toBeTruthy();
+  });
+});
+
+describe("TeamDetailPage — navigasi setelah hapus", () => {
+  it("sukses hapus tim kembali ke daftar tim", async () => {
+    renderWithRoutes();
+    await waitFor(() => expect(screen.getByTestId("delete-team-button")).toBeTruthy());
+
+    await userEvent.click(screen.getByTestId("delete-team-button"));
+    await userEvent.click(screen.getByTestId("confirm-delete-team"));
+
+    await waitFor(() => expect(screen.getByTestId("teams-list-marker")).toBeTruthy());
+    expect(screen.queryByTestId("delete-team-button")).toBeNull();
+  });
+});
+
+describe("TeamDetailPage — lepas ketua", () => {
+  it("Lepas ketua memanggil updateTeam dengan leader_id null lalu me-refresh", async () => {
+    renderPage();
+    await waitFor(() => expect(screen.getByTestId("clear-leader")).toBeTruthy());
+
+    await userEvent.click(screen.getByTestId("clear-leader"));
+
+    await waitFor(() => expect(mockedUpdate).toHaveBeenCalledWith(3, { name: "Tim Aplikasi", leader_id: null }));
+    expect(mockedGetTeam).toHaveBeenCalledTimes(2);
+  });
+
+  it("tombol Lepas ketua tidak dirender saat tim belum punya ketua", async () => {
+    mockedGetTeam.mockResolvedValue({
+      ...teamDetail,
+      leader_id: null,
+      leader_name: null,
+      members: teamDetail.members.map((m) => ({ ...m, is_leader: false })),
+    });
+    renderPage();
+
+    await waitFor(() => expect(screen.getByTestId("member-row-12")).toBeTruthy());
+    expect(screen.queryByTestId("clear-leader")).toBeNull();
+  });
+});
+
+describe("TeamDetailPage — state setelah pindah", () => {
+  it("setelah pindah: pilihan kosong dan lencana ketua mengikuti data server terbaru", async () => {
+    const afterMove: TeamDetailResource = {
+      ...teamDetail,
+      leader_id: 13,
+      leader_name: "Budi Santoso",
+      members_count: 2,
+      members: [
+        { id: 13, name: "Budi Santoso", nip: "199001012024011001", position: "Pranata", team_id: 3, is_leader: true },
+        { id: 14, name: "Rina Kartika", nip: "199201012024011003", position: null, team_id: 3, is_leader: false },
+      ],
+    };
+    mockedGetTeam.mockResolvedValueOnce(teamDetail).mockResolvedValue(afterMove);
+
+    renderPage();
+    await waitFor(() => expect(screen.getByTestId("member-row-12")).toBeTruthy());
+
+    await userEvent.click(screen.getByTestId("member-select-14"));
+    await userEvent.click(screen.getByTestId("move-members-button"));
+    await userEvent.click(screen.getByTestId("move-target-5"));
+    await userEvent.click(screen.getByTestId("confirm-move-members"));
+
+    await waitFor(() => expect(screen.getByTestId("member-row-13")).toBeTruthy());
+
+    // Selection is cleared: the move button is disabled and no row is checked.
+    expect((screen.getByTestId("move-members-button") as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByTestId("member-row-12")).toBeNull();
+    expect(screen.queryByTestId("set-leader-13")).toBeNull();
+    expect(screen.getByText("Ketua: Budi Santoso · 2 anggota")).toBeTruthy();
+  });
+
+  it("peringatan pindah memakai daftar tim terbaru setelah satu kali pindah", async () => {
+    // The target team now has a leader; the stale list would miss it.
+    mockedListTeams.mockResolvedValueOnce(otherTeams).mockResolvedValue([
+      otherTeams[0],
+      { ...otherTeams[1], leader_id: 14, leader_name: "Rina Kartika" },
+    ]);
+    mockedGetTeam
+      .mockResolvedValueOnce(teamDetail)
+      .mockResolvedValue({
+        ...teamDetail,
+        leader_id: 13,
+        leader_name: "Budi Santoso",
+        members: teamDetail.members.map((m) => ({ ...m, is_leader: m.id === 13 })),
+      });
+
+    renderPage();
+    await waitFor(() => expect(screen.getByTestId("member-row-14")).toBeTruthy());
+
+    await userEvent.click(screen.getByTestId("member-select-13"));
+    await userEvent.click(screen.getByTestId("move-members-button"));
+    await userEvent.click(screen.getByTestId("move-target-5"));
+    await userEvent.click(screen.getByTestId("confirm-move-members"));
+
+    await waitFor(() => expect(screen.getByTestId("member-row-14")).toBeTruthy());
+
+    // Second move: Rina is now the leader of the destination team.
+    await userEvent.click(screen.getByTestId("member-select-14"));
+    await userEvent.click(screen.getByTestId("move-members-button"));
+    await userEvent.click(screen.getByTestId("move-target-5"));
+
+    expect(screen.getByTestId("move-leader-warning").textContent).toContain("Rina Kartika");
+  });
+});
+
+describe("TeamDetailPage — read-only", () => {
+  it("user tanpa organization.manage melihat data tanpa kontrol pengelolaan", async () => {
+    renderReadOnly();
+
+    await waitFor(() => expect(screen.getByText("Tim Aplikasi")).toBeTruthy());
+    expect(screen.getByText("Sari Dewi")).toBeTruthy();
+    expect(screen.getByTestId("member-row-12")).toBeTruthy();
+
+    expect(screen.queryByTestId("add-members-button")).toBeNull();
+    expect(screen.queryByTestId("move-members-button")).toBeNull();
+    expect(screen.queryByTestId("delete-team-button")).toBeNull();
+    expect(screen.queryByTestId("set-leader-13")).toBeNull();
+    expect(screen.queryByTestId("remove-member-14")).toBeNull();
+    expect((screen.getByTestId("member-select-13") as HTMLButtonElement).disabled).toBe(true);
   });
 });
