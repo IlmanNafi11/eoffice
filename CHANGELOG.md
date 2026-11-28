@@ -5,6 +5,27 @@ Rilis internal dibatasi oleh modul; lihat `SPEC-*.md` untuk kontrak tiap modul.
 
 ## [Unreleased]
 
+### Fixed (full-stack, 2026-11-28 — tuntas temuan ship review #26)
+- Semua perubahan `users.team_id` dan offboarding (hapus user, hapus tim,
+  import) kini lewat `TeamMembershipService` dalam satu transaksi — invarian
+  "ketua selalu anggota timnya" tidak bisa sobek oleh aksi admin paralel.
+  Dikunci test `TeamMembershipServiceTest` + `OrganizationTeamTest`.
+- Endpoint picker `/api/users` kini ter-batas: `q` (cari nama/NIP,
+  case-insensitive), `limit` (1..100, default 100, urut nama) — halaman
+  organisasi memfilter di server, bukan memuat seluruh user lalu memilah di
+  browser. Kandidat tanpa tim hanya untuk pemegang `organization.manage`.
+  Kontrak di OpenAPI v6.13.0.
+- Response bulk-assign anggota kini membawa `is_leader` seperti daftar
+  anggota biasa (proyeksi tidak lagi membaca route request).
+- Validasi diperketat: ketua/anggota tim harus user aktif non-terhapus,
+  hapus admin transaksional, field tanpa baris menjawab 404 ramah, update
+  tanpa perubahan tidak menggeser `updated_at`, nama bidang unik antar
+  bidang hidup.
+- Cakupan uji baru: tamu 401 di 9 route organisasi, urutan alfabetis
+  daftar anggota, migrasi rename bidang no-op di tabel kosong, import
+  nama tim yang di-recreate mengarah ke tim baru (nama tim terhapus tetap
+  dilaporkan tak dikenal), alur tambah anggota + toast error di FE.
+
 ### Added (full-stack, 2026-11-28 — organization-management)
 - Modul **Organisasi** untuk admin (permission `organization.manage`):
   kelola bidang, tim, dan keanggotaan tim lewat sidebar "Organisasi"
