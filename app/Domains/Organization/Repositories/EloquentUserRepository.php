@@ -19,13 +19,13 @@ class EloquentUserRepository extends EloquentRepository implements UserRepositor
         return $this->model->with($relations)->paginate($perPage);
     }
 
-    public function listActiveForField(?int $fieldId = null): Collection
+    public function listActiveForField(?int $fieldId = null, bool $requireTeam = true): Collection
     {
         $query = $this->model->newQuery()->where('is_active', true);
 
         if ($fieldId !== null) {
             $query->whereHas('team', fn ($team) => $team->where('field_id', $fieldId));
-        } else {
+        } elseif ($requireTeam) {
             $query->has('team');
         }
 

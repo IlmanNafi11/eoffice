@@ -52,7 +52,8 @@ class UserController extends Controller
      * call it, but non-admins are scoped to their own bidang — matching the
      * evaluator rule, which only accepts active users from the creator's
      * field. Admins (and user.manage holders) may pass ?field_id=; the param is
-     * ignored for scoped users.
+     * ignored for scoped users. Admins also see team-less candidates (the
+     * organization pages need them, e.g. a bidang head).
      */
     public function indexForField(Request $request): JsonResponse
     {
@@ -62,7 +63,7 @@ class UserController extends Controller
             $fieldId = $request->filled('field_id') ? $request->integer('field_id') : null;
 
             return ApiResponse::ok(
-                PickerUserResource::collection($this->userRepository->listActiveForField($fieldId)),
+                PickerUserResource::collection($this->userRepository->listActiveForField($fieldId, requireTeam: false)),
             );
         }
 

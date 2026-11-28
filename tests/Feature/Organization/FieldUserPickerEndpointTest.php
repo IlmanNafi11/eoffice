@@ -85,7 +85,7 @@ class FieldUserPickerEndpointTest extends TestCase
         $team = Team::factory()->create(['field_id' => $field->id]);
 
         $active = User::factory()->create(['team_id' => $team->id]);
-        User::factory()->create(['team_id' => $team->id, 'is_active' => false]);
+        $inactive = User::factory()->create(['team_id' => $team->id, 'is_active' => false]);
 
         $admin = User::factory()->create();
         $admin->assignRole('admin');
@@ -93,9 +93,11 @@ class FieldUserPickerEndpointTest extends TestCase
 
         $response = $this->getJson('/api/users');
 
-        $response->assertOk()
-            ->assertJsonPath('data.0.id', $active->id)
-            ->assertJsonCount(1, 'data');
+        $ids = array_column($response->json('data'), 'id');
+        $this->assertContains($active->id, $ids);
+        $this->assertNotContains($inactive->id, $ids);
+        // The team-less admin actor is now part of the picker pool (Task 4).
+        $this->assertContains($admin->id, $ids);
     }
 
     public function test_field_id_parameter_is_ignored_for_scoped_user(): void
@@ -127,16 +129,15 @@ class FieldUserPickerEndpointTest extends TestCase
         $teamA = Team::factory()->create(['field_id' => $fieldA->id]);
         $teamB = Team::factory()->create(['field_id' => $fieldB->id]);
 
-        User::factory()->create(['team_id' => $teamA->id]);
-        User::factory()->create(['team_id' => $teamB->id]);
+        $memberA = User::factory()->create(['team_id' => $teamA->id]);
+        $memberB = User::factory()->create(['team_id' => $teamB->id]);
 
         $admin = User::factory()->create();
         $admin->assignRole('admin');
         Sanctum::actingAs($admin);
 
-        $this->getJson('/api/users')
-            ->assertOk()
-            ->assertJsonCount(2, 'data');
+        $ids = array_column($this->getJson('/api/users')->assertOk()->json('data'), 'id');
+        $this->assertEqualsCanonicalizing([$memberA->id, $memberB->id, $admin->id], $ids);
     }
 
     public function test_admin_field_id_filter_works(): void
@@ -164,16 +165,15 @@ class FieldUserPickerEndpointTest extends TestCase
         $fieldA = Field::factory()->create();
         $fieldB = Field::factory()->create();
 
-        User::factory()->create(['team_id' => Team::factory()->create(['field_id' => $fieldA->id])->id]);
-        User::factory()->create(['team_id' => Team::factory()->create(['field_id' => $fieldB->id])->id]);
+        $fieldAMember = User::factory()->create(['team_id' => Team::factory()->create(['field_id' => $fieldA->id])->id]);
+        $fieldBMember = User::factory()->create(['team_id' => Team::factory()->create(['field_id' => $fieldB->id])->id]);
 
         $manager = User::factory()->create();
         $manager->givePermissionTo('user.manage');
         Sanctum::actingAs($manager);
 
-        $this->getJson('/api/users')
-            ->assertOk()
-            ->assertJsonCount(2, 'data');
+        $ids = array_column($this->getJson('/api/users')->assertOk()->json('data'), 'id');
+        $this->assertEqualsCanonicalizing([$fieldAMember->id, $fieldBMember->id, $manager->id], $ids);
     }
 
     public function test_user_without_team_returns_empty_list(): void
@@ -255,6 +255,41 @@ class FieldUserPickerEndpointTest extends TestCase
             $lazyLeaderLoads,
             'team.leader must be batch-eager-loaded, never one query per row.',
         );
+    }
+
+    public function test_admin_picker_includes_active_users_without_team(): void
+    {
+        $field = Field::factory()->create();
+        $team = Team::factory()->create(['field_id' => $field->id]);
+        $teamMember = User::factory()->create(['team_id' => $team->id]);
+        $teamlessHead = User::factory()->create(['team_id' => null]);
+        $inactiveTeamless = User::factory()->create(['team_id' => null, 'is_active' => false]);
+
+        $admin = User::factory()->create(['team_id' => null]);
+        $admin->assignRole('admin');
+        Sanctum::actingAs($admin);
+
+        $ids = array_column($this->getJson('/api/users')->assertOk()->json('data'), 'id');
+
+        $this->assertContains($teamMember->id, $ids);
+        $this->assertContains($teamlessHead->id, $ids, 'Admin picker must offer team-less candidates (e.g. a bidang head).');
+        $this->assertNotContains($inactiveTeamless->id, $ids);
+    }
+
+    public function test_admin_field_id_filter_still_excludes_users_without_team(): void
+    {
+        $field = Field::factory()->create();
+        $team = Team::factory()->create(['field_id' => $field->id]);
+        $member = User::factory()->create(['team_id' => $team->id]);
+        User::factory()->create(['team_id' => null]);
+
+        $admin = User::factory()->create(['team_id' => null]);
+        $admin->assignRole('admin');
+        Sanctum::actingAs($admin);
+
+        $ids = array_column($this->getJson('/api/users?field_id='.$field->id)->assertOk()->json('data'), 'id');
+
+        $this->assertSame([$member->id], $ids, 'A field-scoped picker cannot include users that belong to no field.');
     }
 
     private function countMatching(string $needle): int
