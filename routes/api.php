@@ -5,6 +5,7 @@ use App\Domains\ChangeManagement\Http\Controllers\ChangeManagementPdfController;
 use App\Domains\ChangeManagement\Http\Controllers\ChangePackageController;
 use App\Domains\ChangeManagement\Http\Controllers\ChangeTypeController;
 use App\Domains\Dashboard\Http\Controllers\DashboardController;
+use App\Domains\Organization\Http\Controllers\FieldController;
 use App\Domains\Organization\Http\Controllers\PermissionController;
 use App\Domains\Organization\Http\Controllers\ProfileController;
 use App\Domains\Organization\Http\Controllers\RoleController;
@@ -51,6 +52,12 @@ Route::middleware(['auth:sanctum', 'password.changed'])->group(function () {
     // Users (dropdown picker: evaluator etc.) — read-only, field-scoped in
     // the controller (admin/user.manage see all; everyone else own bidang).
     Route::get('/users', [UserController::class, 'indexForField']);
+
+    // Organization Management — bidang singleton (read + update).
+    Route::middleware('permission:organization.manage')->group(function () {
+        Route::get('/admin/organization/field', [FieldController::class, 'show']);
+        Route::put('/admin/organization/field', [FieldController::class, 'update']);
+    });
     // Admin User Management
     Route::middleware('permission:user.manage')->group(function () {
         Route::get('/admin/users', [UserController::class, 'index']);
