@@ -7,7 +7,9 @@ use App\Domains\Organization\Http\Requests\UpdateUserRequest;
 use App\Domains\Organization\Http\Resources\PickerUserResource;
 use App\Domains\Organization\Http\Resources\UserResource;
 use App\Domains\Organization\Repositories\UserRepositoryInterface;
+use App\Domains\Organization\Services\TeamMembershipService;
 use App\Exceptions\ApiException;
+use App\Models\Team;
 use App\Models\User;
 use App\Support\Constants\Roles;
 use App\Support\Http\ApiResponse;
@@ -32,7 +34,10 @@ class UserController extends Controller
     use AuthorizesRequests;
     use ClampsPerPage;
 
-    public function __construct(private UserRepositoryInterface $userRepository) {}
+    public function __construct(
+        private UserRepositoryInterface $userRepository,
+        private TeamMembershipService $membership,
+    ) {}
 
     public function index(Request $request): JsonResponse
     {
@@ -123,14 +128,44 @@ class UserController extends Controller
     {
         $this->authorize('user.update');
 
-        $data = $request->only(['name', 'nip', 'email', 'team_id', 'rank', 'position', 'phone', 'is_active']);
-        $this->userRepository->update($user->id, $data);
+        $data = $request->only(['name', 'nip', 'email', 'rank', 'position', 'phone', 'is_active']);
 
-        // Offboarding control: deactivation revokes every issued token so the
-        // account is cut off immediately, not at token expiry.
-        if (array_key_exists('is_active', $data) && $data['is_active'] === false) {
-            $user->tokens()->delete();
-        }
+        // `team_id` present = the client sent a team decision; `false` = the
+        // key was omitted, leave the membership alone.
+        $teamId = $request->has('team_id') ? $request->input('team_id') : false;
+
+        DB::transaction(function () use ($user, $data, $teamId): void {
+            // Team moves go through the membership service so the leader ∈
+            // member invariant holds on this path too: moving a leader out
+            // demotes the team they led (ship review #26 R1).
+            if ($teamId !== false) {
+                if ($teamId !== null && (int) $teamId !== $user->team_id) {
+                    $this->membership->assign((int) $teamId, [$user->id]);
+                } elseif ($teamId === null && $user->team_id !== null) {
+                    $this->membership->remove($user->team_id, $user->id);
+                }
+            }
+
+            $this->userRepository->update($user->id, $data);
+
+            // Offboarding control: deactivation revokes every issued token so
+            // the account is cut off immediately, not at token expiry. A
+            // deactivated leader is also demoted — an inactive account must
+            // not keep leading an active team (ship review #26 R2).
+            if (array_key_exists('is_active', $data) && $data['is_active'] === false) {
+                $user->tokens()->delete();
+
+                if ($user->team_id !== null) {
+                    $team = Team::query()->whereKey($user->team_id)->first();
+
+                    if ($team !== null && $team->leader_id === $user->id) {
+                        $team->update(['leader_id' => null]);
+                    }
+                }
+            }
+        });
+
+        $user->refresh();
 
         if ($request->has('roles')) {
             $user->syncRoles($request->input('roles', []));
@@ -150,8 +185,17 @@ class UserController extends Controller
     {
         $this->authorize('user.delete');
 
-        $user->tokens()->delete();
-        $user->delete();
+        DB::transaction(function () use ($user): void {
+            $user->tokens()->delete();
+
+            // Soft delete removes the user from the roster; a team they led
+            // must not keep them as leader (ship review #26 R2).
+            if ($user->team_id !== null) {
+                $this->membership->remove($user->team_id, $user->id);
+            }
+
+            $user->delete();
+        });
 
         return ApiResponse::deleted();
     }
