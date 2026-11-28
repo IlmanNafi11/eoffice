@@ -94,9 +94,25 @@ terpisah. Spec: `SPEC-qr-spa-redirect.md`, `SPEC-field-user-picker.md`.
 
 ## Capability Map: Organization Management (2026-11-28)
 
-> Spec: `SPEC.md` root (approved 2026-11-28). Plan: `tasks/plan.md` (T1–T14).
+> Spec: `SPEC-organization-management.md` (approved + CLOSED 2026-11-28; semula
+> root `SPEC.md`, dipindah saat spec PDF Image Performance mengambil alih root).
 > Intent: `docs/superpowers/specs/2026-11-28-organization-management-design.md`.
 
 | Module id | Responsibility | Depends on | Status |
 |---|---|---|---|
 | `organization-management` | Admin self-service Organisasi: rename bidang + kepala bidang (`GET/PUT /api/admin/organization/field`), CRUD tim soft delete (`/api/admin/organization/teams*`), keanggotaan tim bulk move (`.../members*`), super menu sidebar + halaman Bidang/Tim/Detail Tim, picker admin melihat user tanpa tim | — | **CLOSED 2026-11-28** (T1–T14, `18b7036`…`f2aabd8`; backend 1006 passed + Pint + typecheck + build + OpenAPI v6.12.0 hijau; smoke browser alur tim end-to-end dengan arsip WFH utuh; `npm test` penuh merah dari pre-existing Change Package red + flake load/timezone — triage rerun solo + baseline worktree, bukan regresi modul; review human closeout pending) |
+## Capability Map: PDF Image Performance (2026-11-28)
+
+> Spec: `SPEC.md` root (approved + CLOSED 2026-11-28). Plan: `tasks/plan.md`
+> (T1–T6, sengaja tidak diarsipkan). Design:
+> `docs/superpowers/specs/2026-11-28-pdf-image-performance-design.md`.
+
+| Module id | Responsibility | Depends on | Status |
+|---|---|---|---|
+| `pdf-image-performance` | Resize foto presensi ≤600 px di dua jalur upload + command `media:resize-attendance` untuk data lama; trim tanda tangan full-resolution (grid scan 4px dibatalkan karena kehilangan konten); format sumber tetap dijaga termasuk alpha PNG | — | **CLOSED 2026-11-28** (T1–T5 `ed58b41`…`f22b348` + closeout temuan ship review #26; `PERF-LEDGER.md` dan `SPEC.md` diperbarui; migration command dibatasi `attendances/`, chunked, dan isolasi error; pixel bomb ditolak 422) |
+
+## Closure log (PDF Image Performance)
+
+| Date | Module | Findings closed | Evidence |
+|---|---|---|---|
+| 2026-11-28 | `pdf-image-performance` | Temuan ship review #26: trim grid scan kehilangan stroke off-grid, alpha PNG hilang saat resize, command menimpa path di luar `attendances/`, pixel bomb menggagalkan batch, dua test vacuous, klaim ledger tidak akurat | `ImageSignatureServiceTest` (off-grid dot RED→GREEN), `AttendancePhotoResizeTest` (alpha/corrupt/no-op/boundary), `ResizeAttendancePhotosTest` (scope/isolasi/dry-run), `ReportStoreUpdateTest` + `ReportAttendanceSubResourceTest` (422 pixel bomb, multi-sesi, orphan), `AdminUserListQueryCountTest` (non-vacuous), `DashboardPage.test.tsx` (lazy boundary); lockfile tak berubah, tanpa migration/env baru |
