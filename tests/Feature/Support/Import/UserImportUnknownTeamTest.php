@@ -62,4 +62,59 @@ class UserImportUnknownTeamTest extends TestCase
         $this->assertDatabaseMissing('users', ['email' => 'tanpateam@test.com']);
         $this->assertDatabaseHas('users', ['email' => 'valid@test.com']);
     }
+
+    /**
+     * Ship review #26 R3: a soft-deleted team frees its name for a new team,
+     * and the import must then resolve the NEW team — not the trashed one,
+     * whose id no live row can point at.
+     */
+    public function test_recreated_team_name_resolves_to_the_new_live_team(): void
+    {
+        $field = Field::first();
+        Team::create(['field_id' => $field->id, 'name' => 'Tim Arsip'])->delete();
+        $live = Team::create(['field_id' => $field->id, 'name' => 'Tim Arsip']);
+
+        $file = tempnam(sys_get_temp_dir(), 'recreated-team').'.csv';
+        file_put_contents($file, "nama,nip,email,role,tim\n"
+            ."User Recreate,0000000403,recreate@test.com,staf,Tim Arsip\n");
+
+        try {
+            $import = new UserImport;
+            Excel::import($import, $file);
+        } finally {
+            @unlink($file);
+        }
+
+        $this->assertSame(1, $import->results['imported']);
+        $this->assertDatabaseHas('users', ['email' => 'recreate@test.com', 'team_id' => $live->id]);
+    }
+
+    /**
+     * The admin guide is "create the team first", so a trashed team with no
+     * live replacement must still skip the row: resolving a deleted team id
+     * would attach the user to a team nobody can manage.
+     */
+    public function test_name_of_soft_deleted_team_is_still_reported_as_unknown(): void
+    {
+        $field = Field::first();
+        Team::create(['field_id' => $field->id, 'name' => 'Tim Terhapus'])->delete();
+
+        $file = tempnam(sys_get_temp_dir(), 'trashed-team').'.csv';
+        file_put_contents($file, "nama,nip,email,role,tim\n"
+            ."User Trashed,0000000404,trashed@test.com,staf,Tim Terhapus\n");
+
+        try {
+            $import = new UserImport;
+            Excel::import($import, $file);
+        } finally {
+            @unlink($file);
+        }
+
+        $this->assertSame(0, $import->results['imported']);
+        $this->assertSame(
+            ['Baris 2: Tim \'Tim Terhapus\' tidak ditemukan — buat tim terlebih dahulu.'],
+            $import->results['errors'],
+        );
+        $this->assertDatabaseMissing('users', ['email' => 'trashed@test.com']);
+    }
 }

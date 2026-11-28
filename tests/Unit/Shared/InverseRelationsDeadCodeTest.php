@@ -43,6 +43,9 @@ class InverseRelationsDeadCodeTest extends TestCase
     {
         $this->assertTrue(method_exists(Team::class, 'field'));
         $this->assertTrue(method_exists(Team::class, 'leader'));
+        // Team::members() is traversed: the Organization endpoints count it
+        // (withCount('members')) and the detail resource loads it.
+        $this->assertTrue(method_exists(Team::class, 'members'));
         $this->assertTrue(method_exists(Field::class, 'head'));
         // Field::teams() left A11: the Organization field endpoint counts it
         // (withCount('teams') → teams_count), so it is traversed again.

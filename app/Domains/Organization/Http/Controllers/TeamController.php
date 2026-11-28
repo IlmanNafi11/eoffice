@@ -20,6 +20,7 @@ use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Routing\Controller;
 use Illuminate\Support\Facades\DB;
 use Symfony\Component\HttpFoundation\Response;
@@ -176,7 +177,7 @@ class TeamController extends Controller
     {
         $this->authorize('organization.manage');
 
-        return ApiResponse::ok(TeamMemberResource::collection($this->freshMembers($team)));
+        return ApiResponse::ok($this->memberRows($team));
     }
 
     /** Bulk add/move: overwrites each user's team_id from any prior team. */
@@ -186,7 +187,7 @@ class TeamController extends Controller
 
         $this->membership->assign($team->id, $request->input('user_ids'));
 
-        return ApiResponse::ok($this->freshMembers($team), 'Anggota tim berhasil diperbarui.');
+        return ApiResponse::ok($this->memberRows($team), 'Anggota tim berhasil diperbarui.');
     }
 
     public function membersDestroy(Team $team, User $user): Response
@@ -198,13 +199,19 @@ class TeamController extends Controller
         return ApiResponse::deleted();
     }
 
-    private function freshMembers(Team $team): Collection
+    /** Member rows with the leadership flag resolved up front, not from the route. */
+    private function memberRows(Team $team): AnonymousResourceCollection
     {
-        return User::query()
-            ->select(['id', 'name', 'nip', 'position', 'team_id'])
-            ->where('team_id', $team->id)
-            ->orderBy('name')
-            ->get();
+        $leaderId = $team->leader_id;
+
+        return TeamMemberResource::collection(
+            User::query()
+                ->select(['id', 'name', 'nip', 'position', 'team_id'])
+                ->where('team_id', $team->id)
+                ->orderBy('name')
+                ->get()
+                ->map(fn (User $user) => new TeamMemberResource($user, $leaderId)),
+        );
     }
 
     private function loadDetail(Team $team): Team
