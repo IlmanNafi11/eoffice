@@ -58,6 +58,7 @@ import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import { selectUser } from "@/store/authSlice";
 import { createUser, updateUser } from "@/api/admin";
 import { listTeams } from "@/api/wfh-team";
+import { listPositionSuggestions } from "@/api/organization";
 import { can } from "@/lib/permissions";
 import { ROLE_LABELS } from "@/lib/roles-meta";
 import type {
@@ -113,6 +114,7 @@ export function UserFormPage() {
   const [permissionsTouched, setPermissionsTouched] = useState(false);
   const [isActive, setIsActive] = useState(true);
   const [teams, setTeams] = useState<TeamResource[] | null>(null);
+  const [positionSuggestions, setPositionSuggestions] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string[]>>({});
@@ -141,6 +143,13 @@ export function UserFormPage() {
     listTeams()
       .then((rows) => setTeams(rows))
       .catch(() => setTeams([]));
+  }, []);
+
+  /** Saran jabatan (datalist) — bantu ketik; teks bebas tetap sah. */
+  useEffect(() => {
+    listPositionSuggestions()
+      .then((rows) => setPositionSuggestions(rows))
+      .catch(() => setPositionSuggestions([]));
   }, []);
 
   const [prefilledFor, setPrefilledFor] = useState<number | null>(null);
@@ -451,10 +460,16 @@ export function UserFormPage() {
                   <FieldLabel htmlFor="user-form-position">Jabatan</FieldLabel>
                   <Input
                     id="user-form-position"
+                    list="user-form-positions"
                     value={form.position}
                     onChange={(e) => set("position", e.target.value)}
                     maxLength={255}
                   />
+                  <datalist id="user-form-positions">
+                    {positionSuggestions.map((suggestion) => (
+                      <option key={suggestion} value={suggestion} />
+                    ))}
+                  </datalist>
                   <FieldError errors={fieldErrors.position?.map((m) => ({ message: m }))} />
                 </Field>
                 <Field orientation="vertical">

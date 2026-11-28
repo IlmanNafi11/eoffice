@@ -60,6 +60,7 @@ const mockedCreate = adminApi.createUser as unknown as Mock;
 const mockedUpdate = adminApi.updateUser as unknown as Mock;
 const mockedPermissions = adminApi.listPermissions as unknown as Mock;
 const mockedListTeams = listTeams as unknown as Mock;
+const mockedListUsers = adminApi.listUsers as unknown as Mock;
 
 const teams: TeamResource[] = [
   { id: 3, name: "Tim Aplikasi", leader_id: 5, field_id: 1 },
@@ -166,6 +167,14 @@ function createInputWithoutPasswords(input: unknown): Record<string, unknown> {
 beforeEach(() => {
   vi.clearAllMocks();
   mockedListTeams.mockResolvedValue(teams);
+  mockedListUsers.mockResolvedValue({
+    users: [
+      { id: 1, name: "A", nip: "1", email: "a@test.com", roles: [], position: "Programmer" },
+      { id: 2, name: "B", nip: "2", email: "b@test.com", roles: [], position: "Analis" },
+      { id: 3, name: "C", nip: "3", email: "c@test.com", roles: [], position: "Programmer" },
+    ],
+    meta: { current_page: 1, last_page: 1, per_page: 100, total: 3 },
+  });
   mockedPermissions.mockResolvedValue(permissions);
   mockedGetUser.mockResolvedValue(existingUser);
   mockedCreate.mockResolvedValue(existingUser);
@@ -597,5 +606,34 @@ describe("UserFormPage — spinner pending + toast (T7a)", () => {
     await waitFor(() => {
       expect(save.getAttribute("aria-busy")).toBe("true");
     });
+  });
+});
+
+describe("UserFormPage — datalist jabatan", () => {
+  it("input Jabatan memakai datalist berisi saran posisi unik terurut", async () => {
+    renderForm("/admin/users/new");
+
+    const positionInput = screen.getByLabelText("Jabatan");
+    expect(positionInput.getAttribute("list")).toBe("user-form-positions");
+
+    const datalist = document.getElementById("user-form-positions");
+    expect(datalist).toBeTruthy();
+
+    await waitFor(() => expect(datalist?.querySelectorAll("option").length).toBe(2));
+    const options = Array.from(datalist!.querySelectorAll("option")).map((o) => o.getAttribute("value"));
+    expect(options).toEqual(["Analis", "Programmer"]);
+    expect(mockedListUsers).toHaveBeenCalledWith({ per_page: 100 });
+  });
+
+  it("submit tetap mengirim teks bebas walau tidak ada di saran", async () => {
+    renderForm("/admin/users/new");
+    await waitFor(() => expect(mockedListUsers).toHaveBeenCalled());
+
+    await fillRequired();
+    await userEvent.type(screen.getByLabelText("Jabatan"), "Arsiparis");
+    await userEvent.click(screen.getByRole("button", { name: /simpan/i }));
+
+    await waitFor(() => expect(mockedCreate).toHaveBeenCalledTimes(1));
+    expect(mockedCreate.mock.calls[0]?.[0].position).toBe("Arsiparis");
   });
 });

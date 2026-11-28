@@ -13,6 +13,7 @@
  * (envelope tanpa `data` = bug backend, gagal-nyata).
  */
 import { api, requireData } from "@/api/client";
+import { listUsers } from "@/api/admin";
 import {
   CreateTeamInput,
   FieldResource,
@@ -114,4 +115,16 @@ export async function assignTeamMembers(id: number, userIds: number[]): Promise<
 /** DELETE /admin/organization/teams/{id}/members/{userId} — resolve tanpa data. */
 export async function removeTeamMember(id: number, userId: number): Promise<void> {
   await api.del(`/admin/organization/teams/${id}/members/${userId}`);
+}
+
+/**
+ * Saran jabatan untuk datalist UserFormPage (plan Task 13): turunan
+ * `listUsers({per_page:100})`, di-dedupe + sort di klien. Teks bebas tetap
+ * sah — saran hanya bantu ketik.
+ */
+export async function listPositionSuggestions(): Promise<string[]> {
+  const { users } = await listUsers({ per_page: 100 });
+  return [...new Set(users.map((u) => u.position).filter((p): p is string => Boolean(p)))].sort((a, b) =>
+    a.localeCompare(b),
+  );
 }
