@@ -2,19 +2,30 @@
 
 namespace App\Domains\Organization\Http\Controllers;
 
+use App\Domains\Organization\Http\Requests\StoreTeamRequest;
+use App\Domains\Organization\Http\Requests\UpdateTeamRequest;
 use App\Domains\Organization\Http\Resources\TeamResource;
 use App\Domains\Organization\Repositories\TeamRepositoryInterface;
+use App\Domains\Organization\Services\TeamMembershipService;
+use App\Models\Field;
+use App\Models\Team;
 use App\Support\Constants\Roles;
 use App\Support\Http\ApiResponse;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
+use Illuminate\Support\Facades\DB;
+use Symfony\Component\HttpFoundation\Response;
 
 class TeamController extends Controller
 {
+    use AuthorizesRequests;
+
     public function __construct(
         private TeamRepositoryInterface $teamRepository,
+        private TeamMembershipService $membership,
     ) {}
 
     public function index(Request $request): JsonResponse
@@ -43,5 +54,96 @@ class TeamController extends Controller
         return ApiResponse::ok(
             TeamResource::collection($this->teamRepository->listForField($fieldId)),
         );
+    }
+
+    // ----- Admin CRUD (permission:organization.manage) -----
+
+    public function adminIndex(): JsonResponse
+    {
+        $this->authorize('organization.manage');
+
+        $teams = Team::query()
+            ->with('leader')
+            ->withCount('members')
+            ->orderBy('name')
+            ->get();
+
+        return ApiResponse::ok(TeamResource::collection($teams));
+    }
+
+    public function adminStore(StoreTeamRequest $request): JsonResponse
+    {
+        $this->authorize('organization.manage');
+
+        $team = DB::transaction(function () use ($request): Team {
+            // field_id always binds server-side to the singleton field; the
+            // request cannot choose it.
+            $team = Team::create([
+                'field_id' => Field::query()->value('id'),
+                'name' => $request->input('name'),
+            ]);
+
+            if (($leaderId = $request->integer('leader_id')) > 0) {
+                $this->membership->assign($team->id, [$leaderId]);
+                $team->update(['leader_id' => $leaderId]);
+            }
+
+            return $team;
+        });
+
+        return ApiResponse::created(
+            new TeamResource($this->loadDetail($team)),
+            'Tim berhasil dibuat.',
+        );
+    }
+
+    public function adminShow(Team $team): JsonResponse
+    {
+        $this->authorize('organization.manage');
+
+        return ApiResponse::ok(new TeamResource($this->loadDetail($team)));
+    }
+
+    public function adminUpdate(UpdateTeamRequest $request, Team $team): JsonResponse
+    {
+        $this->authorize('organization.manage');
+
+        $team = DB::transaction(function () use ($request, $team): Team {
+            $team->update(['name' => $request->input('name')]);
+
+            $leaderId = $request->input('leader_id');
+
+            if ($leaderId !== null && $leaderId !== $team->leader_id) {
+                // Moving the new leader in also demotes the old team they
+                // led; that restores the leader∈member invariant.
+                $this->membership->assign($team->id, [(int) $leaderId]);
+                $team->update(['leader_id' => (int) $leaderId]);
+            }
+
+            return $team;
+        });
+
+        return ApiResponse::ok(
+            new TeamResource($this->loadDetail($team)),
+            'Tim berhasil diperbarui.',
+        );
+    }
+
+    public function adminDestroy(Team $team): Response
+    {
+        $this->authorize('organization.manage');
+
+        // Soft delete: wfh_team_reports.team_id is cascadeOnDelete(), which
+        // never fires for a soft delete — but a hard delete would destroy the
+        // team's archived reports. detachAll() releases members explicitly.
+        $this->membership->detachAll($team->id);
+        $team->delete();
+
+        return ApiResponse::deleted();
+    }
+
+    private function loadDetail(Team $team): Team
+    {
+        return $team->newQuery()->with('leader')->withCount('members')->findOrFail($team->id);
     }
 }
