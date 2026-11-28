@@ -19,8 +19,12 @@ class EloquentUserRepository extends EloquentRepository implements UserRepositor
         return $this->model->with($relations)->paginate($perPage);
     }
 
-    public function listActiveForField(?int $fieldId = null, bool $requireTeam = true): Collection
-    {
+    public function listActiveForField(
+        ?int $fieldId = null,
+        bool $requireTeam = true,
+        ?string $search = null,
+        int $limit = 100,
+    ): Collection {
         $query = $this->model->newQuery()->where('is_active', true);
 
         if ($fieldId !== null) {
@@ -29,10 +33,23 @@ class EloquentUserRepository extends EloquentRepository implements UserRepositor
             $query->has('team');
         }
 
+        if ($search !== null && $search !== '') {
+            $needle = mb_strtolower($search);
+
+            $query->where(function ($q) use ($needle): void {
+                $q->whereRaw('LOWER(name) LIKE ?', ['%'.$needle.'%'])
+                    ->orWhereRaw('LOWER(nip) LIKE ?', ['%'.$needle.'%']);
+            });
+        }
+
         return $query
             // PickerUserResource serializes only team + team.leader + team.field;
             // roles.permissions/permissions would be dead weight here (ship #12).
             ->with(['team.field', 'team.leader'])
+            // A picker renders rows in a dropdown, not a table: hard cap so a
+            // global listing can never serialize the whole directory.
+            ->limit(min(max($limit, 1), 100))
+            ->orderBy('name')
             ->get();
     }
 }

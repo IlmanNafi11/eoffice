@@ -11,7 +11,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Mock } from "vitest";
 import { userEvent } from "@/test/portal";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { Provider } from "react-redux";
 import type { TeamListResource } from "@/api/types";
@@ -72,6 +72,13 @@ function renderPage() {
   );
 }
 
+/** The debounced picker effect runs 250ms after mount; flush it deterministically. */
+async function waitForPickerLoaded() {
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 260));
+  });
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
   mockedList.mockResolvedValue(teams);
@@ -129,6 +136,7 @@ describe("TeamsPage — dialog Buat Tim", () => {
   it("menampilkan warning pindah leader hanya saat ketua masih anggota tim lain", async () => {
     renderPage();
     await waitFor(() => expect(screen.getByTestId("team-row-3")).toBeTruthy());
+    await waitForPickerLoaded();
 
     await userEvent.click(screen.getByTestId("create-team-button"));
 

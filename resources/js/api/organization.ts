@@ -45,14 +45,19 @@ export async function updateField(input: UpdateFieldInput): Promise<FieldResourc
 
 /**
  * GET /users — picker user (lean: id/name/nip/team). Untuk admin, `?field_id`
- * menyaring bidang; tanpa params admin melihat semua user aktif termasuk yang
- * tanpa tim (kandidat kepala bidang/ketua tim).
+ * menyaring bidang; kandidat tanpa tim hanya muncul bagi pemegang
+ * `organization.manage`. `q` mencari nama/NIP (server-side, case-insensitive);
+ * `limit` membatasi baris (server clamp 1..100, default 100).
  */
-export async function listAssignableUsers(fieldId?: number): Promise<PickerUser[]> {
-  const params: Record<string, unknown> = {};
+export async function listAssignableUsers(
+  fieldId?: number,
+  search?: string,
+): Promise<PickerUser[]> {
+  const params: Record<string, unknown> = { limit: 100 };
   if (fieldId !== undefined) params.field_id = fieldId;
+  if (search !== undefined && search !== "") params.q = search;
 
-  const res = await api.get<PickerUser[]>("/users", Object.keys(params).length > 0 ? { params } : {});
+  const res = await api.get<PickerUser[]>("/users", { params });
   return requireData(res.data, "listAssignableUsers");
 }
 

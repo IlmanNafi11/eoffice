@@ -173,7 +173,9 @@ class FieldUserPickerEndpointTest extends TestCase
         Sanctum::actingAs($manager);
 
         $ids = array_column($this->getJson('/api/users')->assertOk()->json('data'), 'id');
-        $this->assertEqualsCanonicalizing([$fieldAMember->id, $fieldBMember->id, $manager->id], $ids);
+        // user.manage alone is not an organization-management capability, so the
+        // team-less manager no longer appears in the pool (ship review #26 R4).
+        $this->assertEqualsCanonicalizing([$fieldAMember->id, $fieldBMember->id], $ids);
     }
 
     public function test_user_without_team_returns_empty_list(): void
@@ -290,6 +292,88 @@ class FieldUserPickerEndpointTest extends TestCase
         $ids = array_column($this->getJson('/api/users?field_id='.$field->id)->assertOk()->json('data'), 'id');
 
         $this->assertSame([$member->id], $ids, 'A field-scoped picker cannot include users that belong to no field.');
+    }
+
+    public function test_user_manage_without_organization_manage_never_sees_teamless_users(): void
+    {
+        $field = Field::factory()->create();
+        $team = Team::factory()->create(['field_id' => $field->id]);
+        $teamMember = User::factory()->create(['team_id' => $team->id]);
+        User::factory()->create(['team_id' => null]);
+
+        $manager = User::factory()->create(['team_id' => $team->id]);
+        $manager->givePermissionTo('user.manage');
+        Sanctum::actingAs($manager);
+
+        $ids = array_column($this->getJson('/api/users')->assertOk()->json('data'), 'id');
+
+        $this->assertContains($teamMember->id, $ids);
+        $this->assertContains($manager->id, $ids);
+        $this->assertCount(2, $ids, 'Team-less candidates are an organization.manage capability, not a user.manage one.');
+    }
+
+    public function test_q_filters_picker_by_name_or_nip(): void
+    {
+        $field = Field::factory()->create();
+        $team = Team::factory()->create(['field_id' => $field->id]);
+        $match = User::factory()->create([
+            'team_id' => $team->id,
+            'name' => 'Siti Aminah',
+            'nip' => '199001012020011001',
+        ]);
+        User::factory()->create([
+            'team_id' => $team->id,
+            'name' => 'Budi Santoso',
+            'nip' => '198801012020011002',
+        ]);
+
+        $admin = User::factory()->create(['team_id' => null]);
+        $admin->assignRole('admin');
+        Sanctum::actingAs($admin);
+
+        $byName = array_column($this->getJson('/api/users?q=siti')->assertOk()->json('data'), 'id');
+        $this->assertSame([$match->id], $byName);
+
+        $byNip = array_column($this->getJson('/api/users?q=2020011001')->assertOk()->json('data'), 'id');
+        $this->assertSame([$match->id], $byNip);
+    }
+
+    public function test_limit_caps_the_picker_rows(): void
+    {
+        $field = Field::factory()->create();
+        $team = Team::factory()->create(['field_id' => $field->id]);
+        User::factory()->count(5)->create(['team_id' => $team->id]);
+
+        $admin = User::factory()->create(['team_id' => null]);
+        $admin->assignRole('admin');
+        Sanctum::actingAs($admin);
+
+        $this->getJson('/api/users?limit=2')
+            ->assertOk()
+            ->assertJsonCount(2, 'data');
+
+        // Out-of-range values clamp instead of erroring.
+        $this->getJson('/api/users?limit=99999')->assertOk();
+    }
+
+    public function test_scoped_non_admins_cannot_use_q_or_limit_to_escape_their_field(): void
+    {
+        $fieldA = Field::factory()->create();
+        $fieldB = Field::factory()->create();
+        $teamA = Team::factory()->create(['field_id' => $fieldA->id]);
+        $teamB = Team::factory()->create(['field_id' => $fieldB->id]);
+        $ownField = User::factory()->create(['team_id' => $teamA->id, 'name' => 'Rekan Satu']);
+        $otherField = User::factory()->create(['team_id' => $teamB->id, 'name' => 'Rekan Dua']);
+
+        $staf = User::factory()->create(['team_id' => $teamA->id, 'name' => 'Saya']);
+        $staf->assignRole('staf');
+        Sanctum::actingAs($staf);
+
+        $ids = array_column($this->getJson('/api/users?q=Rekan&limit=100')->assertOk()->json('data'), 'id');
+
+        // `q` narrows within the caller's field; it cannot widen the scope.
+        $this->assertSame([$ownField->id], $ids);
+        $this->assertNotContains($otherField->id, $ids);
     }
 
     private function countMatching(string $needle): int

@@ -41,6 +41,11 @@ interface ComboboxProps
   placeholder?: string;
   /** Placeholder kolom pencarian. */
   searchPlaceholder?: string;
+  /**
+   * Pencarian server-side: teks yang diketik di CommandInput diteruskan apa
+   * adanya (pemanggil yang mendebounce dan mengabaikan filter lokal).
+   */
+  onSearchChange?: (query: string) => void;
   /** Pesan saat filter tanpa hasil. */
   emptyMessage?: string;
   /** Tampilkan tombol reset saat ada nilai (default true). */
@@ -51,8 +56,9 @@ function Combobox({
   items,
   value,
   onValueChange,
-  placeholder = "Pilih…",
   searchPlaceholder = "Cari…",
+  placeholder = "Pilih…",
+  onSearchChange,
   emptyMessage = "Tidak ada hasil",
   clearable = true,
   disabled,
@@ -86,7 +92,10 @@ function Combobox({
         </PopoverTrigger>
         <PopoverContent className="w-(--radix-popover-trigger-width) p-0" align="start">
           <Command>
-            <CommandInput placeholder={searchPlaceholder} />
+            <CommandInput
+              placeholder={searchPlaceholder}
+              onValueChange={onSearchChange}
+            />
             <CommandList>
               <CommandEmpty>{emptyMessage}</CommandEmpty>
               <CommandGroup>

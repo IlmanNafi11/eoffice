@@ -61,6 +61,7 @@ export function TeamsPage() {
   const [draftName, setDraftName] = useState("");
   const [draftLeader, setDraftLeader] = useState<number | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [userSearch, setUserSearch] = useState("");
 
   const [deleteTarget, setDeleteTarget] = useState<TeamListResource | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -73,13 +74,7 @@ export function TeamsPage() {
     let active = true;
     (async () => {
       try {
-        const [teamData, userData] = await Promise.all([
-          listOrganizationTeams(),
-          listAssignableUsers(),
-        ]);
-        if (!active) return;
-        setTeams(teamData);
-        setUsers(userData);
+        setTeams(await listOrganizationTeams());
       } catch (error) {
         if (active) toast.error(toUiError(error).message);
       } finally {
@@ -90,6 +85,26 @@ export function TeamsPage() {
       active = false;
     };
   }, []);
+
+  // Leader candidates are fetched server-side with the capped payload: the
+  // create-dialog search drives `q` instead of filtering a local full list.
+  useEffect(() => {
+    let active = true;
+    const timer = setTimeout(() => {
+      listAssignableUsers(undefined, userSearch)
+        .then((rows) => {
+          if (active) setUsers(rows);
+        })
+        .catch((error: unknown) => {
+          if (active) toast.error(toUiError(error).message);
+        });
+    }, 250);
+
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [userSearch]);
 
   const openCreate = () => {
     setDraftName("");
@@ -227,7 +242,14 @@ export function TeamsPage() {
             </Field>
 
             <div className="space-y-2">
-              <FieldLabel>Ketua</FieldLabel>
+              <FieldLabel htmlFor="team-leader-search">Ketua</FieldLabel>
+              <Input
+                id="team-leader-search"
+                aria-label="Cari calon ketua"
+                placeholder="Cari nama atau NIP…"
+                value={userSearch}
+                onChange={(e) => setUserSearch(e.target.value)}
+              />
               <ul className="max-h-40 space-y-1 overflow-y-auto text-sm">
                 <li>
                   <Button

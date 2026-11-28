@@ -107,7 +107,7 @@ describe("api/organization — field singleton", () => {
 });
 
 describe("api/organization — picker user", () => {
-  it("listAssignableUsers membaca envelope {data} dari GET /users tanpa params", async () => {
+  it("listAssignableUsers selalu kirim limit dan meneruskan q bila diisi", async () => {
     ok({
       success: true,
       data: [
@@ -116,14 +116,22 @@ describe("api/organization — picker user", () => {
       message: null,
     });
 
-    const out = await listAssignableUsers();
+    const out = await listAssignableUsers(undefined, "siti");
 
     expect(requests[0]?.method).toBe("get");
     expect(requests[0]?.url).toBe("/users");
-    expect(requests[0]?.params).toBeUndefined();
+    expect(requests[0]?.params).toEqual({ limit: 100, q: "siti" });
     expect(out).toEqual([
       { id: 12, name: "Kepala Bidang", nip: "198001012023011001", team: null },
     ]);
+  });
+
+  it("listAssignableUsers tanpa q hanya kirim limit", async () => {
+    ok({ success: true, data: [], message: null });
+
+    await listAssignableUsers(3);
+
+    expect(requests[0]?.params).toEqual({ limit: 100, field_id: 3 });
   });
 
   it("listAssignableUsers tanpa data melempar (requireData)", async () => {

@@ -64,11 +64,26 @@ class UserController extends Controller
     {
         $user = $request->user();
 
+        $search = $request->filled('q') ? trim((string) $request->input('q')) : null;
+        $limit = is_numeric($request->input('limit')) ? (int) $request->input('limit') : 100;
+
         if ($user->hasRole(Roles::ADMIN) || $user->can('user.manage')) {
             $fieldId = $request->filled('field_id') ? $request->integer('field_id') : null;
 
+            // Team-less candidates are an organization-management capability:
+            // the org pages need them (bidang head / team leader), the user
+            // picker does not (ship review #26 R4).
+            $requireTeam = ! $user->can('organization.manage');
+
             return ApiResponse::ok(
-                PickerUserResource::collection($this->userRepository->listActiveForField($fieldId, requireTeam: false)),
+                PickerUserResource::collection(
+                    $this->userRepository->listActiveForField(
+                        $fieldId,
+                        requireTeam: $requireTeam,
+                        search: $search,
+                        limit: $limit,
+                    ),
+                ),
             );
         }
 
@@ -80,7 +95,9 @@ class UserController extends Controller
         }
 
         return ApiResponse::ok(
-            PickerUserResource::collection($this->userRepository->listActiveForField($fieldId)),
+            PickerUserResource::collection(
+                $this->userRepository->listActiveForField($fieldId, search: $search, limit: $limit),
+            ),
         );
     }
 

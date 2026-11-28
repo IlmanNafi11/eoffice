@@ -55,14 +55,15 @@ export function FieldPage() {
   const [users, setUsers] = useState<PickerUser[]>([]);
   const [draft, setDraft] = useState<FieldDraft>({ name: "", head_id: null });
 
+  const [userSearch, setUserSearch] = useState("");
+
   useEffect(() => {
     let active = true;
     (async () => {
       try {
-        const [fieldData, userData] = await Promise.all([getField(), listAssignableUsers()]);
+        const fieldData = await getField();
         if (!active) return;
         setField(fieldData);
-        setUsers(userData);
         setDraft({ name: fieldData.name, head_id: fieldData.head_id });
       } catch (error) {
         if (active) toast.error(toUiError(error).message);
@@ -74,6 +75,26 @@ export function FieldPage() {
       active = false;
     };
   }, []);
+
+  // Picker candidates are fetched server-side: the payload is capped, so the
+  // search box drives `q` instead of filtering a locally complete list.
+  useEffect(() => {
+    let active = true;
+    const timer = setTimeout(() => {
+      listAssignableUsers(undefined, userSearch)
+        .then((rows) => {
+          if (active) setUsers(rows);
+        })
+        .catch((error: unknown) => {
+          if (active) toast.error(toUiError(error).message);
+        });
+    }, 250);
+
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [userSearch]);
 
   const save = async () => {
     setSaving(true);
@@ -136,6 +157,7 @@ export function FieldPage() {
                 }
                 placeholder="Pilih kepala bidang"
                 searchPlaceholder="Cari pengguna…"
+                onSearchChange={setUserSearch}
                 disabled={!editable}
               />
             </Field>

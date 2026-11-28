@@ -36,6 +36,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   assignTeamMembers,
@@ -70,6 +71,7 @@ export function TeamDetailPage() {
   const [addSelected, setAddSelected] = useState<number[]>([]);
   const [busy, setBusy] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [userSearch, setUserSearch] = useState("");
 
   const refresh = useCallback(async () => {
     const fresh = await getTeam(id);
@@ -81,15 +83,10 @@ export function TeamDetailPage() {
     let active = true;
     (async () => {
       try {
-        const [detail, teams, users] = await Promise.all([
-          getTeam(id),
-          listOrganizationTeams(),
-          listAssignableUsers(),
-        ]);
+        const [detail, teams] = await Promise.all([getTeam(id), listOrganizationTeams()]);
         if (!active) return;
         setTeam(detail);
         setAllTeams(teams);
-        setAssignable(users);
       } catch (error) {
         if (active) toast.error(toUiError(error).message);
       } finally {
@@ -100,6 +97,26 @@ export function TeamDetailPage() {
       active = false;
     };
   }, [id]);
+
+  // Add-member candidates are fetched server-side with the capped payload;
+  // the dialog's search drives `q` instead of filtering a local full list.
+  useEffect(() => {
+    let active = true;
+    const timer = setTimeout(() => {
+      listAssignableUsers(undefined, userSearch)
+        .then((rows) => {
+          if (active) setAssignable(rows);
+        })
+        .catch((error: unknown) => {
+          if (active) toast.error(toUiError(error).message);
+        });
+    }, 250);
+
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [userSearch]);
 
   const members = team?.members ?? [];
   const memberIds = useMemo(() => new Set(members.map((m) => m.id)), [members]);
@@ -374,6 +391,13 @@ export function TeamDetailPage() {
               dipindahkan.
             </DialogDescription>
           </DialogHeader>
+          <Input
+            aria-label="Cari kandidat anggota"
+            placeholder="Cari nama atau NIP…"
+            value={userSearch}
+            onChange={(e) => setUserSearch(e.target.value)}
+            className="mb-3"
+          />
 
           <ul className="max-h-60 space-y-1 overflow-y-auto text-sm">
             {addCandidates.length === 0 ? (
