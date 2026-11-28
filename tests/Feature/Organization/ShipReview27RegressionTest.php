@@ -10,6 +10,7 @@ use App\Support\Constants\Roles;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Laravel\Sanctum\Sanctum;
 use Spatie\Permission\Models\Role;
+use Tests\TestCase;
 
 /**
  * Ship review #27 regression guards. Every test in this class must fail on

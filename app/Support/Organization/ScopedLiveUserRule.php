@@ -5,6 +5,7 @@ namespace App\Support\Organization;
 use App\Models\User;
 use App\Support\Constants\Roles;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\Rules\Exists;
 
 /**
  * The write-side twin of `indexForField`'s read scoping: a user a caller may

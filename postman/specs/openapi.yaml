@@ -2433,7 +2433,9 @@ components:
         head_id:
           type: integer
           nullable: true
-          description: Must exist in users. Null clears the head; omitting the key keeps the current one.
+          description: |
+            Must be an active, non-deleted user inside the caller's write scope.
+            Null clears the head; omitting the key keeps the current one.
           example: 12
     TeamAdminResource:
       type: object
@@ -2495,7 +2497,10 @@ components:
         leader_id:
           type: integer
           nullable: true
-          description: Must exist in users. When given, the leader is moved into the new team.
+          description: |
+            Must be an active, non-deleted user inside the caller's write scope
+            (see `StoreTeamMembersRequest.user_ids`). When given, the leader is
+            moved into the new team.
           example: 12
     UpdateTeamRequest:
       type: object
@@ -2509,7 +2514,10 @@ components:
         leader_id:
           type: integer
           nullable: true
-          description: Must exist in users. Changing it moves the new leader from their current team.
+          description: |
+            Must be an active, non-deleted user inside the caller's write scope.
+            Changing it moves the new leader from their current team; `null`
+            releases the leader but keeps their membership in this team.
           example: 12
     TeamMemberResource:
       type: object
@@ -2595,9 +2603,14 @@ components:
         user_ids:
           type: array
           minItems: 1
+          maxItems: 100
           items:
             type: integer
-          description: Every id must exist in users; each user is moved into the team.
+          description: |
+            Every id must be an active, non-deleted user inside the caller's
+            write scope: the field they head, else the field of their own team
+            (full directory for admin / `user.manage`). A caller with no
+            resolved field may assign nobody. Each user is moved into the team.
           example: [27, 31]
   responses:
     Unauthenticated:
