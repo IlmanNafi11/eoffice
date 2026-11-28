@@ -84,7 +84,7 @@ class UserImport implements ToModel, WithEvents, WithHeadingRow, WithValidation
         $teamId = $teamName !== '' ? ($this->teamIdsByName[$teamName] ?? null) : null;
         if ($teamName !== '' && $teamId === null) {
             $this->results['skipped']++;
-            $this->results['errors'][] = "Baris {$this->rowNumber}: Tim '{$teamName}' tidak ditemukan.";
+            $this->results['errors'][] = "Baris {$this->rowNumber}: Tim '{$teamName}' tidak ditemukan — buat tim terlebih dahulu.";
 
             return null;
         }
