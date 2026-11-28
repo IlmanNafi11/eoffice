@@ -91,8 +91,14 @@ class SchemaRelationshipTest extends TestCase
 
         $this->assertDatabaseCount('wfh_attendances', 1);
 
-        $this->artisan('migrate:rollback', ['--step' => 1]);
-        $this->artisan('migrate');
+        // Pin the migration by file instead of `migrate:rollback --step=1`:
+        // a later migration appended to the tree would silently change which
+        // migration "step 1" rolls back.
+        $migration = require database_path(
+            'migrations/2026_11_28_000002_scope_attendance_to_report_and_lock_report_dates.php'
+        );
+        $migration->down();
+        $migration->up();
 
         $this->assertDatabaseCount('wfh_attendances', 0);
     }
@@ -159,7 +165,16 @@ class SchemaRelationshipTest extends TestCase
             'report_date' => '2026-07-27',
         ]);
 
-        $this->artisan('migrate:rollback', ['--step' => 1]);
+        $migration = require database_path(
+            'migrations/2026_11_28_000002_scope_attendance_to_report_and_lock_report_dates.php'
+        );
+        $migration->down();
+
+        // `down()` ran directly, bypassing the migrator: drop the migrations
+        // table row so `migrate` re-applies the file under test.
+        DB::table('migrations')
+            ->where('migration', '2026_11_28_000002_scope_attendance_to_report_and_lock_report_dates')
+            ->delete();
 
         $this->expectException(RuntimeException::class);
         $this->expectExceptionMessage('Cannot lock report dates');
