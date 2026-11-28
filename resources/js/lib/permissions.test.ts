@@ -47,6 +47,7 @@ const SEEDED_PERMISSIONS = [
   "wfh.team_report.create",
   "wfh.team_report.approve",
   "wfh.team_report.reject",
+  "organization.manage",
 ];
 
 /** Permission per role persis seperti `RolePermissionSeeder` (demo users). */
@@ -136,6 +137,7 @@ const ADMIN_PERMISSIONS = [
     "wfh.team_report.approve",
     "wfh.team_report.reject",
     "change.implementation.export_pdf",
+    "organization.manage",
   ]),
 ];
 
@@ -224,7 +226,43 @@ describe("lib/nav-registry — bentuk registry", () => {
   });
 });
 
+describe("lib/nav-registry — children & permission", () => {
+  it("entri organization punya children Bidang dan Tim dengan permission yang sama", () => {
+    const parent = NAV_REGISTRY.find((item) => item.id === "organization");
+    expect(parent?.requiredPermission).toBe("organization.manage");
+    expect(parent?.children?.map((c) => [c.id, c.label, c.path])).toEqual([
+      ["organization-field", "Bidang", "/organization/field"],
+      ["organization-teams", "Tim", "/organization/teams"],
+    ]);
+    for (const child of parent?.children ?? []) {
+      expect(child.requiredPermission).toBe("organization.manage");
+    }
+  });
+
+  it("requiredPermission children juga harus permission yang di-seed", () => {
+    const childPerms = NAV_REGISTRY.flatMap((item) => item.children ?? [])
+      .map((child) => child.requiredPermission)
+      .filter((perm): perm is string => typeof perm === "string");
+
+    expect(childPerms.filter((perm) => !SEEDED_PERMISSIONS.includes(perm))).toEqual([]);
+  });
+
+  it("visibleNav menyaring seluruh entri organization bila user tak punya permission", () => {
+    expect(navIds(staf)).not.toContain("organization");
+  });
+
+  it("visibleNav memuat entri organization untuk admin", () => {
+    expect(navIds(admin)).toContain("organization");
+  });
+
+  it("entri tanpa children tetap dipetakan apa adanya (backward compatible)", () => {
+    const wfh = visibleNav(staf).find((item) => item.id === "wfh");
+    expect(wfh?.children).toBeUndefined();
+  });
+});
+
 describe("lib/nav-registry — visibleNav() per role", () => {
+
   it("staf: tanpa monitoring, laporan tim, dan menu admin", () => {
     expect(navIds(staf)).toEqual(["home", "wfh", "changes"]);
   });
@@ -254,6 +292,7 @@ describe("lib/nav-registry — visibleNav() per role", () => {
       "team-report",
       "changes",
       "users",
+      "organization",
       "roles",
       "settings",
     ]);

@@ -16,6 +16,7 @@ import {
   GitBranch,
   Home,
   Monitor,
+  Network,
   Settings,
   ShieldCheck,
   UserCog,
@@ -34,6 +35,12 @@ export interface NavItem {
   icon: LucideIcon;
   /** Kosong = tampil untuk semua user yang sudah login. */
   requiredPermission?: string;
+  /**
+   * Submenu (super menu). Dirender `Sidebar.tsx` sebagai
+   * `SidebarMenuSub`; tiap child tetap difilter lewat `can()` sendiri.
+   * Parent dengan children menjadi tombol expand, bukan link.
+   */
+  children?: NavItem[];
 }
 
 export const NAV_REGISTRY: NavItem[] = [
@@ -77,6 +84,33 @@ export const NAV_REGISTRY: NavItem[] = [
     icon: UserCog,
     requiredPermission: "user.manage",
   },
+
+  // Modul Organisasi (self-service admin): satu bidang + CRUD tim.
+  {
+    id: "organization",
+    label: "Organisasi",
+    // Parent tidak dipakai sebagai link; path anak pertama menjaga invariant
+    // "setiap entri punya path absolut" dari test registry.
+    path: "/organization/field",
+    icon: Network,
+    requiredPermission: "organization.manage",
+    children: [
+      {
+        id: "organization-field",
+        label: "Bidang",
+        path: "/organization/field",
+        icon: Network,
+        requiredPermission: "organization.manage",
+      },
+      {
+        id: "organization-teams",
+        label: "Tim",
+        path: "/organization/teams",
+        icon: UsersRound,
+        requiredPermission: "organization.manage",
+      },
+    ],
+  },
   {
     id: "roles",
     label: "Peran & Permission",
@@ -101,5 +135,14 @@ export const NAV_REGISTRY: NavItem[] = [
 export function visibleNav(user: AuthUser | null | undefined): NavItem[] {
   return NAV_REGISTRY.filter(
     (item) => !item.requiredPermission || can(user, item.requiredPermission),
+  ).map((item) =>
+    item.children
+      ? {
+          ...item,
+          children: item.children.filter(
+            (child) => !child.requiredPermission || can(user, child.requiredPermission),
+          ),
+        }
+      : item,
   );
 }

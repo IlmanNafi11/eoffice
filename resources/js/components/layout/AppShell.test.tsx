@@ -59,6 +59,7 @@ const KEPALA_BIDANG_PERMISSIONS = [
   "wfh.team_report.view",
   "wfh.team_report.approve",
   "change.initiation.view",
+  "organization.manage",
 ];
 
 function userWith(roles: string[], permissions: string[]): AuthUser {
@@ -142,6 +143,28 @@ describe("AppShell — Sidebar dinamis dari NAV_REGISTRY", () => {
 
     const logo = screen.getByRole("img", { name: /eoffice/i });
     expect(logo.getAttribute("src")).toBe("/images/logo-app.webp");
+  });
+
+  it("menampilkan super menu Organisasi + submenu Bidang dan Tim untuk admin", async () => {
+    renderShell(userWith(["admin"], [...KEPALA_BIDANG_PERMISSIONS, "user.manage", "role.manage", "setting.manage", "organization.manage"]));
+    const user = userEvent.setup();
+
+    // Super menu render sebagai tombol expand (bukan link), submenu baru
+    // muncul setelah diklik.
+    const organization = screen.getByRole("button", { name: /organisasi/i });
+    expect(screen.queryByRole("link", { name: /^bidang$/i })).toBeNull();
+    await user.click(organization);
+    expect(screen.getByRole("link", { name: /^bidang$/i })).toBeTruthy();
+    expect(screen.getByRole("link", { name: /^tim$/i })).toBeTruthy();
+    expect(screen.getByRole("link", { name: /^bidang$/i }).getAttribute("href")).toBe("/organization/field");
+    expect(screen.getByRole("link", { name: /^tim$/i }).getAttribute("href")).toBe("/organization/teams");
+  });
+
+  it("tidak menampilkan menu Organisasi untuk staf", () => {
+    renderShell(userWith(["staf"], STAF_PERMISSIONS));
+
+    expect(screen.queryByRole("button", { name: /organisasi/i })).toBeNull();
+    expect(screen.queryByRole("link", { name: /^bidang$/i })).toBeNull();
   });
 });
 

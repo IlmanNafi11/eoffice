@@ -11,7 +11,9 @@
  * sini agar tooltip mode collapsed berfungsi.
  */
 
+import { useState } from "react";
 import { NavLink } from "react-router-dom";
+import { ChevronRight } from "lucide-react";
 import {
   Sidebar as SidebarRoot,
   SidebarContent,
@@ -22,11 +24,68 @@ import {
   SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
+  SidebarMenuSub,
+  SidebarMenuSubButton,
+  SidebarMenuSubItem,
 } from "@/components/ui/sidebar";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { visibleNav } from "@/lib/nav-registry";
+import { visibleNav, type NavItem } from "@/lib/nav-registry";
 import { useAppSelector } from "@/store/hooks";
 import { selectUser } from "@/store/authSlice";
+
+/**
+ * Entri dengan `children` = super menu: parent jadi tombol expand (bukan
+ * link), submenu dirender `SidebarMenuSub`. State expand per item lokal —
+ * cukup untuk kedalaman satu tingkat, tanpa perlu menyimpan ke store.
+ */
+function NavTreeItem({ item }: { item: NavItem }) {
+  const [open, setOpen] = useState(false);
+
+  if (!item.children?.length) {
+    return (
+      <SidebarMenuItem>
+        <SidebarMenuButton asChild tooltip={item.label}>
+          <NavLink to={item.path} end={item.path === "/"}>
+            <item.icon aria-hidden="true" />
+            <span>{item.label}</span>
+          </NavLink>
+        </SidebarMenuButton>
+      </SidebarMenuItem>
+    );
+  }
+
+  return (
+    <SidebarMenuItem>
+      <SidebarMenuButton
+        tooltip={item.label}
+        aria-expanded={open}
+        onClick={() => setOpen((prev) => !prev)}
+      >
+        <item.icon aria-hidden="true" />
+        <span>{item.label}</span>
+        <ChevronRight
+          aria-hidden="true"
+          className="ml-auto transition-transform duration-200 group-data-[collapsible=icon]:hidden"
+          data-state={open ? "open" : "closed"}
+        />
+      </SidebarMenuButton>
+      {open && (
+        <SidebarMenuSub>
+          {item.children.map((child) => (
+            <SidebarMenuSubItem key={child.id}>
+              <SidebarMenuSubButton asChild>
+                <NavLink to={child.path}>
+                  <child.icon aria-hidden="true" />
+                  <span>{child.label}</span>
+                </NavLink>
+              </SidebarMenuSubButton>
+            </SidebarMenuSubItem>
+          ))}
+        </SidebarMenuSub>
+      )}
+    </SidebarMenuItem>
+  );
+}
 
 export function Sidebar() {
   const user = useAppSelector(selectUser);
@@ -53,14 +112,7 @@ export function Sidebar() {
             <SidebarGroupContent>
               <SidebarMenu>
                 {items.map((item) => (
-                  <SidebarMenuItem key={item.id}>
-                    <SidebarMenuButton asChild tooltip={item.label}>
-                      <NavLink to={item.path} end={item.path === "/"}>
-                        <item.icon aria-hidden="true" />
-                        <span>{item.label}</span>
-                      </NavLink>
-                    </SidebarMenuButton>
-                  </SidebarMenuItem>
+                  <NavTreeItem key={item.id} item={item} />
                 ))}
               </SidebarMenu>
             </SidebarGroupContent>
