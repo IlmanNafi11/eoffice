@@ -2,8 +2,8 @@
 
 namespace App\Domains\Organization\Http\Requests;
 
+use App\Support\Organization\LiveUserRule;
 use Illuminate\Foundation\Http\FormRequest;
-use Illuminate\Validation\Rule;
 
 class StoreTeamMembersRequest extends FormRequest
 {
@@ -16,7 +16,7 @@ class StoreTeamMembersRequest extends FormRequest
     {
         return [
             'user_ids' => ['required', 'array', 'min:1'],
-            'user_ids.*' => ['integer', Rule::exists('users', 'id')],
+            'user_ids.*' => ['integer', new LiveUserRule],
         ];
     }
 }

@@ -2,6 +2,7 @@
 
 namespace App\Domains\Organization\Http\Requests;
 
+use App\Support\Organization\LiveUserRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -23,7 +24,7 @@ class StoreTeamRequest extends FormRequest
                 'max:255',
                 Rule::unique('teams', 'name')->whereNull('deleted_at'),
             ],
-            'leader_id' => ['nullable', Rule::exists('users', 'id')],
+            'leader_id' => ['nullable', new LiveUserRule],
         ];
     }
 }

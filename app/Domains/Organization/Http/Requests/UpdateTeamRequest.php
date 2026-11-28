@@ -2,6 +2,7 @@
 
 namespace App\Domains\Organization\Http\Requests;
 
+use App\Support\Organization\LiveUserRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -24,7 +25,7 @@ class UpdateTeamRequest extends FormRequest
                     ->whereNull('deleted_at')
                     ->ignore($this->route('team')?->id),
             ],
-            'leader_id' => ['nullable', Rule::exists('users', 'id')],
+            'leader_id' => ['nullable', new LiveUserRule],
         ];
     }
 }

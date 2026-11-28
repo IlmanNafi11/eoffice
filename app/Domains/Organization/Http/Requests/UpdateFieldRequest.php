@@ -2,6 +2,8 @@
 
 namespace App\Domains\Organization\Http\Requests;
 
+use App\Models\Field;
+use App\Support\Organization\LiveUserRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -15,8 +17,17 @@ class UpdateFieldRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'name' => ['required', 'string', 'max:255'],
-            'head_id' => ['nullable', Rule::exists('users', 'id')],
+            // Unique among live fields: UserImport maps fields/teams by name,
+            // and the organization module reads the singleton by `first()`.
+            'name' => [
+                'required',
+                'string',
+                'max:255',
+                Rule::unique('fields', 'name')
+                    ->whereNull('deleted_at')
+                    ->ignore(Field::query()->value('id')),
+            ],
+            'head_id' => ['nullable', new LiveUserRule],
         ];
     }
 }

@@ -10,6 +10,7 @@ use App\Domains\Organization\Http\Resources\TeamMemberResource;
 use App\Domains\Organization\Http\Resources\TeamResource;
 use App\Domains\Organization\Repositories\TeamRepositoryInterface;
 use App\Domains\Organization\Services\TeamMembershipService;
+use App\Exceptions\ApiException;
 use App\Models\Field;
 use App\Models\Team;
 use App\Models\User;
@@ -81,9 +82,17 @@ class TeamController extends Controller
 
         $team = DB::transaction(function () use ($request): Team {
             // field_id always binds server-side to the singleton field; the
-            // request cannot choose it.
+            // request cannot choose it. A missing fields row is a deployment
+            // problem, not a validation one: 404 like FieldController, not a
+            // FK 500.
+            $fieldId = Field::query()->value('id');
+
+            if ($fieldId === null) {
+                throw new ApiException('Bidang tidak ditemukan.', 404);
+            }
+
             $team = Team::create([
-                'field_id' => Field::query()->value('id'),
+                'field_id' => $fieldId,
                 'name' => $request->input('name'),
             ]);
 
@@ -120,7 +129,11 @@ class TeamController extends Controller
         $this->authorize('organization.manage');
 
         $team = DB::transaction(function () use ($request, $team): Team {
-            $team->update(['name' => $request->input('name')]);
+            // Only write when the name actually changes: a no-op save still
+            // bumps `updated_at` and makes the audit trail noisy.
+            if ($team->name !== $request->input('name')) {
+                $team->update(['name' => $request->input('name')]);
+            }
 
             $leaderId = $request->input('leader_id');
 
@@ -147,8 +160,12 @@ class TeamController extends Controller
         // Soft delete: wfh_team_reports.team_id is cascadeOnDelete(), which
         // never fires for a soft delete — but a hard delete would destroy the
         // team's archived reports. detachAll() releases members explicitly.
-        $this->membership->detachAll($team->id);
-        $team->delete();
+        // One transaction: a failure between detach and delete must not leave
+        // members released while the team is still alive (ship review #26).
+        DB::transaction(function () use ($team): void {
+            $this->membership->detachAll($team->id);
+            $team->delete();
+        });
 
         return ApiResponse::deleted();
     }

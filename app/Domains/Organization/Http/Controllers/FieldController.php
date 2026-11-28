@@ -41,7 +41,14 @@ class FieldController extends Controller
             throw new ApiException('Bidang tidak ditemukan.', 404);
         }
 
-        $field->update($request->only(['name', 'head_id']));
+        // Only write when something actually changes: a no-op save still
+        // bumps `updated_at` and makes the audit trail noisy.
+        $changes = collect($request->only(['name', 'head_id']))
+            ->filter(fn ($value, string $key) => $field->getAttribute($key) !== $value);
+
+        if ($changes->isNotEmpty()) {
+            $field->update($changes->all());
+        }
 
         $field = Field::query()
             ->with('head')

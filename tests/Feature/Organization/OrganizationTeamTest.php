@@ -193,4 +193,92 @@ class OrganizationTeamTest extends TestCase
         $this->putJson("/api/admin/organization/teams/{$team->id}", ['name' => 'Tim Y'])->assertForbidden();
         $this->deleteJson("/api/admin/organization/teams/{$team->id}")->assertForbidden();
     }
+
+    public function test_leader_and_member_ids_must_be_active_non_deleted_users(): void
+    {
+        $inactive = User::factory()->create(['is_active' => false]);
+        $trashed = User::factory()->create();
+        $trashed->delete();
+
+        foreach ([$inactive, $trashed] as $candidate) {
+            $this->postJson('/api/admin/organization/teams', [
+                'name' => 'Tim Uji',
+                'leader_id' => $candidate->id,
+            ])
+                ->assertUnprocessable()
+                ->assertJsonValidationErrors(['leader_id']);
+
+            $team = Team::factory()->create(['field_id' => $this->field->id]);
+
+            $this->putJson("/api/admin/organization/teams/{$team->id}", [
+                'name' => 'Tim Uji',
+                'leader_id' => $candidate->id,
+            ])
+                ->assertUnprocessable()
+                ->assertJsonValidationErrors(['leader_id']);
+
+            $this->postJson("/api/admin/organization/teams/{$team->id}/members", [
+                'user_ids' => [$candidate->id],
+            ])
+                ->assertUnprocessable()
+                ->assertJsonValidationErrors(['user_ids.0']);
+        }
+    }
+
+    public function test_members_store_rejects_empty_and_duplicate_free_input(): void
+    {
+        $team = Team::factory()->create(['field_id' => $this->field->id]);
+        $member = User::factory()->create();
+
+        $this->postJson("/api/admin/organization/teams/{$team->id}/members", ['user_ids' => []])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['user_ids']);
+
+        // Duplicates are accepted and deduplicated by the service: one row,
+        // no error.
+        $this->postJson("/api/admin/organization/teams/{$team->id}/members", [
+            'user_ids' => [$member->id, $member->id],
+        ])->assertOk();
+
+        $this->assertSame($team->id, $member->fresh()->team_id);
+    }
+
+    public function test_index_orders_teams_by_name(): void
+    {
+        Team::factory()->create(['name' => 'Tim C', 'field_id' => $this->field->id]);
+        Team::factory()->create(['name' => 'Tim A', 'field_id' => $this->field->id]);
+        Team::factory()->create(['name' => 'Tim B', 'field_id' => $this->field->id]);
+
+        $this->getJson('/api/admin/organization/teams')
+            ->assertOk()
+            ->assertJsonPath('data.0.name', 'Tim A')
+            ->assertJsonPath('data.1.name', 'Tim B')
+            ->assertJsonPath('data.2.name', 'Tim C');
+    }
+
+    public function test_index_and_members_exclude_soft_deleted_users(): void
+    {
+        $team = Team::factory()->create(['field_id' => $this->field->id]);
+        $member = User::factory()->create(['team_id' => $team->id]);
+        $trashed = User::factory()->create(['team_id' => $team->id]);
+        $trashed->delete();
+
+        $this->getJson('/api/admin/organization/teams')
+            ->assertOk()
+            ->assertJsonPath('data.0.members_count', 1);
+
+        $this->getJson("/api/admin/organization/teams/{$team->id}/members")
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $member->id);
+    }
+
+    public function test_creating_a_team_without_any_field_row_fails_friendly(): void
+    {
+        $this->field->delete();
+        $this->assertSame(0, Field::count());
+
+        $this->postJson('/api/admin/organization/teams', ['name' => 'Tim Yatim'])
+            ->assertStatus(404);
+    }
 }
