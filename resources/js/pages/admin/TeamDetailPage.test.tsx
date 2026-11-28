@@ -1,12 +1,12 @@
 /**
  * Unit test TeamDetailPage (modul organization-management — plan Task 11).
- * Kontrak yang dijaga:
- * - mount → `getTeam` (header + anggota, satu fetch);
  * - pilih 2 anggota → "Pindahkan terpilih…" memanggil
  *   `assignTeamMembers(teamTarget, [ids])` lalu refresh;
  * - konfirmasi pindah yang menyebut ketua tim lain (nama eksplisit);
- * - "Jadikan ketua" memanggil `updateTeam(id, {leader_id})`;
- * - "Keluarkan" memanggil `removeTeamMember`;
+ * - menu baris: "Jadikan ketua" memanggil `updateTeam(id, {leader_id})`;
+ *   "Keluarkan" memanggil `removeTeamMember`;
+ * - menu header: "Lepas ketua", "Tambah anggota", "Hapus tim"; tombol
+ *   "Pindahkan terpilih…" tetap di luar menu;
  * - hapus tim: copy menyebut arsip laporan tetap ada → `deleteTeam`.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -110,7 +110,9 @@ function renderWithRoutes() {
 
 function renderReadOnly() {
   const store = makeStore();
-  store.dispatch(setUser({ ...adminUser, permissions: [] }));
+  // makeStore() may hydrate an admin from localStorage — overwrite it so the
+  // read-only assertions exercise a user without organization.manage.
+  store.dispatch(setUser({ ...adminUser, permissions: [], roles: [] }));
   render(
     <Provider store={store}>
       <MemoryRouter initialEntries={["/organization/teams/3"]}>
@@ -133,6 +135,15 @@ beforeEach(() => {
   mockedUpdate.mockResolvedValue(otherTeams[0]);
   mockedDelete.mockResolvedValue(undefined);
 });
+
+/** Satu siklus buka menu per test (portal Radix tetap mount setelah close). */
+async function openTeamMenu() {
+  await userEvent.click(screen.getByTestId("team-actions-trigger"));
+}
+
+async function openRowMenu(memberId: number) {
+  await userEvent.click(screen.getByTestId(`row-actions-${memberId}`));
+}
 
 describe("TeamDetailPage — render", () => {
   it("memuat detail tim: nama, ketua, dan anggota", async () => {
@@ -175,33 +186,46 @@ describe("TeamDetailPage — pindahkan anggota", () => {
   });
 });
 
-describe("TeamDetailPage — ketua & keluarkan", () => {
+describe("TeamDetailPage — menu aksi baris", () => {
   it("Jadikan ketua memanggil updateTeam dengan leader_id baris itu", async () => {
     renderPage();
-    await waitFor(() => expect(screen.getByTestId("set-leader-13")).toBeTruthy());
+    await waitFor(() => expect(screen.getByTestId("row-actions-13")).toBeTruthy());
 
-    await userEvent.click(screen.getByTestId("set-leader-13"));
+    await openRowMenu(13);
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Jadikan ketua" }));
 
     await waitFor(() => expect(mockedUpdate).toHaveBeenCalledWith(3, { name: "Tim Aplikasi", leader_id: 13 }));
   });
 
   it("Keluarkan memanggil removeTeamMember lalu refresh", async () => {
     renderPage();
-    await waitFor(() => expect(screen.getByTestId("remove-member-14")).toBeTruthy());
+    await waitFor(() => expect(screen.getByTestId("row-actions-14")).toBeTruthy());
 
-    await userEvent.click(screen.getByTestId("remove-member-14"));
+    await openRowMenu(14);
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Keluarkan" }));
 
     await waitFor(() => expect(mockedRemove).toHaveBeenCalledWith(3, 14));
     expect(mockedGetTeam).toHaveBeenCalledTimes(2);
+  });
+
+  it("baris ketua tidak menawarkan Jadikan ketua", async () => {
+    renderPage();
+    await waitFor(() => expect(screen.getByTestId("row-actions-12")).toBeTruthy());
+
+    await openRowMenu(12);
+
+    expect(await screen.findByRole("menuitem", { name: "Keluarkan" })).toBeTruthy();
+    expect(screen.queryByRole("menuitem", { name: "Jadikan ketua" })).toBeNull();
   });
 });
 
 describe("TeamDetailPage — hapus tim", () => {
   it("copy hapus menyebut arsip laporan tetap ada lalu memanggil deleteTeam", async () => {
     renderPage();
-    await waitFor(() => expect(screen.getByTestId("delete-team-button")).toBeTruthy());
+    await waitFor(() => expect(screen.getByTestId("team-actions-trigger")).toBeTruthy());
 
-    await userEvent.click(screen.getByTestId("delete-team-button"));
+    await openTeamMenu();
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Hapus tim" }));
 
     expect(screen.getByText(/arsip laporan WFH tim tetap ada/i)).toBeTruthy();
 
@@ -217,13 +241,14 @@ describe("TeamDetailPage — tambah anggota", () => {
       { id: 20, name: "Dewi Lestari", nip: "199501012024011004", team: null },
     ]);
     renderPage();
-    await waitFor(() => expect(screen.getByTestId("add-members-button")).toBeTruthy());
+    await waitFor(() => expect(screen.getByTestId("team-actions-trigger")).toBeTruthy());
     // The debounced candidate fetch runs 250ms after mount; flush it.
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 260));
     });
 
-    await userEvent.click(screen.getByTestId("add-members-button"));
+    await openTeamMenu();
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Tambah anggota" }));
     await userEvent.click(screen.getByTestId("add-candidate-20"));
     await userEvent.click(screen.getByTestId("confirm-add-members"));
 
@@ -234,41 +259,44 @@ describe("TeamDetailPage — tambah anggota", () => {
   it("gagal hapus tim menampilkan toast error tanpa crash", async () => {
     mockedDelete.mockRejectedValue(new ApiError("api", "Tim masih memiliki anggota aktif.", { status: 422 }));
     renderPage();
-    await waitFor(() => expect(screen.getByTestId("delete-team-button")).toBeTruthy());
+    await waitFor(() => expect(screen.getByTestId("team-actions-trigger")).toBeTruthy());
 
-    await userEvent.click(screen.getByTestId("delete-team-button"));
+    await openTeamMenu();
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Hapus tim" }));
     await userEvent.click(screen.getByTestId("confirm-delete-team"));
 
     await waitFor(() => expect(screen.getByText("Tim masih memiliki anggota aktif.")).toBeTruthy());
-    expect(screen.getByTestId("delete-team-button")).toBeTruthy();
+    expect(screen.getByTestId("team-actions-trigger")).toBeTruthy();
   });
 });
 
 describe("TeamDetailPage — navigasi setelah hapus", () => {
   it("sukses hapus tim kembali ke daftar tim", async () => {
     renderWithRoutes();
-    await waitFor(() => expect(screen.getByTestId("delete-team-button")).toBeTruthy());
+    await waitFor(() => expect(screen.getByTestId("team-actions-trigger")).toBeTruthy());
 
-    await userEvent.click(screen.getByTestId("delete-team-button"));
+    await openTeamMenu();
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Hapus tim" }));
     await userEvent.click(screen.getByTestId("confirm-delete-team"));
 
     await waitFor(() => expect(screen.getByTestId("teams-list-marker")).toBeTruthy());
-    expect(screen.queryByTestId("delete-team-button")).toBeNull();
+    expect(screen.queryByTestId("team-actions-trigger")).toBeNull();
   });
 });
 
 describe("TeamDetailPage — lepas ketua", () => {
   it("Lepas ketua memanggil updateTeam dengan leader_id null lalu me-refresh", async () => {
     renderPage();
-    await waitFor(() => expect(screen.getByTestId("clear-leader")).toBeTruthy());
+    await waitFor(() => expect(screen.getByTestId("team-actions-trigger")).toBeTruthy());
 
-    await userEvent.click(screen.getByTestId("clear-leader"));
+    await openTeamMenu();
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Lepas ketua" }));
 
     await waitFor(() => expect(mockedUpdate).toHaveBeenCalledWith(3, { name: "Tim Aplikasi", leader_id: null }));
     expect(mockedGetTeam).toHaveBeenCalledTimes(2);
   });
 
-  it("tombol Lepas ketua tidak dirender saat tim belum punya ketua", async () => {
+  it("menu tidak menawarkan Lepas ketua saat tim belum punya ketua", async () => {
     mockedGetTeam.mockResolvedValue({
       ...teamDetail,
       leader_id: null,
@@ -278,7 +306,10 @@ describe("TeamDetailPage — lepas ketua", () => {
     renderPage();
 
     await waitFor(() => expect(screen.getByTestId("member-row-12")).toBeTruthy());
-    expect(screen.queryByTestId("clear-leader")).toBeNull();
+    await openTeamMenu();
+
+    expect(await screen.findByRole("menuitem", { name: "Hapus tim" })).toBeTruthy();
+    expect(screen.queryByRole("menuitem", { name: "Lepas ketua" })).toBeNull();
   });
 });
 
@@ -355,11 +386,10 @@ describe("TeamDetailPage — read-only", () => {
     expect(screen.getByText("Sari Dewi")).toBeTruthy();
     expect(screen.getByTestId("member-row-12")).toBeTruthy();
 
-    expect(screen.queryByTestId("add-members-button")).toBeNull();
+    expect(screen.queryByTestId("team-actions-trigger")).toBeNull();
     expect(screen.queryByTestId("move-members-button")).toBeNull();
-    expect(screen.queryByTestId("delete-team-button")).toBeNull();
-    expect(screen.queryByTestId("set-leader-13")).toBeNull();
-    expect(screen.queryByTestId("remove-member-14")).toBeNull();
+    expect(screen.queryByTestId("row-actions-13")).toBeNull();
+    expect(screen.queryByTestId("row-actions-14")).toBeNull();
     expect((screen.getByTestId("member-select-13") as HTMLButtonElement).disabled).toBe(true);
   });
 });

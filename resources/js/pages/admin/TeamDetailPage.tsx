@@ -4,20 +4,24 @@
  * Kontrak (SPEC.md §6 + plan Task 11):
  * - mount → `getTeam` (header + `members[]`), `listOrganizationTeams` (tim
  *   tujuan pindah) dan `listAssignableUsers` (dialog Tambah anggota);
- * - checkbox per baris + "Pindahkan terpilih…": dialog memilih tim tujuan,
- *   memanggil `assignTeamMembers(target, ids)` lalu refresh. Bila ada anggota
- *   terpilih yang merupakan ketua (tim ini atau tim lain), konfirmasi
- *   menyebut nama-nama mereka;
+ * - header: "Pindahkan terpilih…" tetap tombol, aksi tim lainnya (Lepas
+ *   ketua, Tambah anggota, Hapus tim) dalam satu dropdown;
  * - "Tambah anggota": multi-pilih user yang belum jadi anggota →
  *   `assignTeamMembers`;
- * - baris: "Jadikan ketua" → `updateTeam(id, {name, leader_id})`,
- *   "Keluarkan" → `removeTeamMember`;
+ * - baris: dropdown "Aksi <nama>" → "Jadikan ketua" (kecuali ketua) memanggil
+ *   `updateTeam(id, {name, leader_id})`, "Keluarkan" → `removeTeamMember`;
  * - hapus tim: copy menyebut soft delete + arsip laporan WFH utuh.
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { toast } from "sonner";
-
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { ArrowRightLeft, Crown, EllipsisVertical, LogOut, Trash2, UserMinus, UserPlus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -270,30 +274,43 @@ export function TeamDetailPage() {
             Ketua: {team.leader_name ?? "belum ditentukan"} · {members.length} anggota
           </CardDescription>
           {editable && (
-            <CardAction className="flex gap-2">
-              {team.leader_id !== null && (
-                <Button
-                  variant="outline"
-                  data-testid="clear-leader"
-                  pending={busy}
-                  onClick={() => void clearLeader()}
-                >
-                  Lepas ketua
-                </Button>
-              )}
-              <Button variant="outline" data-testid="add-members-button" onClick={() => setAddOpen(true)}>
-                Tambah anggota
-              </Button>
+            <CardAction className="flex items-center gap-2">
               <Button
                 data-testid="move-members-button"
                 disabled={selected.length === 0}
                 onClick={openMove}
               >
+                <ArrowRightLeft aria-hidden="true" />
                 Pindahkan terpilih…
               </Button>
-              <Button variant="destructive" data-testid="delete-team-button" onClick={() => setDeleteOpen(true)}>
-                Hapus tim
-              </Button>
+              <DropdownMenu modal={false}>
+                <DropdownMenuTrigger asChild>
+                  <Button type="button" variant="outline" data-testid="team-actions-trigger">
+                    <EllipsisVertical aria-hidden="true" />
+                    Aksi tim
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="min-w-44">
+                  {team.leader_id !== null && (
+                    <DropdownMenuItem data-testid="clear-leader" onSelect={() => void clearLeader()}>
+                      <LogOut aria-hidden="true" />
+                      Lepas ketua
+                    </DropdownMenuItem>
+                  )}
+                  <DropdownMenuItem data-testid="add-members-button" onSelect={() => setAddOpen(true)}>
+                    <UserPlus aria-hidden="true" />
+                    Tambah anggota
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    variant="destructive"
+                    data-testid="delete-team-button"
+                    onSelect={() => setDeleteOpen(true)}
+                  >
+                    <Trash2 aria-hidden="true" />
+                    Hapus tim
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
             </CardAction>
           )}
         </CardHeader>
@@ -330,29 +347,40 @@ export function TeamDetailPage() {
                       <td className="py-2 pr-4">{member.position ?? "-"}</td>
                       <td className="py-2 pr-4">{member.is_leader ? "Ketua" : "Anggota"}</td>
                       {editable ? (
-                        <td className="py-2">
-                          <div className="flex gap-2">
-                            {!member.is_leader && (
+                        <td className="py-2 text-right">
+                          <DropdownMenu modal={false}>
+                            <DropdownMenuTrigger asChild>
                               <Button
-                                size="sm"
-                                variant="outline"
-                                data-testid={`set-leader-${member.id}`}
+                                type="button"
+                                variant="ghost"
+                                size="icon-sm"
+                                aria-label={`Aksi ${member.name}`}
+                                data-testid={`row-actions-${member.id}`}
                                 disabled={busy}
-                                onClick={() => void setLeader(member.id)}
                               >
-                                Jadikan ketua
+                                <EllipsisVertical aria-hidden="true" className="size-4" />
                               </Button>
-                            )}
-                            <Button
-                              size="sm"
-                              variant="destructive"
-                              data-testid={`remove-member-${member.id}`}
-                              disabled={busy}
-                              onClick={() => void kick(member.id)}
-                            >
-                              Keluarkan
-                            </Button>
-                          </div>
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="end" className="min-w-40">
+                              {!member.is_leader && (
+                                <DropdownMenuItem
+                                  data-testid={`set-leader-${member.id}`}
+                                  onSelect={() => void setLeader(member.id)}
+                                >
+                                  <Crown aria-hidden="true" />
+                                  Jadikan ketua
+                                </DropdownMenuItem>
+                              )}
+                              <DropdownMenuItem
+                                variant="destructive"
+                                data-testid={`remove-member-${member.id}`}
+                                onSelect={() => void kick(member.id)}
+                              >
+                                <UserMinus aria-hidden="true" />
+                                Keluarkan
+                              </DropdownMenuItem>
+                            </DropdownMenuContent>
+                          </DropdownMenu>
                         </td>
                       ) : null}
                     </tr>
