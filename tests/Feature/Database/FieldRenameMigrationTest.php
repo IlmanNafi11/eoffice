@@ -47,4 +47,16 @@ class FieldRenameMigrationTest extends TestCase
 
         $this->assertSame('Bidang Lain', Field::where('name', 'Bidang Lain')->firstOrFail()->name);
     }
+
+    /** Degenerate case: nothing to rename — up() and down() must both no-op. */
+    public function test_migration_is_a_noop_on_an_empty_table(): void
+    {
+        $this->assertSame(0, Field::count());
+
+        $migration = require database_path('migrations/2026_11_28_000003_rename_field_to_aplikasi_dan_informatika.php');
+        $migration->up();
+        $migration->down();
+
+        $this->assertSame(0, Field::count());
+    }
 }

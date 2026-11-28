@@ -51,6 +51,21 @@ class TeamMembershipTest extends TestCase
         $this->assertSame([$leader->id], $leaders);
     }
 
+    public function test_members_index_orders_members_alphabetically(): void
+    {
+        $team = Team::factory()->create(['field_id' => $this->field->id]);
+        $c = User::factory()->create(['team_id' => $team->id, 'name' => 'Candra Wibawa']);
+        $a = User::factory()->create(['team_id' => $team->id, 'name' => 'Ayu Lestari']);
+        $b = User::factory()->create(['team_id' => $team->id, 'name' => 'Bagas Prakoso']);
+
+        $ids = $this->getJson("/api/admin/organization/teams/{$team->id}/members")
+            ->assertOk()
+            ->collect('data.*.id')
+            ->all();
+
+        $this->assertSame([$a->id, $b->id, $c->id], $ids);
+    }
+
     public function test_bulk_assign_moves_users_from_any_team_and_clears_old_leadership(): void
     {
         $team = Team::factory()->create(['field_id' => $this->field->id]);

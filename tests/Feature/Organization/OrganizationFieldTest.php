@@ -72,9 +72,12 @@ class OrganizationFieldTest extends TestCase
         $this->getJson('/api/admin/organization/teams')->assertUnauthorized();
         $this->postJson('/api/admin/organization/teams', ['name' => 'X'])->assertUnauthorized();
         $this->putJson("/api/admin/organization/teams/{$team->id}", ['name' => 'X'])->assertUnauthorized();
+        $this->getJson("/api/admin/organization/teams/{$team->id}")->assertUnauthorized();
         $this->deleteJson("/api/admin/organization/teams/{$team->id}")->assertUnauthorized();
         $this->getJson("/api/admin/organization/teams/{$team->id}/members")->assertUnauthorized();
         $this->postJson("/api/admin/organization/teams/{$team->id}/members", ['user_ids' => [1]])
+            ->assertUnauthorized();
+        $this->deleteJson("/api/admin/organization/teams/{$team->id}/members/1")
             ->assertUnauthorized();
     }
 
