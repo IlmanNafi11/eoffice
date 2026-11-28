@@ -107,7 +107,7 @@ class DemoUsersSeederTest extends TestCase
         $this->artisan('db:seed', ['--class' => 'DemoUsersSeeder']);
 
         $team = Team::where('name', 'Tim Pengembangan')->firstOrFail();
-        $field = Field::where('name', 'Bidang Pengembangan Aplikasi')->firstOrFail();
+        $field = Field::where('name', 'Bidang Aplikasi Dan Informatika')->firstOrFail();
 
         $this->assertSame(
             User::where('email', 'kepala.tim@kominfo.go.id')->value('id'),

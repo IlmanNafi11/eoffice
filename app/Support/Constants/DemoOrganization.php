@@ -11,7 +11,7 @@ namespace App\Support\Constants;
  */
 class DemoOrganization
 {
-    public const FIELD = 'Bidang Pengembangan Aplikasi';
+    public const FIELD = 'Bidang Aplikasi Dan Informatika';
 
     public const TEAM = 'Tim Pengembangan';
 }
