@@ -5,6 +5,25 @@ Rilis internal dibatasi oleh modul; lihat `SPEC-*.md` untuk kontrak tiap modul.
 
 ## [Unreleased]
 
+### Added (full-stack, 2026-11-28 — organization-management)
+- Modul **Organisasi** untuk admin (permission `organization.manage`):
+  kelola bidang, tim, dan keanggotaan tim lewat sidebar "Organisasi"
+  (submenu Bidang dan Tim).
+  - Halaman **Bidang** (`/organization/field`): rename bidang dan tunjuk /
+    kosongkan kepala bidang. Picker admin kini juga memuat user aktif yang
+    belum punya tim (kandidat kepala bidang / ketua tim).
+  - Halaman **Tim** (`/organization/teams`) + **Detail Tim**
+    (`/organization/teams/:id`): buat, rename, ganti ketua (dengan peringatan
+    pindah tim), keluarkan anggota, dan bulk move anggota antar tim. Ketua
+    selalu anggota timnya; memindahkan ketua keluar mengosongkan
+    kepemimpinan tim lamanya.
+  - Hapus tim bersifat **soft delete**: anggota dan ketua dilepas, tetapi
+    arsip laporan WFH tim tetap utuh; nama tim yang terhapus boleh dipakai
+    lagi (import user memetakan tim berdasarkan nama).
+- Kontrak API tercatat di `postman/specs/openapi.yaml` v6.12.0 (tag
+  `Organization`); pesan error import tim tak dikenal kini mengarahkan admin
+  membuat tim terlebih dahulu.
+
 ### Fixed (backend, 2026-11-28 — tuntas temuan ship review #25)
 - Memindah `report_date` draft via `PUT /api/wfh/reports/{report}` kini
   menyinkronkan `date` baris absensinya dalam transaksi yang sama — sebelumnya

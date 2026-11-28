@@ -81,7 +81,9 @@ terpisah. Spec: `SPEC-qr-spa-redirect.md`, `SPEC-field-user-picker.md`.
 
 ## Capability Map: WFH UX Remediation + QR Cut-off (2026-11-28)
 
-> Spec: `SPEC.md` root (approved 2026-11-28). Plan: `tasks/plan.md` (T1–T9).
+> Spec: `SPEC-wfh-ux-remediation.md` (approved + CLOSED 2026-11-28; semula root
+> `SPEC.md`, dipindah saat spec Organization Management mengambil alih root).
+> Plan: `tasks/plan.md` (T1–T9).
 > Intent: `docs/superpowers/specs/2026-11-28-wfh-ux-remediation-design.md`.
 
 | Module id | Responsibility | Depends on | Status |
@@ -89,3 +91,12 @@ terpisah. Spec: `SPEC-qr-spa-redirect.md`, `SPEC-field-user-picker.md`.
 | `wfh-qr-cutoff` | Penghapusan total fitur QR/verifikasi dokumen (service, token 3 tabel, endpoint, SPA, blok PDF, dependency) | — | **CLOSED 2026-11-28** (T1–T3, `38dd030`…`9cc3e82` + drop `bacon/bacon-qr-code`; guard test `QrVerificationRemovalTest` + `verification-removal.test.ts`; full suite hijau, review human approved) |
 | `wfh-correction-prefill` | Satu laporan non-rejected per (user, tanggal) di level DB + copy prefill kegiatan/absensi dari rejected + pesan tanggal terkunci | `wfh-qr-cutoff` | **CLOSED 2026-11-28** (T4–T6, `d91d88d`…`9fe3a00`; `UniqueActiveDraftTest` + `RejectedReportCorrectionTest` + `ReportStoreUpdateTest` hijau; WFH suite 306 passed / 866 assertions, Pint clean, review human approved) |
 | `wfh-report-actions` | Shortcut "Buat Laporan Perbaikan" di detail rejected + kolom Aksi dropdown opt-in di list personal | `wfh-correction-prefill` | **CLOSED 2026-11-28** (T7–T8, `2ddf716`, `f279ebe`; `WfhReportDetailPage.test.tsx` + `WfhReportsPage.test.tsx` + `report-row.test.tsx` hijau, typecheck + build bersih, smoke browser alur koreksi, review human approved) |
+
+## Capability Map: Organization Management (2026-11-28)
+
+> Spec: `SPEC.md` root (approved 2026-11-28). Plan: `tasks/plan.md` (T1–T14).
+> Intent: `docs/superpowers/specs/2026-11-28-organization-management-design.md`.
+
+| Module id | Responsibility | Depends on | Status |
+|---|---|---|---|
+| `organization-management` | Admin self-service Organisasi: rename bidang + kepala bidang (`GET/PUT /api/admin/organization/field`), CRUD tim soft delete (`/api/admin/organization/teams*`), keanggotaan tim bulk move (`.../members*`), super menu sidebar + halaman Bidang/Tim/Detail Tim, picker admin melihat user tanpa tim | — | **CLOSED 2026-11-28** (T1–T14, `18b7036`…`f2aabd8`; backend 1006 passed + Pint + typecheck + build + OpenAPI v6.12.0 hijau; smoke browser alur tim end-to-end dengan arsip WFH utuh; `npm test` penuh merah dari pre-existing Change Package red + flake load/timezone — triage rerun solo + baseline worktree, bukan regresi modul; review human closeout pending) |

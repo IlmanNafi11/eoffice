@@ -1,11 +1,28 @@
 openapi: 3.0.3
 info:
   title: Intern Kominfo API
-  version: 6.11.0
+  version: 6.12.0
   description: |
     API for the Intern Kominfo application — a government intern management
     platform with Work-From-Home (WFH) reporting, change management workflows,
     and user administration.
+
+    - `GET|PUT /api/admin/organization/field` — the singleton bidang (rename,
+      set/clear its head). `PUT` with `head_id: null` clears the head.
+    - `GET|POST /api/admin/organization/teams` and
+      `GET|PUT|DELETE /api/admin/organization/teams/{team}` — admin team CRUD
+      with soft delete: delete releases every member (and the leader) but
+      keeps the team's archived WFH team reports; a soft-deleted team's name
+      becomes reusable (user import maps teams by name).
+    - `GET|POST /api/admin/organization/teams/{team}/members` and
+      `DELETE /api/admin/organization/teams/{team}/members/{user}` — bulk
+      add/move and single removal; assigning overwrites `users.team_id` from
+      any team, and a leader who leaves a team loses its leadership.
+    - `GET /api/users` picker: admin / `user.manage` actors now also see
+      active users without a team (candidates for field head / team leader).
+    - Everything above is gated by the `organization.manage` permission
+      (admin role by default); other roles answer 403.
+
 
     Authentication uses Laravel Sanctum bearer tokens.
     Authorization uses Spatie permission-based roles (admin, kepala_bidang, kepala_tim, staf).
@@ -2368,6 +2385,220 @@ components:
         message: { type: string, nullable: true, example: null }
         meta:
           $ref: "#/components/schemas/PaginationMeta"
+    FieldResource:
+      type: object
+      required: [id, name, head_id]
+      properties:
+        id:
+          type: integer
+          example: 1
+        name:
+          type: string
+          example: Bidang Aplikasi Dan Informatika
+        head_id:
+          type: integer
+          nullable: true
+          description: ID user kepala bidang. Null jika belum ditunjuk.
+          example: 12
+        head:
+          type: object
+          nullable: true
+          description: Present when the head relation is loaded.
+          properties:
+            id:
+              type: integer
+              example: 12
+            name:
+              type: string
+              example: Budi Santoso
+        teams_count:
+          type: integer
+          description: Present when the teams relation is counted.
+          example: 3
+    FieldResponse:
+      type: object
+      required: [success, data]
+      properties:
+        success: { type: boolean, example: true }
+        data:
+          $ref: "#/components/schemas/FieldResource"
+    UpdateFieldRequest:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+          maxLength: 255
+          example: Bidang Aplikasi Dan Informatika
+        head_id:
+          type: integer
+          nullable: true
+          description: Must exist in users. Null clears the head; omitting the key keeps the current one.
+          example: 12
+    TeamAdminResource:
+      type: object
+      required: [id, name, leader_id, field_id]
+      properties:
+        id:
+          type: integer
+          example: 3
+        name:
+          type: string
+          example: Tim Aplikasi Informatika
+        leader_id:
+          type: integer
+          nullable: true
+          example: 12
+        field_id:
+          type: integer
+          nullable: true
+          description: Always the singleton bidang id for admin-created teams.
+          example: 1
+        leader_name:
+          type: string
+          nullable: true
+          description: Present when the leader relation is loaded.
+          example: Budi Santoso
+        members_count:
+          type: integer
+          description: Present when the members relation is counted.
+          example: 5
+    TeamAdminResponse:
+      type: object
+      required: [success, data]
+      properties:
+        success: { type: boolean, example: true }
+        message:
+          type: string
+          nullable: true
+          example: "Tim berhasil dibuat."
+        data:
+          $ref: "#/components/schemas/TeamAdminResource"
+    TeamAdminListResponse:
+      type: object
+      required: [success, data]
+      properties:
+        success: { type: boolean, example: true }
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/TeamAdminResource"
+    CreateTeamRequest:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+          maxLength: 255
+          description: Unique among non-deleted teams; a soft-deleted team's name is reusable.
+          example: Tim Aplikasi Informatika
+        leader_id:
+          type: integer
+          nullable: true
+          description: Must exist in users. When given, the leader is moved into the new team.
+          example: 12
+    UpdateTeamRequest:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+          maxLength: 255
+          description: Unique among non-deleted teams, ignoring the team being updated.
+          example: Tim Aplikasi Informatika
+        leader_id:
+          type: integer
+          nullable: true
+          description: Must exist in users. Changing it moves the new leader from their current team.
+          example: 12
+    TeamMemberResource:
+      type: object
+      required: [id, name, nip, position, team_id, is_leader]
+      properties:
+        id:
+          type: integer
+          example: 27
+        name:
+          type: string
+          example: Dewi Lestari
+        nip:
+          type: string
+          nullable: true
+          example: "199503152024011002"
+        position:
+          type: string
+          nullable: true
+          example: Staf Pelaksana
+        team_id:
+          type: integer
+          nullable: true
+          example: 3
+        is_leader:
+          type: boolean
+          description: True when this member is the team's leader_id.
+          example: false
+    TeamMemberListResponse:
+      type: object
+      required: [success, data]
+      properties:
+        success: { type: boolean, example: true }
+        message:
+          type: string
+          nullable: true
+          example: "Anggota tim berhasil diperbarui."
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/TeamMemberResource"
+    TeamDetailResource:
+      type: object
+      required: [id, name, field_id, leader_id, members]
+      properties:
+        id:
+          type: integer
+          example: 3
+        name:
+          type: string
+          example: Tim Aplikasi Informatika
+        field_id:
+          type: integer
+          nullable: true
+          example: 1
+        leader_id:
+          type: integer
+          nullable: true
+          example: 12
+        leader_name:
+          type: string
+          nullable: true
+          description: Present when the leader relation is loaded.
+          example: Budi Santoso
+        members_count:
+          type: integer
+          description: Present when the members relation is counted.
+          example: 5
+        members:
+          type: array
+          items:
+            $ref: "#/components/schemas/TeamMemberResource"
+    TeamDetailResponse:
+      type: object
+      required: [success, data]
+      properties:
+        success: { type: boolean, example: true }
+        data:
+          $ref: "#/components/schemas/TeamDetailResource"
+    StoreTeamMembersRequest:
+      type: object
+      required: [user_ids]
+      properties:
+        user_ids:
+          type: array
+          minItems: 1
+          items:
+            type: integer
+          description: Every id must exist in users; each user is moved into the team.
+          example: [27, 31]
   responses:
     Unauthenticated:
       description: Unauthenticated — bearer token missing or invalid
@@ -2429,6 +2660,14 @@ components:
         type: integer
       description: Change Package (parent initiation) ID
       example: 12
+    TeamIdPath:
+      name: team
+      in: path
+      required: true
+      schema:
+        type: integer
+      description: Team ID
+      example: 3
 security:
   - bearerAuth: []
 tags:
@@ -2454,6 +2693,8 @@ tags:
     description: Change package workflow (create draft → submit → approve/reject, PDF export)
   - name: Dashboard
     description: Beranda dashboard — per-permission sections for the home page
+  - name: Organization
+    description: Admin organization management — singleton bidang, team CRUD (soft delete) and team membership
 paths:
   # ── Auth ─────────────────────────────────────────────────────────
   /api/auth/login:
@@ -3597,7 +3838,9 @@ paths:
           bidang; the `field_id` parameter is ignored.
         - Admin / `user.manage`: all active fields' users; `field_id` filters.
 
-        Inactive users and users without a team are never returned.
+        Inactive users are never returned. Since v6.12.0 admin / `user.manage`
+        actors also see active users without a team (candidates for field
+        head / team leader); non-admin scoping is unchanged.
 
         The payload is a lean picker projection (id, name, nip, team):
         no email, roles, permissions or account-state fields — those stay
@@ -3652,6 +3895,612 @@ paths:
                 success: false
                 message: Unauthenticated.
 
+
+  # ── Organization Management ───────────────────────────────────────
+  /api/admin/organization/field:
+    get:
+      tags: [Organization]
+      summary: Show the singleton bidang
+      operationId: getOrganizationField
+      security:
+        - bearerAuth: []
+      description: |
+        Returns the one bidang (singleton `fields` row) with its head user
+        and live-team count. Requires the `organization.manage` permission;
+        answers 404 when the row does not exist (fresh install before
+        seeding).
+      responses:
+        "200":
+          description: The bidang
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FieldResponse"
+              example:
+                success: true
+                data:
+                  id: 1
+                  name: Bidang Aplikasi Dan Informatika
+                  head_id: 12
+                  head: { id: 12, name: Budi Santoso }
+                  teams_count: 3
+        "401":
+          description: Unauthenticated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                message: Unauthenticated.
+        "403":
+          description: Missing permission organization.manage
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                message: This action is unauthorized.
+        "404":
+          description: No bidang row exists
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                message: Bidang tidak ditemukan.
+    put:
+      tags: [Organization]
+      summary: Update the bidang name and/or head
+      operationId: updateOrganizationField
+      security:
+        - bearerAuth: []
+      description: |
+        Renames the bidang and/or sets its head. `head_id: null` clears the
+        head; omitting the key keeps the current one. Requires
+        `organization.manage`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateFieldRequest"
+            example:
+              name: Bidang Aplikasi Dan Informatika
+              head_id: 12
+      responses:
+        "200":
+          description: Updated bidang
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FieldResponse"
+              example:
+                success: true
+                message: Bidang berhasil diperbarui.
+                data:
+                  id: 1
+                  name: Bidang Aplikasi Dan Informatika
+                  head_id: 12
+                  head: { id: 12, name: Budi Santoso }
+                  teams_count: 3
+        "401":
+          description: Unauthenticated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                message: Unauthenticated.
+        "403":
+          description: Missing permission organization.manage
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                message: This action is unauthorized.
+        "404":
+          description: No bidang row exists
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                message: Bidang tidak ditemukan.
+        "422":
+          description: Validation failed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                message: "The name field is required."
+  /api/admin/organization/teams:
+    get:
+      tags: [Organization]
+      summary: List live teams for admin CRUD
+      operationId: listOrganizationTeams
+      security:
+        - bearerAuth: []
+      description: |
+        Every non-deleted team across all bidang, ordered by name, with
+        `leader_name` and `members_count`. Soft-deleted teams never appear.
+        Requires `organization.manage`. (The role-scoped dropdown
+        `GET /api/teams` keeps its own contract.)
+      responses:
+        "200":
+          description: Live team list
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TeamAdminListResponse"
+              example:
+                success: true
+                data:
+                  - id: 3
+                    name: Tim Aplikasi Informatika
+                    leader_id: 12
+                    field_id: 1
+                    leader_name: Budi Santoso
+                    members_count: 5
+        "401":
+          description: Unauthenticated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                message: Unauthenticated.
+        "403":
+          description: Missing permission organization.manage
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                message: This action is unauthorized.
+    post:
+      tags: [Organization]
+      summary: Create a team
+      operationId: createOrganizationTeam
+      security:
+        - bearerAuth: []
+      description: |
+        Creates a team bound server-side to the singleton bidang — a
+        client-sent `field_id` is ignored. When `leader_id` is given, the
+        leader is moved into the new team and their previous team (if any)
+        loses its leader. `name` must be unique among non-deleted teams; the
+        name of a soft-deleted team is reusable. Requires
+        `organization.manage`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateTeamRequest"
+            example:
+              name: Tim Aplikasi Informatika
+              leader_id: 12
+      responses:
+        "201":
+          description: Created team
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TeamAdminResponse"
+              example:
+                success: true
+                message: Tim berhasil dibuat.
+                data:
+                  id: 6
+                  name: Tim Aplikasi Informatika
+                  leader_id: 12
+                  field_id: 1
+                  leader_name: Budi Santoso
+                  members_count: 1
+        "401":
+          description: Unauthenticated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                message: Unauthenticated.
+        "403":
+          description: Missing permission organization.manage
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                message: This action is unauthorized.
+        "422":
+          description: Validation failed (e.g. duplicate live team name)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                message: "The name has already been taken."
+  /api/admin/organization/teams/{team}:
+    get:
+      tags: [Organization]
+      summary: Show team detail (header + members)
+      operationId: getOrganizationTeam
+      security:
+        - bearerAuth: []
+      description: |
+        One round trip for the detail page: team header (`leader_name`,
+        `members_count`) plus the full member list (id, name, nip, position,
+        team_id, is_leader). Soft-deleted teams answer 404. Requires
+        `organization.manage`.
+      parameters:
+        - $ref: "#/components/parameters/TeamIdPath"
+      responses:
+        "200":
+          description: Team detail
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TeamDetailResponse"
+              example:
+                success: true
+                data:
+                  id: 3
+                  name: Tim Aplikasi Informatika
+                  field_id: 1
+                  leader_id: 12
+                  leader_name: Budi Santoso
+                  members_count: 2
+                  members:
+                    - id: 12
+                      name: Budi Santoso
+                      nip: "199001012024011001"
+                      position: Ketua Tim
+                      team_id: 3
+                      is_leader: true
+                    - id: 27
+                      name: Dewi Lestari
+                      nip: "199503152024011002"
+                      position: Staf Pelaksana
+                      team_id: 3
+                      is_leader: false
+        "401":
+          description: Unauthenticated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                message: Unauthenticated.
+        "403":
+          description: Missing permission organization.manage
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                message: This action is unauthorized.
+        "404":
+          description: Team not found (unknown id or soft-deleted)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                message: Not found.
+    put:
+      tags: [Organization]
+      summary: Rename a team and/or move its leader
+      operationId: updateOrganizationTeam
+      security:
+        - bearerAuth: []
+      description: |
+        Renames the team; when `leader_id` changes, the new leader is moved
+        from any team they currently belong to (their old team loses its
+        leader) and becomes this team's leader. Duplicate live names are
+        rejected; the team's own name is accepted. Soft-deleted teams answer
+        404. Requires `organization.manage`.
+      parameters:
+        - $ref: "#/components/parameters/TeamIdPath"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateTeamRequest"
+            example:
+              name: Tim Aplikasi Informatika
+              leader_id: 18
+      responses:
+        "200":
+          description: Updated team
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TeamAdminResponse"
+              example:
+                success: true
+                message: Tim berhasil diperbarui.
+                data:
+                  id: 3
+                  name: Tim Aplikasi Informatika
+                  leader_id: 18
+                  field_id: 1
+                  leader_name: Rina Wulandari
+                  members_count: 2
+        "401":
+          description: Unauthenticated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                message: Unauthenticated.
+        "403":
+          description: Missing permission organization.manage
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                message: This action is unauthorized.
+        "404":
+          description: Team not found (unknown id or soft-deleted)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                message: Not found.
+        "422":
+          description: Validation failed (e.g. duplicate live team name)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                message: "The name has already been taken."
+    delete:
+      tags: [Organization]
+      summary: Soft-delete a team
+      operationId: deleteOrganizationTeam
+      security:
+        - bearerAuth: []
+      description: |
+        Releases every member (and the leader) — `users.team_id` is cleared —
+        then soft-deletes the team. Archived WFH team reports keep their
+        `team_id`: the FK cascade never fires for a soft delete, so the
+        archive stays intact. The team disappears from list/show/update
+        (404) but its name becomes reusable. Requires
+        `organization.manage`.
+      parameters:
+        - $ref: "#/components/parameters/TeamIdPath"
+      responses:
+        "204":
+          description: Team soft-deleted
+        "401":
+          description: Unauthenticated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                message: Unauthenticated.
+        "403":
+          description: Missing permission organization.manage
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                message: This action is unauthorized.
+        "404":
+          description: Team not found (unknown id or already soft-deleted)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                message: Not found.
+  /api/admin/organization/teams/{team}/members:
+    get:
+      tags: [Organization]
+      summary: List team members
+      operationId: listOrganizationTeamMembers
+      security:
+        - bearerAuth: []
+      description: |
+        The team's members (id, name, nip, position, team_id) with
+        `is_leader`. Soft-deleted teams answer 404. Requires
+        `organization.manage`.
+      parameters:
+        - $ref: "#/components/parameters/TeamIdPath"
+      responses:
+        "200":
+          description: Member list
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TeamMemberListResponse"
+              example:
+                success: true
+                message: null
+                data:
+                  - id: 12
+                    name: Budi Santoso
+                    nip: "199001012024011001"
+                    position: Ketua Tim
+                    team_id: 3
+                    is_leader: true
+        "401":
+          description: Unauthenticated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                message: Unauthenticated.
+        "403":
+          description: Missing permission organization.manage
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                message: This action is unauthorized.
+        "404":
+          description: Team not found (unknown id or soft-deleted)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                message: Not found.
+    post:
+      tags: [Organization]
+      summary: Bulk add/move members
+      operationId: assignOrganizationTeamMembers
+      security:
+        - bearerAuth: []
+      description: |
+        Overwrites `users.team_id` for every id in `user_ids` — users move
+        from any team (or from no team) into this one. Teams whose leader
+        just left lose their leader; joining never promotes anyone. Returns
+        the refreshed member list. Soft-deleted teams answer 404. Requires
+        `organization.manage`.
+      parameters:
+        - $ref: "#/components/parameters/TeamIdPath"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StoreTeamMembersRequest"
+            example:
+              user_ids: [27, 31]
+      responses:
+        "200":
+          description: Refreshed member list
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TeamMemberListResponse"
+              example:
+                success: true
+                message: Anggota tim berhasil diperbarui.
+                data:
+                  - id: 27
+                    name: Dewi Lestari
+                    nip: "199503152024011002"
+                    position: Staf Pelaksana
+                    team_id: 3
+                    is_leader: false
+        "401":
+          description: Unauthenticated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                message: Unauthenticated.
+        "403":
+          description: Missing permission organization.manage
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                message: This action is unauthorized.
+        "404":
+          description: Team not found (unknown id or soft-deleted)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                message: Not found.
+        "422":
+          description: Validation failed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                message: "The user ids field is required."
+  /api/admin/organization/teams/{team}/members/{user}:
+    delete:
+      tags: [Organization]
+      summary: Remove a member from the team
+      operationId: removeOrganizationTeamMember
+      security:
+        - bearerAuth: []
+      description: |
+        Clears the member's `team_id` when they belong to this team and
+        demotes them when they led it. The user account itself is untouched.
+        Soft-deleted teams answer 404. Requires `organization.manage`.
+      parameters:
+        - $ref: "#/components/parameters/TeamIdPath"
+        - $ref: "#/components/parameters/UserIdPath"
+      responses:
+        "204":
+          description: Member removed
+        "401":
+          description: Unauthenticated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                message: Unauthenticated.
+        "403":
+          description: Missing permission organization.manage
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                message: This action is unauthorized.
+        "404":
+          description: Team not found (unknown id or soft-deleted)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                message: Not found.
   # ── Settings ──────────────────────────────────────────────────────
   /api/admin/settings:
     get:
