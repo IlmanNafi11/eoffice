@@ -170,6 +170,17 @@ describe("api/organization — team CRUD", () => {
     expect(requests[0]?.method).toBe("delete");
     expect(requests[0]?.url).toBe("/admin/organization/teams/4");
   });
+
+  it("updateTeam mengirim PUT dengan body persis dan membaca resource balik", async () => {
+    ok({ success: true, data: { id: 3, name: "Tim Aplikasi", leader_id: 13, field_id: 1 }, message: null });
+
+    const out = await organizationApi.updateTeam(3, { name: "Tim Aplikasi", leader_id: 13 });
+
+    expect(requests[0]?.method).toBe("put");
+    expect(requests[0]?.url).toBe("/admin/organization/teams/3");
+    expect(jsonBody()).toEqual({ name: "Tim Aplikasi", leader_id: 13 });
+    expect(out.leader_id).toBe(13);
+  });
 });
 
 describe("api/organization — keanggotaan tim", () => {

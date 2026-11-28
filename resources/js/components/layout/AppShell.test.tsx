@@ -59,7 +59,6 @@ const KEPALA_BIDANG_PERMISSIONS = [
   "wfh.team_report.view",
   "wfh.team_report.approve",
   "change.initiation.view",
-  "organization.manage",
 ];
 
 function userWith(roles: string[], permissions: string[]): AuthUser {
@@ -162,6 +161,13 @@ describe("AppShell — Sidebar dinamis dari NAV_REGISTRY", () => {
 
   it("tidak menampilkan menu Organisasi untuk staf", () => {
     renderShell(userWith(["staf"], STAF_PERMISSIONS));
+
+    expect(screen.queryByRole("button", { name: /organisasi/i })).toBeNull();
+    expect(screen.queryByRole("link", { name: /^bidang$/i })).toBeNull();
+  });
+
+  it("tidak menampilkan menu Organisasi untuk kepala bidang (admin-only seed)", () => {
+    renderShell(userWith(["kepala_bidang"], KEPALA_BIDANG_PERMISSIONS));
 
     expect(screen.queryByRole("button", { name: /organisasi/i })).toBeNull();
     expect(screen.queryByRole("link", { name: /^bidang$/i })).toBeNull();

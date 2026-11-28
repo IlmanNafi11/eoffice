@@ -11,8 +11,9 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Mock } from "vitest";
+import { ApiError } from "@/api/client";
 import { userEvent } from "@/test/portal";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { Provider } from "react-redux";
 import type { TeamDetailResource, TeamListResource } from "@/api/types";
@@ -175,5 +176,38 @@ describe("TeamDetailPage — hapus tim", () => {
     await userEvent.click(screen.getByTestId("confirm-delete-team"));
 
     await waitFor(() => expect(mockedDelete).toHaveBeenCalledWith(3));
+  });
+});
+
+describe("TeamDetailPage — tambah anggota", () => {
+  it("dialog tambah memanggil assignTeamMembers(team, [ids]) lalu refresh", async () => {
+    mockedListAssignable.mockResolvedValue([
+      { id: 20, name: "Dewi Lestari", nip: "199501012024011004", team: null },
+    ]);
+    renderPage();
+    await waitFor(() => expect(screen.getByTestId("add-members-button")).toBeTruthy());
+    // The debounced candidate fetch runs 250ms after mount; flush it.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 260));
+    });
+
+    await userEvent.click(screen.getByTestId("add-members-button"));
+    await userEvent.click(screen.getByTestId("add-candidate-20"));
+    await userEvent.click(screen.getByTestId("confirm-add-members"));
+
+    await waitFor(() => expect(mockedAssign).toHaveBeenCalledWith(3, [20]));
+    expect(mockedGetTeam).toHaveBeenCalledTimes(2);
+  });
+
+  it("gagal hapus tim menampilkan toast error tanpa crash", async () => {
+    mockedDelete.mockRejectedValue(new ApiError("api", "Tim masih memiliki anggota aktif.", { status: 422 }));
+    renderPage();
+    await waitFor(() => expect(screen.getByTestId("delete-team-button")).toBeTruthy());
+
+    await userEvent.click(screen.getByTestId("delete-team-button"));
+    await userEvent.click(screen.getByTestId("confirm-delete-team"));
+
+    await waitFor(() => expect(screen.getByText("Tim masih memiliki anggota aktif.")).toBeTruthy());
+    expect(screen.getByTestId("delete-team-button")).toBeTruthy();
   });
 });
