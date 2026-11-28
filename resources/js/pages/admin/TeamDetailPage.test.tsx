@@ -1,0 +1,179 @@
+/**
+ * Unit test TeamDetailPage (modul organization-management — plan Task 11).
+ * Kontrak yang dijaga:
+ * - mount → `getTeam` (header + anggota, satu fetch);
+ * - pilih 2 anggota → "Pindahkan terpilih…" memanggil
+ *   `assignTeamMembers(teamTarget, [ids])` lalu refresh;
+ * - konfirmasi pindah yang menyebut ketua tim lain (nama eksplisit);
+ * - "Jadikan ketua" memanggil `updateTeam(id, {leader_id})`;
+ * - "Keluarkan" memanggil `removeTeamMember`;
+ * - hapus tim: copy menyebut arsip laporan tetap ada → `deleteTeam`.
+ */
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { Mock } from "vitest";
+import { userEvent } from "@/test/portal";
+import { render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { Provider } from "react-redux";
+import type { TeamDetailResource, TeamListResource } from "@/api/types";
+
+vi.mock("@/api/organization", () => ({
+  getTeam: vi.fn(),
+  listTeamMembers: vi.fn(),
+  assignTeamMembers: vi.fn(),
+  removeTeamMember: vi.fn(),
+  updateTeam: vi.fn(),
+  deleteTeam: vi.fn(),
+  listOrganizationTeams: vi.fn(),
+  createTeam: vi.fn(),
+  listAssignableUsers: vi.fn(),
+  getField: vi.fn(),
+  updateField: vi.fn(),
+}));
+
+import * as organizationApi from "@/api/organization";
+import { TeamDetailPage } from "@/pages/admin/TeamDetailPage";
+import { makeStore } from "@/store";
+import { setUser } from "@/store/authSlice";
+import { Toaster } from "@/components/ui/sonner";
+
+const mockedGetTeam = organizationApi.getTeam as unknown as Mock;
+const mockedAssign = organizationApi.assignTeamMembers as unknown as Mock;
+const mockedRemove = organizationApi.removeTeamMember as unknown as Mock;
+const mockedUpdate = organizationApi.updateTeam as unknown as Mock;
+const mockedDelete = organizationApi.deleteTeam as unknown as Mock;
+const mockedListTeams = organizationApi.listOrganizationTeams as unknown as Mock;
+const mockedListAssignable = organizationApi.listAssignableUsers as unknown as Mock;
+
+const teamDetail: TeamDetailResource = {
+  id: 3,
+  name: "Tim Aplikasi",
+  field_id: 1,
+  leader_id: 12,
+  leader_name: "Sari Dewi",
+  members_count: 3,
+  members: [
+    { id: 12, name: "Sari Dewi", nip: "199101012024011002", position: "Analis", team_id: 3, is_leader: true },
+    { id: 13, name: "Budi Santoso", nip: "199001012024011001", position: "Pranata", team_id: 3, is_leader: false },
+    { id: 14, name: "Rina Kartika", nip: "199201012024011003", position: null, team_id: 3, is_leader: false },
+  ],
+};
+
+const otherTeams: TeamListResource[] = [
+  { id: 3, name: "Tim Aplikasi", leader_id: 12, field_id: 1, leader_name: "Sari Dewi", members_count: 3 },
+  { id: 5, name: "Tim Jaringan", leader_id: null, field_id: 1, leader_name: null, members_count: 0 },
+];
+
+const adminUser = {
+  id: 1,
+  name: "Admin Utama",
+  nip: "198001012023011001",
+  email: "admin@kominfo.go.id",
+  must_change_password: false,
+  is_active: true,
+  roles: ["admin"],
+  permissions: ["organization.manage"],
+};
+
+function renderPage() {
+  const store = makeStore();
+  store.dispatch(setUser(adminUser));
+  render(
+    <Provider store={store}>
+      <MemoryRouter initialEntries={["/organization/teams/3"]}>
+        <Toaster position="top-right" richColors />
+        <Routes>
+          <Route path="/organization/teams/:teamId" element={<TeamDetailPage />} />
+        </Routes>
+      </MemoryRouter>
+    </Provider>,
+  );
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  mockedGetTeam.mockResolvedValue(teamDetail);
+  mockedListTeams.mockResolvedValue(otherTeams);
+  mockedListAssignable.mockResolvedValue([]);
+  mockedAssign.mockResolvedValue(teamDetail.members);
+  mockedRemove.mockResolvedValue(undefined);
+  mockedUpdate.mockResolvedValue(otherTeams[0]);
+  mockedDelete.mockResolvedValue(undefined);
+});
+
+describe("TeamDetailPage — render", () => {
+  it("memuat detail tim: nama, ketua, dan anggota", async () => {
+    renderPage();
+
+    await waitFor(() => expect(screen.getByText("Tim Aplikasi")).toBeTruthy());
+    expect(screen.getByText("Sari Dewi")).toBeTruthy();
+    expect(screen.getByText("Budi Santoso")).toBeTruthy();
+    expect(screen.getByTestId("member-row-12")).toBeTruthy();
+    expect(screen.getByTestId("member-row-14")).toBeTruthy();
+    expect(mockedGetTeam).toHaveBeenCalledWith(3);
+  });
+});
+
+describe("TeamDetailPage — pindahkan anggota", () => {
+  it("memilih 2 anggota lalu konfirmasi memanggil assignTeamMembers(target, [ids]) dan refresh", async () => {
+    renderPage();
+    await waitFor(() => expect(screen.getByTestId("member-row-13")).toBeTruthy());
+
+    await userEvent.click(screen.getByTestId("member-select-13"));
+    await userEvent.click(screen.getByTestId("member-select-14"));
+    await userEvent.click(screen.getByTestId("move-members-button"));
+    await userEvent.click(screen.getByTestId("move-target-5"));
+    await userEvent.click(screen.getByTestId("confirm-move-members"));
+
+    await waitFor(() => expect(mockedAssign).toHaveBeenCalledWith(5, [13, 14]));
+    expect(mockedGetTeam).toHaveBeenCalledTimes(2);
+  });
+
+  it("konfirmasi pindah menyebut nama ketua tim lain yang ikut terpindah", async () => {
+    renderPage();
+    await waitFor(() => expect(screen.getByTestId("member-row-12")).toBeTruthy());
+
+    // Sari Dewi is the leader of this very team; moving her out is explicit.
+    await userEvent.click(screen.getByTestId("member-select-12"));
+    await userEvent.click(screen.getByTestId("move-members-button"));
+    await userEvent.click(screen.getByTestId("move-target-5"));
+
+    expect(screen.getByTestId("move-leader-warning").textContent).toContain("Sari Dewi");
+  });
+});
+
+describe("TeamDetailPage — ketua & keluarkan", () => {
+  it("Jadikan ketua memanggil updateTeam dengan leader_id baris itu", async () => {
+    renderPage();
+    await waitFor(() => expect(screen.getByTestId("set-leader-13")).toBeTruthy());
+
+    await userEvent.click(screen.getByTestId("set-leader-13"));
+
+    await waitFor(() => expect(mockedUpdate).toHaveBeenCalledWith(3, { name: "Tim Aplikasi", leader_id: 13 }));
+  });
+
+  it("Keluarkan memanggil removeTeamMember lalu refresh", async () => {
+    renderPage();
+    await waitFor(() => expect(screen.getByTestId("remove-member-14")).toBeTruthy());
+
+    await userEvent.click(screen.getByTestId("remove-member-14"));
+
+    await waitFor(() => expect(mockedRemove).toHaveBeenCalledWith(3, 14));
+    expect(mockedGetTeam).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("TeamDetailPage — hapus tim", () => {
+  it("copy hapus menyebut arsip laporan tetap ada lalu memanggil deleteTeam", async () => {
+    renderPage();
+    await waitFor(() => expect(screen.getByTestId("delete-team-button")).toBeTruthy());
+
+    await userEvent.click(screen.getByTestId("delete-team-button"));
+
+    expect(screen.getByText(/arsip laporan WFH tim tetap ada/i)).toBeTruthy();
+
+    await userEvent.click(screen.getByTestId("confirm-delete-team"));
+
+    await waitFor(() => expect(mockedDelete).toHaveBeenCalledWith(3));
+  });
+});

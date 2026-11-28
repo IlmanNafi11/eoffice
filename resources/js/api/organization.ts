@@ -13,7 +13,16 @@
  * (envelope tanpa `data` = bug backend, gagal-nyata).
  */
 import { api, requireData } from "@/api/client";
-import { CreateTeamInput, FieldResource, PickerUser, TeamListResource, UpdateFieldInput, UpdateTeamInput } from "@/api/types";
+import {
+  CreateTeamInput,
+  FieldResource,
+  PickerUser,
+  TeamDetailResource,
+  TeamListResource,
+  TeamMemberResource,
+  UpdateFieldInput,
+  UpdateTeamInput,
+} from "@/api/types";
 
 /**
  * GET /admin/organization/field — singleton bidang; 404 "Bidang tidak
@@ -76,4 +85,33 @@ export async function updateTeam(id: number, input: UpdateTeamInput): Promise<Te
 /** DELETE /admin/organization/teams/{id} — soft delete; resolve tanpa data. */
 export async function deleteTeam(id: number): Promise<void> {
   await api.del(`/admin/organization/teams/${id}`);
+}
+
+/** GET /admin/organization/teams/{id} — header tim + `members[]` dalam satu fetch. */
+export async function getTeam(id: number): Promise<TeamDetailResource> {
+  const res = await api.get<TeamDetailResource>(`/admin/organization/teams/${id}`);
+  return requireData(res.data, "getTeam");
+}
+
+/** GET /admin/organization/teams/{id}/members — baris anggota + `is_leader`. */
+export async function listTeamMembers(id: number): Promise<TeamMemberResource[]> {
+  const res = await api.get<TeamMemberResource[]>(`/admin/organization/teams/${id}/members`);
+  return requireData(res.data, "listTeamMembers");
+}
+
+/**
+ * POST /admin/organization/teams/{id}/members — bulk add/move
+ * (`{user_ids}`); server memindahkan user dari tim lama dan mengembalikan
+ * daftar anggota terbaru.
+ */
+export async function assignTeamMembers(id: number, userIds: number[]): Promise<TeamMemberResource[]> {
+  const res = await api.post<TeamMemberResource[]>(`/admin/organization/teams/${id}/members`, {
+    user_ids: userIds,
+  });
+  return requireData(res.data, "assignTeamMembers");
+}
+
+/** DELETE /admin/organization/teams/{id}/members/{userId} — resolve tanpa data. */
+export async function removeTeamMember(id: number, userId: number): Promise<void> {
+  await api.del(`/admin/organization/teams/${id}/members/${userId}`);
 }

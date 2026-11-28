@@ -163,3 +163,48 @@ describe("api/organization — team CRUD", () => {
     expect(requests[0]?.url).toBe("/admin/organization/teams/4");
   });
 });
+
+describe("api/organization — keanggotaan tim", () => {
+  it("getTeam membaca envelope {data} detail tim", async () => {
+    ok({
+      success: true,
+      data: { id: 3, name: "Tim Aplikasi", field_id: 1, leader_id: 12, members_count: 2, members: [] },
+      message: null,
+    });
+
+    const out = await organizationApi.getTeam(3);
+
+    expect(requests[0]?.method).toBe("get");
+    expect(requests[0]?.url).toBe("/admin/organization/teams/3");
+    expect(out.name).toBe("Tim Aplikasi");
+  });
+
+  it("listTeamMembers membaca envelope {data}", async () => {
+    ok({ success: true, data: [{ id: 12, name: "Sari Dewi", nip: null, position: null, team_id: 3, is_leader: true }], message: null });
+
+    const out = await organizationApi.listTeamMembers(3);
+
+    expect(requests[0]?.url).toBe("/admin/organization/teams/3/members");
+    expect(out).toHaveLength(1);
+  });
+
+  it("assignTeamMembers mengirim POST {user_ids:[2,3]} dan membaca anggota baru", async () => {
+    ok({ success: true, data: [], message: null });
+
+    const out = await organizationApi.assignTeamMembers(3, [2, 3]);
+
+    expect(requests[0]?.method).toBe("post");
+    expect(requests[0]?.url).toBe("/admin/organization/teams/3/members");
+    expect(jsonBody()).toEqual({ user_ids: [2, 3] });
+    expect(out).toEqual([]);
+  });
+
+  it("removeTeamMember melakukan DELETE dan resolve tanpa data", async () => {
+    queue.push({ status: 204, body: null });
+
+    await expect(organizationApi.removeTeamMember(3, 12)).resolves.toBeUndefined();
+
+    expect(requests[0]?.method).toBe("delete");
+    expect(requests[0]?.url).toBe("/admin/organization/teams/3/members/12");
+  });
+});

@@ -836,3 +836,24 @@ export interface UpdateTeamInput {
   name: string;
   leader_id?: number | null;
 }
+
+/** Baris anggota tim dari `GET/POST /admin/organization/teams/{team}/members`. */
+export interface TeamMemberResource {
+  id: number;
+  name: string;
+  nip: string | null;
+  position: string | null;
+  team_id: number | null;
+  is_leader: boolean;
+}
+
+/** Detail tim dari `GET /admin/organization/teams/{team}` — header + anggota. */
+export interface TeamDetailResource {
+  id: number;
+  name: string;
+  field_id: number | null;
+  leader_id: number | null;
+  leader_name?: string | null;
+  members_count?: number;
+  members: TeamMemberResource[];
+}
