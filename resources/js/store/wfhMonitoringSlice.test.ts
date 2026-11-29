@@ -32,6 +32,7 @@ import {
   fetchAdminReports,
   setBoardQuery,
   setListQuery,
+  setListSort,
   selectWfhMonitoringBoard,
   selectWfhMonitoringBoardData,
   selectWfhMonitoringList,
@@ -257,5 +258,26 @@ describe("wfhMonitoringSlice — filters", () => {
     );
     // status/team_id basi tidak boleh terbawa.
     expect(state.list.query).toEqual({ page: 1 });
+  });
+
+  it("setListSort menyimpan sort + direction dan mereset page ke 1", () => {
+    const state = wfhMonitoringReducer(
+      {
+        ...seeded(),
+        list: {
+          ...seeded().list,
+          query: { status: "approved", team_id: 3, page: 3 },
+        },
+      },
+      setListSort({ sort: "report_date", direction: "desc" }),
+    );
+    // Filter aktif dipertahankan (merge), pagination kembali ke halaman 1.
+    expect(state.list.query).toEqual({
+      status: "approved",
+      team_id: 3,
+      sort: "report_date",
+      direction: "desc",
+      page: 1,
+    });
   });
 });

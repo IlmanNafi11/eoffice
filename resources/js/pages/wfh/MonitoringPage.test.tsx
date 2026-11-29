@@ -504,6 +504,124 @@ describe("MonitoringPage — Semua Laporan", () => {
 
 });
 
+describe("MonitoringPage — sort kolom", () => {
+  it("klik header Tanggal → refetch report_date asc + aria-sort ascending", async () => {
+    renderPageAs();
+    await openReportsTab();
+    await screen.findByTestId("wfh-report-row-10");
+    mockedList.mockClear();
+
+    await userEvent.click(screen.getByRole("button", { name: /^tanggal$/i }));
+
+    await waitFor(() => {
+      expect(mockedList).toHaveBeenLastCalledWith({
+        sort: "report_date",
+        direction: "asc",
+        page: 1,
+      });
+    });
+    const header = screen.getByRole("columnheader", { name: /^tanggal/i });
+    expect(header.getAttribute("aria-sort")).toBe("ascending");
+  });
+
+  it("klik header aktif men-toggle arah ke desc", async () => {
+    renderPageAs();
+    await openReportsTab();
+    await screen.findByTestId("wfh-report-row-10");
+
+    await userEvent.click(screen.getByRole("button", { name: /^status$/i }));
+    await waitFor(() => {
+      expect(mockedList).toHaveBeenLastCalledWith({
+        sort: "status",
+        direction: "asc",
+        page: 1,
+      });
+    });
+
+    await userEvent.click(screen.getByRole("button", { name: /^status$/i }));
+    await waitFor(() => {
+      expect(mockedList).toHaveBeenLastCalledWith({
+        sort: "status",
+        direction: "desc",
+        page: 1,
+      });
+    });
+  });
+
+  it("sort dari halaman 2 → page 1 dengan filter aktif; Terapkan tidak menghapus sort", async () => {
+    renderPageAs();
+    await openReportsTab();
+    await openFilter();
+    await pickSelect("Status", "pending");
+    await userEvent.click(screen.getByRole("button", { name: /terapkan/i }));
+    await waitFor(() => {
+      expect(mockedList).toHaveBeenLastCalledWith({ status: "pending", page: 1 });
+    });
+
+    await userEvent.click(pageButton("Berikutnya"));
+    await waitFor(() => {
+      expect(mockedList).toHaveBeenLastCalledWith({ status: "pending", page: 2 });
+    });
+
+    await userEvent.click(screen.getByRole("button", { name: /^tanggal$/i }));
+    await waitFor(() => {
+      expect(mockedList).toHaveBeenLastCalledWith({
+        status: "pending",
+        sort: "report_date",
+        direction: "asc",
+        page: 1,
+      });
+    });
+
+    // Filter baru tetap membawa sort aktif (pending reducer mengganti query).
+    await openFilter();
+    await pickSelect("Status", "approved");
+    await userEvent.click(screen.getByRole("button", { name: /terapkan/i }));
+    await waitFor(() => {
+      expect(mockedList).toHaveBeenLastCalledWith({
+        status: "approved",
+        sort: "report_date",
+        direction: "asc",
+        page: 1,
+      });
+    });
+  });
+
+  it("pagination dan per-page membawa sort aktif", async () => {
+    renderPageAs();
+    await openReportsTab();
+    await screen.findByTestId("wfh-report-row-10");
+
+    await userEvent.click(screen.getByRole("button", { name: /^tanggal$/i }));
+    await waitFor(() => {
+      expect(mockedList).toHaveBeenLastCalledWith({
+        sort: "report_date",
+        direction: "asc",
+        page: 1,
+      });
+    });
+
+    await userEvent.click(pageButton("Berikutnya"));
+    await waitFor(() => {
+      expect(mockedList).toHaveBeenLastCalledWith({
+        sort: "report_date",
+        direction: "asc",
+        page: 2,
+      });
+    });
+
+    await pickSelect("Per halaman", "25");
+    await waitFor(() => {
+      expect(mockedList).toHaveBeenLastCalledWith({
+        sort: "report_date",
+        direction: "asc",
+        per_page: 25,
+        page: 1,
+      });
+    });
+  });
+});
+
 describe("MonitoringPage — regresi visibilitas error (a602c46)", () => {
   it("board 403 → pesan tampil dan TETAP tampil setelah pindah tab & kembali", async () => {
     mockedBoard.mockRejectedValueOnce(

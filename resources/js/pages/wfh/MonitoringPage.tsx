@@ -31,6 +31,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { ListFilter, Monitor } from "lucide-react";
+import { SortableTh } from "@/components/ui/sortable-th";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -74,6 +75,7 @@ import {
   fetchWfhBoard,
   selectWfhMonitoringBoard,
   selectWfhMonitoringList,
+  setListSort,
 } from "@/store/wfhMonitoringSlice";
 const PER_PAGE_OPTIONS = [10, 15, 25, 50, 100];
 
@@ -196,11 +198,11 @@ export function MonitoringPage() {
   function fetchPage(page: number) {
     dispatch(
       fetchAdminReports({
-        ...(list.query.per_page !== undefined ? { per_page: list.query.per_page } : {}),
         ...(list.query.status !== undefined ? { status: list.query.status } : {}),
         ...(list.query.team_id !== undefined ? { team_id: list.query.team_id } : {}),
         ...(list.query.date_from !== undefined ? { date_from: list.query.date_from } : {}),
         ...(list.query.date_to !== undefined ? { date_to: list.query.date_to } : {}),
+        ...(list.query.sort !== undefined ? { sort: list.query.sort, direction: list.query.direction } : {}),
         page,
       }),
     );
@@ -222,10 +224,30 @@ export function MonitoringPage() {
         ...(teamId ? { team_id: Number(teamId) } : {}),
         ...(dateFrom ? { date_from: dateFrom } : {}),
         ...(dateTo ? { date_to: dateTo } : {}),
+        ...(list.query.sort ? { sort: list.query.sort, direction: list.query.direction } : {}),
         page: 1,
       }),
     );
   }
+
+  /** Klik header kolom: kolom baru → asc; kolom aktif → toggle arah. Selalu halaman 1. */
+  function applySort(column: string) {
+    const direction =
+      list.query.sort === column && list.query.direction === "asc" ? "desc" : "asc";
+    dispatch(setListSort({ sort: column, direction }));
+    dispatch(
+      fetchAdminReports({
+        ...(list.query.status !== undefined ? { status: list.query.status } : {}),
+        ...(list.query.team_id !== undefined ? { team_id: list.query.team_id } : {}),
+        ...(list.query.date_from !== undefined ? { date_from: list.query.date_from } : {}),
+        ...(list.query.date_to !== undefined ? { date_to: list.query.date_to } : {}),
+        sort: column,
+        direction,
+        page: 1,
+      }),
+    );
+  }
+
 
   /** Ganti per halaman → reset ke halaman 1, filter aktif (slice query) tetap. */
   function applyPerPage(value: string) {
@@ -236,7 +258,7 @@ export function MonitoringPage() {
         ...(list.query.status !== undefined ? { status: list.query.status } : {}),
         ...(list.query.team_id !== undefined ? { team_id: list.query.team_id } : {}),
         ...(list.query.date_from !== undefined ? { date_from: list.query.date_from } : {}),
-        ...(list.query.date_to !== undefined ? { date_to: list.query.date_to } : {}),
+        ...(list.query.sort !== undefined ? { sort: list.query.sort, direction: list.query.direction } : {}),
         ...(Number.isFinite(n) ? { per_page: n } : {}),
         page: 1,
       }),
@@ -544,8 +566,22 @@ export function MonitoringPage() {
                     <table className="w-full text-sm">
                       <thead>
                         <tr className="border-b border-border text-left text-muted-foreground">
-                          <th className="py-2 pr-4 font-medium">Tanggal</th>
-                          <th className="py-2 pr-4 font-medium">Status</th>
+                          <SortableTh
+                            label="Tanggal"
+                            column="report_date"
+                            sort={list.query.sort}
+                            direction={list.query.direction}
+                            onSort={applySort}
+                            className="py-2 pr-4 font-medium"
+                          />
+                          <SortableTh
+                            label="Status"
+                            column="status"
+                            sort={list.query.sort}
+                            direction={list.query.direction}
+                            onSort={applySort}
+                            className="py-2 pr-4 font-medium"
+                          />
                           <th className="py-2 pr-4 font-medium">Status WFH</th>
                           <th className="py-2 text-right font-medium">Kegiatan</th>
                         </tr>

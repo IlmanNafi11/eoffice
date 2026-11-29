@@ -137,6 +137,14 @@ const slice = createSlice({
     setListQuery(state, action: PayloadAction<ListAdminReportsQuery>) {
       state.list.query = { ...action.payload };
     },
+    /** Ganti kolom/arah sort dari header tabel → merge filter aktif,
+     *  selalu kembali ke halaman 1. */
+    setListSort(
+      state,
+      action: PayloadAction<{ sort: string; direction: "asc" | "desc" }>,
+    ) {
+      state.list.query = { ...state.list.query, ...action.payload, page: 1 };
+    },
   },
   extraReducers: (builder) => {
     builder
@@ -185,7 +193,7 @@ const slice = createSlice({
   },
 });
 
-export const { setBoardQuery, setListQuery } = slice.actions;
+export const { setBoardQuery, setListQuery, setListSort } = slice.actions;
 
 export const wfhMonitoringReducer = slice.reducer;
 
