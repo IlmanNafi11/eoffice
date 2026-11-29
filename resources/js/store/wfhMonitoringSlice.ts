@@ -20,6 +20,7 @@ import * as wfhMonitoringApi from "@/api/wfh-monitoring";
 import type {
   ListAdminReportsQuery,
   PaginationMeta,
+  RemindWfhQuery,
   WfhMonitoringData,
   WfhReport,
 } from "@/api/types";
@@ -39,6 +40,8 @@ export interface WfhBoardState {
   error: string | null;
   /** requestId dispatch board terakhir — untuk membuang respons basi (race). */
   latestRequestId: string | null;
+  /** Hitungan pengingat terkirim terakhir (dialog pengingat) — null saat belum pernah. */
+  lastRemindSent: number | null;
 }
 
 export interface WfhMonitoringListState {
@@ -64,6 +67,7 @@ export function initialWfhMonitoringState(): WfhMonitoringState {
       status: "idle",
       error: null,
       latestRequestId: null,
+      lastRemindSent: null,
     },
     list: {
       items: [],
@@ -115,6 +119,22 @@ export const fetchAdminReports = createAsyncThunk<
   async (query, { rejectWithValue }) => {
     try {
       return await wfhMonitoringApi.adminListWfhReports(query ?? {});
+    } catch (error) {
+      return rejectWithValue(messageOf(error));
+    }
+  },
+);
+
+/**
+ * POST /admin/wfh/remind — kirim pengingat laporan WFH untuk user terpilih.
+ * Guard audiens all-or-nothing milik server: penolakan datang sebagai pesan
+ * domain (422) dan diteruskan apa adanya ke dialog pengingat.
+ */
+export const remindWfhUsers = createAsyncThunk<{ sent: number }, RemindWfhQuery>(
+  "wfhMonitoring/remind",
+  async (query, { rejectWithValue }) => {
+    try {
+      return await wfhMonitoringApi.remindWfhUsers(query);
     } catch (error) {
       return rejectWithValue(messageOf(error));
     }
@@ -192,6 +212,10 @@ const slice = createSlice({
         state.list.status = "failed";
         state.list.error =
           (action.payload as string | undefined) ?? action.error.message ?? "Gagal memuat daftar.";
+      })
+      // ── Remind ────────────────────────────────────────────────
+      .addCase(remindWfhUsers.fulfilled, (state, action) => {
+        state.board.lastRemindSent = action.payload.sent;
       });
   },
 });

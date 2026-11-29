@@ -22,14 +22,15 @@ import type {
 vi.mock("@/api/wfh-monitoring", () => ({
   getWfhMonitoring: vi.fn(),
   adminListWfhReports: vi.fn(),
+  remindWfhUsers: vi.fn(),
 }));
-
 import * as wfhMonitoringApi from "@/api/wfh-monitoring";
 import { ApiError } from "@/api/client";
 import {
   wfhMonitoringReducer,
   fetchWfhBoard,
   fetchAdminReports,
+  remindWfhUsers,
   setBoardQuery,
   setListQuery,
   setListSort,
@@ -44,6 +45,7 @@ import { makeStore } from "@/store";
 
 const mockedBoard = wfhMonitoringApi.getWfhMonitoring as unknown as Mock;
 const mockedList = wfhMonitoringApi.adminListWfhReports as unknown as Mock;
+const mockedRemind = wfhMonitoringApi.remindWfhUsers as unknown as Mock;
 
 const meta: PaginationMeta = { current_page: 1, last_page: 3, per_page: 15, total: 25 };
 
@@ -77,6 +79,23 @@ const boardData: WfhMonitoringData = {
   stats: { total_members: 2, compliant: 1, non_compliant: 1, not_checked_in: 1 },
   trend: [],
   trend_delta: null,
+  attention_total: 1,
+};
+
+/** Payload diperkaya penuh — memastikan `board.data` tidak terpotong. */
+const enrichedBoardData: WfhMonitoringData = {
+  date: "2025-07-11",
+  team_id: null,
+  field_id: null,
+  not_checked_in: [],
+  no_report: [userB],
+  teams: [{ id: 3, name: "Tim A", member_count: 9, submitted: 7, not_submitted: 2 }],
+  stats: { total_members: 9, compliant: 7, non_compliant: 2, not_checked_in: 3 },
+  trend: [
+    { date: "2025-07-04", count: 5 },
+    { date: "2025-07-11", count: 7 },
+  ],
+  trend_delta: 40,
   attention_total: 1,
 };
 
@@ -284,5 +303,62 @@ describe("wfhMonitoringSlice — filters", () => {
       direction: "desc",
       page: 1,
     });
+  });
+});
+
+describe("wfhMonitoringSlice — payload diperkaya", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("fetchWfhBoard menyimpan seluruh payload diperkaya di board.data", async () => {
+    mockedBoard.mockResolvedValueOnce(enrichedBoardData);
+    const store = makeStore();
+
+    await store.dispatch(fetchWfhBoard({ date: "2025-07-11" }));
+
+    const data = selectWfhMonitoringBoardData(store.getState());
+    expect(data).toEqual(enrichedBoardData);
+    expect(data?.teams).toHaveLength(1);
+    expect(data?.trend).toHaveLength(2);
+    expect(data?.trend_delta).toBe(40);
+    expect(data?.attention_total).toBe(1);
+  });
+});
+
+describe("wfhMonitoringSlice — remindWfhUsers", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("sukses menyimpan hitungan sent di board.lastRemindSent", async () => {
+    mockedRemind.mockResolvedValueOnce({ sent: 2 });
+    const store = makeStore();
+
+    const result = await store.dispatch(
+      remindWfhUsers({ user_ids: [1, 2], date: "2025-07-11" }),
+    );
+
+    expect(mockedRemind).toHaveBeenCalledWith({ user_ids: [1, 2], date: "2025-07-11" });
+    expect(remindWfhUsers.fulfilled.match(result)).toBe(true);
+    expect(result.payload).toEqual({ sent: 2 });
+    expect(selectWfhMonitoringBoard(store.getState()).lastRemindSent).toBe(2);
+  });
+
+  it("gagal meneruskan pesan domain dan tidak menyentuh status board", async () => {
+    mockedRemind.mockRejectedValueOnce(
+      new ApiError("http", "User sudah mengirim laporan.", { status: 422 }),
+    );
+    const store = makeStore();
+
+    const result = await store.dispatch(
+      remindWfhUsers({ user_ids: [1], date: "2025-07-11" }),
+    );
+
+    expect(remindWfhUsers.rejected.match(result)).toBe(true);
+    expect(result.payload).toBe("User sudah mengirim laporan.");
+    const board = selectWfhMonitoringBoard(store.getState());
+    expect(board.status).toBe("idle");
+    expect(board.lastRemindSent).toBeNull();
   });
 });
