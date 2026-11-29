@@ -322,6 +322,7 @@ export function TeamReportsPage() {
         ...(query.team_id !== undefined ? { team_id: query.team_id } : {}),
         ...(query.date_from !== undefined ? { date_from: query.date_from } : {}),
         ...(query.date_to !== undefined ? { date_to: query.date_to } : {}),
+        ...(query.per_page !== undefined ? { per_page: query.per_page } : {}),
         sort: column,
         direction,
         page: 1,

@@ -693,3 +693,26 @@ function DetailStateProbe(): React.JSX.Element {
   detailLocationState = useLocation().state;
   return <div>wfh-detail-stub</div>;
 }
+
+/** Ship review #28: commit e5e1cdd dropped `per_page` from fetchPage, so
+ *  after choosing a per-page size the next pagination silently fell back
+ *  to the server default (15) while the select still showed the old value
+ *  (same desync class as #22/#23). */
+describe("MonitoringPage — pagination × per-page (ship review #28)", () => {
+  it("pagination setelah ganti per halaman tetap mengirim per_page terpilih", async () => {
+    renderPageAs();
+    await openReportsTab();
+    await screen.findByTestId("wfh-report-row-10");
+    mockedList.mockClear();
+
+    await pickSelect("Per halaman", "25");
+    await waitFor(() => {
+      expect(mockedList).toHaveBeenLastCalledWith({ per_page: 25, page: 1 });
+    });
+
+    await userEvent.click(pageButton("Berikutnya"));
+    await waitFor(() => {
+      expect(mockedList).toHaveBeenLastCalledWith({ per_page: 25, page: 2 });
+    });
+  });
+});

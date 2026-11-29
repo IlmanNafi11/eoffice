@@ -177,6 +177,7 @@ export function WfhReportsPage() {
       fetchWfhReports({
         ...(dateFrom ? { date_from: dateFrom } : {}),
         ...(dateTo ? { date_to: dateTo } : {}),
+        ...(query.sort ? { sort: query.sort, direction: query.direction } : {}),
         page: 1,
       }),
     );

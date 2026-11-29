@@ -1143,4 +1143,28 @@ describe("TeamReportsPage — sort kolom (Task 12)", () => {
       });
     });
   });
+
+  /** Ship review #28: applySort dropped `per_page` without resetting the
+   *  local select — after choosing 25, sorting fetched at the server default
+   *  (15) while the control still showed 25 (desync class #22/#23). */
+  it("sort setelah ganti per halaman tetap mengirim per_page terpilih", async () => {
+    renderPage();
+    await screen.findByTestId("team-report-row-1");
+    mockedList.mockClear();
+
+    await pickSelect(/per halaman/i, "25");
+    await waitFor(() => {
+      expect(mockedList).toHaveBeenLastCalledWith({ per_page: 25, page: 1 });
+    });
+
+    await userEvent.click(screen.getByRole("button", { name: /^tanggal$/i }));
+    await waitFor(() => {
+      expect(mockedList).toHaveBeenLastCalledWith({
+        sort: "report_date",
+        direction: "asc",
+        per_page: 25,
+        page: 1,
+      });
+    });
+  });
 });

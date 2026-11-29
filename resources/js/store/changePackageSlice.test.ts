@@ -134,6 +134,11 @@ describe("changePackageSlice — initial state", () => {
     expect(state.list.perPage).toBeNull();
     expect(state.list.sort).toBeNull();
     expect(state.list.direction).toBeNull();
+    expect(state.current.data).toBeNull();
+    expect(state.current.status).toBe("idle");
+    expect(state.current.error).toBeNull();
+    expect(state.changeTypes.items).toEqual([]);
+    expect(state.changeTypes.status).toBe("idle");
   });
 });
 

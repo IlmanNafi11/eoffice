@@ -383,6 +383,35 @@ describe("WfhReportsPage — sort kolom", () => {
       });
     });
   });
+
+  /** Ship review #28: applyFilter REPLACED the query without sort, so
+   *  filtering after sorting silently dropped the active order while the
+   *  header still claimed it (chevron + aria-sort stayed on). */
+  it("Terapkan filter setelah sort tetap membawa sort + direction aktif", async () => {
+    renderPage();
+    await screen.findByText("2026-08-10");
+
+    await userEvent.click(screen.getByRole("button", { name: /^tanggal$/i }));
+    await waitFor(() => {
+      expect(mockedList).toHaveBeenLastCalledWith({
+        sort: "report_date",
+        direction: "asc",
+        page: 1,
+      });
+    });
+
+    await openFilter();
+    await pickDate(screen.getByLabelText("Dari tanggal"), "2026-08-01");
+    await userEvent.click(screen.getByRole("button", { name: /terapkan/i }));
+    await waitFor(() => {
+      expect(mockedList).toHaveBeenLastCalledWith({
+        date_from: "2026-08-01",
+        sort: "report_date",
+        direction: "asc",
+        page: 1,
+      });
+    });
+  });
 });
 
 describe("WfhReportsPage — tombol Buat Laporan & dialog create", () => {
