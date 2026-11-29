@@ -1,0 +1,111 @@
+<?php
+
+namespace App\Support\ProfilePhoto;
+
+use App\Support\Pdf\PdfImage;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
+
+/**
+ * Stores profile photos on the private `local` disk at ≤256 px, re-encoding in
+ * the source format so transparent pixels survive. Untrusted image bytes are
+ * dimension-guarded before GD allocates a bitmap, and bad input is rejected
+ * without writing a file.
+ */
+final class ProfilePhotoStore
+{
+    private const MAX_SIDE = 256;
+
+    public static function store(UploadedFile $photo, int $userId): string
+    {
+        $bytes = (string) file_get_contents($photo->getRealPath());
+        $info = @getimagesizefromstring($bytes);
+
+        if (is_array($info) && ($info[0] * $info[1]) > PdfImage::maxDecodedPixels()) {
+            throw new \InvalidArgumentException('Gambar terlalu besar untuk diproses.');
+        }
+
+        $mime = is_array($info) ? ($info['mime'] ?? null) : null;
+        $decoder = match ($mime) {
+            'image/jpeg' => 'imagecreatefromjpeg',
+            'image/png' => 'imagecreatefrompng',
+            'image/webp' => 'imagecreatefromwebp',
+            default => null,
+        };
+
+        if ($decoder === null || ! function_exists($decoder)) {
+            throw new \InvalidArgumentException('Format foto profil tidak didukung.');
+        }
+
+        $source = @$decoder($photo->getRealPath());
+        if ($source === false) {
+            throw new \InvalidArgumentException('Format foto profil tidak didukung.');
+        }
+
+        $width = imagesx($source);
+        $height = imagesy($source);
+        $longest = max($width, $height);
+
+        if ($longest > self::MAX_SIDE) {
+            $ratio = self::MAX_SIDE / $longest;
+            $scaled = imagescale(
+                $source,
+                max(1, (int) round($width * $ratio)),
+                max(1, (int) round($height * $ratio)),
+            );
+        } else {
+            $scaled = $source;
+        }
+
+        if ($scaled === false) {
+            imagedestroy($source);
+            throw new \InvalidArgumentException('Gambar terlalu besar untuk diproses.');
+        }
+
+        if ($mime === 'image/png' || $mime === 'image/webp') {
+            imagealphablending($scaled, false);
+            imagesavealpha($scaled, true);
+        }
+
+        $encoded = self::encode($scaled, (string) $mime);
+
+        if ($scaled !== $source) {
+            imagedestroy($scaled);
+        }
+        imagedestroy($source);
+
+        if ($encoded === null) {
+            throw new \InvalidArgumentException('Format foto profil tidak didukung.');
+        }
+
+        $extension = match ($mime) {
+            'image/jpeg' => 'jpg',
+            'image/png' => 'png',
+            'image/webp' => 'webp',
+        };
+        $path = 'profile-photos/'.$userId.'-'.Str::random(12).'.'.$extension;
+
+        if (! ProfilePhotoPath::contained($path)) {
+            throw new \InvalidArgumentException('Path foto profil tidak valid.');
+        }
+
+        Storage::disk('local')->put($path, $encoded);
+
+        return $path;
+    }
+
+    private static function encode(\GdImage $image, string $mime): ?string
+    {
+        ob_start();
+        $ok = match ($mime) {
+            'image/jpeg' => imagejpeg($image, null, 88),
+            'image/png' => imagepng($image, null, 6),
+            'image/webp' => imagewebp($image, null, 88),
+            default => false,
+        };
+        $bytes = (string) ob_get_clean();
+
+        return $ok && $bytes !== '' ? $bytes : null;
+    }
+}
