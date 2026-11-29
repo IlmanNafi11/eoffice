@@ -201,4 +201,42 @@ class ReportSortTest extends TestCase
             ->assertStatus(200)
             ->assertJsonPath('data.*.id', [$late->id, $early->id]);
     }
+
+    /** Ship review #28: validation must never 4xx on sort input — the
+     *  resolver owns the fallback (SPEC: invalid input falls back with 200,
+     *  never 422). An array payload previously failed the `string` rule on
+     *  both endpoints. */
+    public function test_index_array_sort_falls_back_with_200(): void
+    {
+        [$a, $b, $c] = $this->personalReports();
+
+        $this->getJson('/api/wfh/reports?sort[]=report_date&direction[]=asc')
+            ->assertStatus(200)
+            ->assertJsonPath('data.*.id', [$a->id, $b->id, $c->id]);
+    }
+
+    public function test_admin_index_array_sort_falls_back_with_200(): void
+    {
+        $field = Field::factory()->create();
+        $team = Team::factory()->create(['field_id' => $field->id]);
+
+        $admin = User::factory()->create(['team_id' => $team->id]);
+        $admin->assignRole('admin');
+        Sanctum::actingAs($admin);
+
+        $owner = User::factory()->create(['team_id' => $team->id]);
+
+        $late = WfhReport::factory()->create([
+            'user_id' => $owner->id,
+            'report_date' => '2026-07-20',
+        ]);
+        $early = WfhReport::factory()->create([
+            'user_id' => $owner->id,
+            'report_date' => '2026-07-10',
+        ]);
+
+        $this->getJson('/api/admin/wfh/reports?sort[]=report_date&direction[]=asc')
+            ->assertStatus(200)
+            ->assertJsonPath('data.*.id', [$late->id, $early->id]);
+    }
 }

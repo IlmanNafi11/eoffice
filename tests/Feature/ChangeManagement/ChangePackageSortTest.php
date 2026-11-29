@@ -108,6 +108,30 @@ class ChangePackageSortTest extends TestCase
             ->assertJsonPath('data.*.initiation.id', [$older->id, $newer->id]);
     }
 
+    /** Ship review #28: validation must never 4xx on sort input — the
+     *  resolver owns the fallback (SPEC: invalid input falls back with 200,
+     *  never 422). An array payload previously failed the `string` rule. */
+    public function test_index_array_sort_falls_back_with_200(): void
+    {
+        [$pending, $approved, $draft] = $this->packages();
+        Sanctum::actingAs($this->admin);
+
+        $this->getJson('/api/changes?sort[]=status&direction[]=asc')
+            ->assertStatus(200)
+            ->assertJsonPath('data.*.initiation.id', [$draft->id, $approved->id, $pending->id]);
+    }
+
+    /** SPEC sort-by mandated coverage: sorting an empty result must stay a
+     *  200 with an empty list, never a 500. */
+    public function test_index_sorts_empty_result_with_200(): void
+    {
+        Sanctum::actingAs($this->admin);
+
+        $this->getJson('/api/changes?sort=status&direction=asc&page=99')
+            ->assertStatus(200)
+            ->assertJsonPath('data', []);
+    }
+
     private function createPackage(string $status, string $createdAt): ChangeInitiation
     {
         return ChangeInitiation::factory()->create([

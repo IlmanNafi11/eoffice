@@ -45,8 +45,10 @@ class ReportController extends Controller
             'month' => ['nullable', 'date_format:Y-m'],
             'date_from' => ['nullable', 'date'],
             'date_to' => ['nullable', 'date'],
-            'sort' => ['nullable', 'string'],
-            'direction' => ['nullable', 'string'],
+            // No `string` rule: an array payload would 422 before the resolver
+            // could fall back (SPEC sort-by: invalid input is 200 + default).
+            'sort' => ['nullable'],
+            'direction' => ['nullable'],
         ]);
 
         $perPage = self::perPage($request);
@@ -72,8 +74,9 @@ class ReportController extends Controller
             // Postgres as a bigint cast and 500s (22P02). Ship review SEC-01.
             'status' => ['nullable', Rule::in(WfhReportStatus::ALL)],
             'team_id' => ['nullable', 'integer', 'exists:teams,id'],
-            'sort' => ['nullable', 'string'],
-            'direction' => ['nullable', 'string'],
+            // No `string` rule: see index() — invalid sort is a silent fallback.
+            'sort' => ['nullable'],
+            'direction' => ['nullable'],
         ]);
 
         // Eager-load the actor's team.field so the scope lookup below is not a

@@ -5,6 +5,21 @@ Rilis internal dibatasi oleh modul; lihat `SPEC-*.md` untuk kontrak tiap modul.
 
 ## [Unreleased]
 
+### Fixed (full-stack, 2026-11-29 - tuntas temuan ship review #28)
+- `Terapkan` filter di halaman Laporan WFH tidak lagi membuang sort aktif:
+  sebelumnya mengurutkan lalu memfilter mengembalikan urutan default sementara
+  header kolom tetap menampilkan indikator sort (chevron + `aria-sort`).
+- Memilih "Per halaman" lalu paginate atau sort tidak lagi diam-diam kembali
+  ke default 15 di halaman Monitoring dan Laporan Tim; nilai terpilih kini
+  terbawa (desinkronisasi kelas #22/#23).
+- `?sort[]=x` / `?direction[]=asc` pada empat endpoint (WFH pribadi,
+  monitoring, laporan tim, paket perubahan, users) kini jatuh diam ke default
+  endpoint dengan 200, bukan 422 — konsisten dengan spesifikasi "invalid
+  input never 4xx" di semua endpoint sort.
+- Test initial-state `changePackageSlice` dikembalikan asersi `current` dan
+  `changeTypes` yang terhapus saat wiring sort; tambah coverage wajib SPEC:
+  sort pada hasil kosong tetap 200 + list kosong.
+
 ### Added (full-stack, 2026-11-29 — sort server-side lintas modul daftar)
 - Tujuh endpoint daftar kini menerima `sort` + `direction`: WFH pribadi,
   monitoring admin, laporan tim, paket perubahan, users, tim, dan anggota tim

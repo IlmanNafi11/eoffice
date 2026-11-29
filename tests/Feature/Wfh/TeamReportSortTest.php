@@ -84,6 +84,19 @@ class TeamReportSortTest extends TestCase
             ->assertJsonPath('data.*.id', [$late->id, $mid->id, $early->id]);
     }
 
+    /** Ship review #28: validation must never 4xx on sort input — the
+     *  resolver owns the fallback (SPEC: invalid input falls back with 200,
+     *  never 422). An array payload previously failed the `string` rule. */
+    public function test_index_array_sort_falls_back_with_200(): void
+    {
+        [$admin, $early, $mid, $late] = $this->adminWithReports();
+        Sanctum::actingAs($admin);
+
+        $this->getJson('/api/admin/wfh/team-reports?sort[]=report_date&direction[]=asc')
+            ->assertStatus(200)
+            ->assertJsonPath('data.*.id', [$late->id, $mid->id, $early->id]);
+    }
+
     private function adminWithTeam(): User
     {
         $field = Field::create(['name' => 'Bidang Admin']);

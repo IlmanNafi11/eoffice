@@ -103,6 +103,31 @@ class AdminUserSortTest extends TestCase
         $this->assertRelativeOrder($response->json('data'), [$first->id, $second->id]);
     }
 
+    /** Ship review #28: validation must never 4xx on sort input — the
+     *  resolver owns the fallback (SPEC: invalid input falls back with 200,
+     *  never 422). An array payload previously failed the `string` rule. */
+    public function test_index_array_sort_falls_back_with_200(): void
+    {
+        [$admin, $budi, $dewi] = $this->adminWithUsers();
+        Sanctum::actingAs($admin);
+
+        $response = $this->getJson('/api/admin/users?sort[]=name&direction[]=asc')->assertOk();
+
+        $this->assertRelativeOrder($response->json('data'), [$budi->id, $dewi->id, $admin->id]);
+    }
+
+    /** SPEC sort-by mandated coverage: sorting an empty result must stay a
+     *  200 with an empty list, never a 500. */
+    public function test_index_sorts_empty_result_with_200(): void
+    {
+        [$admin] = $this->adminWithUsers();
+        Sanctum::actingAs($admin);
+
+        $this->getJson('/api/admin/users?sort=name&direction=asc&page=99')
+            ->assertStatus(200)
+            ->assertJsonPath('data', []);
+    }
+
     /**
      * Assert the given ids appear in the payload in exactly this order,
      * ignoring rows the seeders created (their names are random).

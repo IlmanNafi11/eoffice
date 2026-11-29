@@ -46,8 +46,8 @@ class UserController extends Controller
         $this->authorize('user.manage');
 
         $request->validate([
-            'sort' => ['nullable', 'string'],
-            'direction' => ['nullable', 'string'],
+            'sort' => ['nullable'],
+            'direction' => ['nullable'],
         ]);
 
         ['sort' => $sort, 'direction' => $direction] = self::resolveSort($request, ['name'], 'name', 'asc');

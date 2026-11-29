@@ -45,8 +45,8 @@ class ChangePackageController extends Controller
             'status' => ['nullable', 'string', 'in:draft,pending,approved,rejected'],
             'field_id' => ['nullable', 'integer', 'exists:fields,id'],
             // Silent-fallback sort (SPEC sort-by): whitelist in the resolver.
-            'sort' => ['nullable', 'string'],
-            'direction' => ['nullable', 'string'],
+            'sort' => ['nullable'],
+            'direction' => ['nullable'],
         ]);
 
         $page = $this->repo->paginatePackages(
