@@ -83,4 +83,39 @@ class SortsListsTest extends TestCase
             $this->probe->resolveSort($request, ['name', 'email'], 'name', 'desc'),
         );
     }
+
+    /** Defense in depth: the SQL-boundary re-check. */
+    public function test_safe_order_accepts_a_valid_resolved_pair(): void
+    {
+        $this->assertSame(
+            ['sort' => 'status', 'direction' => 'asc'],
+            $this->probe->safeOrder(['sort' => 'status', 'direction' => 'asc'], ['name', 'status'], 'name'),
+        );
+    }
+
+    public function test_safe_order_falls_back_on_raw_or_unknown_input(): void
+    {
+        // Raw request input that skipped resolveSort, an unknown column, and
+        // a non-string payload all fail safe to the default pair.
+        foreach (
+            [
+                ['sort' => 'evil; drop table users', 'direction' => 'asc'],
+                ['sort' => ['name'], 'direction' => 'desc'],
+                ['direction' => 'asc'],
+            ] as $pair
+        ) {
+            $this->assertSame(
+                ['sort' => 'name', 'direction' => 'desc'],
+                $this->probe->safeOrder($pair, ['name', 'status'], 'name'),
+            );
+        }
+    }
+
+    public function test_safe_order_keeps_valid_column_on_garbage_direction(): void
+    {
+        $this->assertSame(
+            ['sort' => 'status', 'direction' => 'desc'],
+            $this->probe->safeOrder(['sort' => 'status', 'direction' => 'ASC'], ['status'], 'status', 'desc'),
+        );
+    }
 }

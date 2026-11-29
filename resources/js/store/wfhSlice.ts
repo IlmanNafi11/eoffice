@@ -290,7 +290,10 @@ const slice = createSlice({
     /** Ganti kolom/arah sort dari header tabel → selalu kembali ke halaman 1. */
     setListSort(
       state,
-      action: PayloadAction<{ sort: string; direction: "asc" | "desc" }>,
+      action: PayloadAction<{
+        sort: NonNullable<ListWfhReportsQuery["sort"]>;
+        direction: "asc" | "desc";
+      }>,
     ) {
       state.list.query = { ...state.list.query, ...action.payload, page: 1 };
     },

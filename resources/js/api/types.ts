@@ -205,7 +205,7 @@ export interface ListWfhReportsQuery {
    * Kolom whitelist sort server-side (lihat `SortsLists`). Di luar whitelist
    * backend jatuh diam ke default endpoint; tidak pernah 422.
    */
-  sort?: string;
+  sort?: "report_date" | "status";
   /** Arah sort; hanya `asc`/`desc` yang dihormati. */
   direction?: "asc" | "desc";
 }
@@ -317,7 +317,7 @@ export interface ListTeamReportsQuery {
    * Kolom whitelist sort server-side (lihat `SortsLists`). Kolom di luar
    * whitelist jatuh diam ke default endpoint; tidak pernah 422.
    */
-  sort?: string;
+  sort?: "report_date";
   /** Arah sort; hanya `asc`/`desc` yang dihormati. */
   direction?: "asc" | "desc";
 }
@@ -428,7 +428,7 @@ export interface ListAdminReportsQuery {
    * Kolom whitelist sort server-side (lihat `SortsLists`). Kolom di luar
    * whitelist jatuh diam ke default endpoint; tidak pernah 422.
    */
-  sort?: string;
+  sort?: "report_date" | "status";
   /** Arah sort; hanya `asc`/`desc` yang dihormati. */
   direction?: "asc" | "desc";
 }
@@ -641,7 +641,7 @@ export interface ListPackagesQuery {
    * Kolom whitelist sort server-side (lihat `SortsLists`). Di luar whitelist
    * backend jatuh diam ke default endpoint; tidak pernah 422.
    */
-  sort?: string;
+  sort?: "status";
   /** Arah sort; hanya `asc`/`desc` yang dihormati. */
   direction?: "asc" | "desc";
 }
@@ -740,7 +740,7 @@ export interface ListUsersQuery {
    * Kolom whitelist sort server-side (lihat `SortsLists`). Di luar whitelist
    * backend jatuh diam ke default endpoint; tidak pernah 422.
    */
-  sort?: string;
+  sort?: "name";
   /** Arah sort; hanya `asc`/`desc` yang dihormati. */
   direction?: "asc" | "desc";
 }
@@ -903,7 +903,7 @@ export interface TeamDetailResource {
  */
 export interface TeamSortQuery {
   /** Kolom whitelist sort server-side (lihat `SortsLists`). */
-  sort?: string;
+  sort?: "name";
   /** Arah sort; hanya `asc`/`desc` yang dihormati. */
   direction?: "asc" | "desc";
 }

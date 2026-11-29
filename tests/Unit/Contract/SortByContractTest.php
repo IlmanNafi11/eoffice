@@ -39,6 +39,14 @@ class SortByContractTest extends TestCase
         $sort = $params['sort'] ?? null;
         $this->assertNotNull($sort, "GET {$path} must document a `sort` query param.");
         $this->assertSame('string', $sort['schema']['type'] ?? null);
+        // The published enum must EQUAL the controller whitelist: a column
+        // missing from the contract and a contract claiming an extra column
+        // are both contract drift.
+        $this->assertSame(
+            $columns,
+            $sort['schema']['enum'] ?? null,
+            "GET {$path} `sort` enum must exactly match the controller whitelist.",
+        );
         foreach ($columns as $column) {
             $this->assertStringContainsString(
                 $column,

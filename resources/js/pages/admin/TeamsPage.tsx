@@ -13,6 +13,7 @@
  * - error 4xx → toast pesan server via `toUiError`.
  */
 import { useCallback, useEffect, useState } from "react";
+import { nextSortDirection } from "@/lib/sort-direction";
 import { useNavigate } from "react-router-dom";
 import { EllipsisVertical, Eye, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
@@ -65,7 +66,7 @@ export function TeamsPage() {
   const [teams, setTeams] = useState<TeamListResource[]>([]);
   // Sort header state lives here (no slice): every fetch — mount, sort click,
   // post-mutation refresh — carries the active sort so the order persists.
-  const [sort, setSort] = useState<string | null>(null);
+  const [sort, setSort] = useState<TeamSortQuery["sort"] | null>(null);
   const [direction, setDirection] = useState<"asc" | "desc" | null>(null);
   const [users, setUsers] = useState<PickerUser[]>([]);
 
@@ -159,9 +160,9 @@ export function TeamsPage() {
   };
 
   /** Arah baru: toggle asc/desc bila kolom sama, mulai asc untuk kolom lain. */
-  function applySort(column: string) {
+  function applySort(column: NonNullable<TeamSortQuery["sort"]>) {
     setSort(column);
-    setDirection(sort === column && direction === "asc" ? "desc" : "asc");
+    setDirection(nextSortDirection(sort, direction, column));
   }
 
   if (loading) {

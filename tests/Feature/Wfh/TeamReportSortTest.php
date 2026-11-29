@@ -97,6 +97,28 @@ class TeamReportSortTest extends TestCase
             ->assertJsonPath('data.*.id', [$late->id, $mid->id, $early->id]);
     }
 
+    /** SPEC sort-by mandated coverage: filter + sort interact on the real
+     *  query builder, and an empty result stays a 200. */
+    public function test_index_combines_filter_with_sort(): void
+    {
+        [$admin, $early, $mid, $late] = $this->adminWithReports();
+        Sanctum::actingAs($admin);
+
+        $this->getJson('/api/admin/wfh/team-reports?sort=report_date&direction=asc&status=pending')
+            ->assertStatus(200)
+            ->assertJsonPath('data.*.id', [$early->id, $late->id]);
+    }
+
+    public function test_index_sorts_empty_result_with_200(): void
+    {
+        [$admin] = $this->adminWithReports();
+        Sanctum::actingAs($admin);
+
+        $this->getJson('/api/admin/wfh/team-reports?sort=report_date&direction=asc&page=99')
+            ->assertStatus(200)
+            ->assertJsonPath('data', []);
+    }
+
     private function adminWithTeam(): User
     {
         $field = Field::create(['name' => 'Bidang Admin']);

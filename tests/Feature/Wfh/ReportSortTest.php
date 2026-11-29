@@ -215,6 +215,70 @@ class ReportSortTest extends TestCase
             ->assertJsonPath('data.*.id', [$a->id, $b->id, $c->id]);
     }
 
+    public function test_admin_index_sorts_by_status(): void
+    {
+        $field = Field::factory()->create();
+        $team = Team::factory()->create(['field_id' => $field->id]);
+
+        $admin = User::factory()->create(['team_id' => $team->id]);
+        $admin->assignRole('admin');
+        Sanctum::actingAs($admin);
+
+        $owner = User::factory()->create(['team_id' => $team->id]);
+
+        // Alphabetical status grouping: approved, draft, pending — creation
+        // order differs from the sort order so the assertion proves which
+        // ordering ran.
+        $pending = WfhReport::factory()->pending()->create(['user_id' => $owner->id, 'report_date' => '2026-07-10']);
+        $draft = WfhReport::factory()->create(['user_id' => $owner->id, 'report_date' => '2026-07-11']);
+        $approved = WfhReport::factory()->approved()->create(['user_id' => $owner->id, 'report_date' => '2026-07-12']);
+
+        $this->getJson('/api/admin/wfh/reports?sort=status&direction=asc')
+            ->assertStatus(200)
+            ->assertJsonPath('data.*.id', [$approved->id, $draft->id, $pending->id]);
+    }
+
+    /** SPEC sort-by mandated coverage: filter + sort interact on the real
+     *  query builder (frontend tests mock the API, so only this layer proves
+     *  the combination). */
+    public function test_index_combines_filter_with_sort(): void
+    {
+        [$a, $b, $c] = $this->personalReports();
+
+        // personalReports(): a 2026-07-20, then b and c both on 2026-07-15.
+        // A lower bound of 2026-07-16 keeps only `a`, sorted asc trivially.
+        $this->getJson('/api/wfh/reports?sort=report_date&direction=asc&date_from=2026-07-16')
+            ->assertStatus(200)
+            ->assertJsonPath('data.*.id', [$a->id]);
+
+        $this->getJson('/api/wfh/reports?sort=report_date&direction=asc&date_from=2026-07-15&date_to=2026-07-15')
+            ->assertStatus(200)
+            ->assertJsonPath('data.*.id', [$b->id, $c->id]);
+    }
+
+    public function test_index_sorts_empty_result_with_200(): void
+    {
+        [$a] = $this->personalReports();
+
+        $this->getJson('/api/wfh/reports?sort=report_date&direction=asc&page=99')
+            ->assertStatus(200)
+            ->assertJsonPath('data', []);
+    }
+
+    public function test_admin_index_sorts_empty_result_with_200(): void
+    {
+        $field = Field::factory()->create();
+        $team = Team::factory()->create(['field_id' => $field->id]);
+
+        $admin = User::factory()->create(['team_id' => $team->id]);
+        $admin->assignRole('admin');
+        Sanctum::actingAs($admin);
+
+        $this->getJson('/api/admin/wfh/reports?sort=status&direction=asc&page=99')
+            ->assertStatus(200)
+            ->assertJsonPath('data', []);
+    }
+
     public function test_admin_index_array_sort_falls_back_with_200(): void
     {
         $field = Field::factory()->create();

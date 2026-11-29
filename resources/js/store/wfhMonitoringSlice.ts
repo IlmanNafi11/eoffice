@@ -141,7 +141,10 @@ const slice = createSlice({
      *  selalu kembali ke halaman 1. */
     setListSort(
       state,
-      action: PayloadAction<{ sort: string; direction: "asc" | "desc" }>,
+      action: PayloadAction<{
+        sort: NonNullable<ListAdminReportsQuery["sort"]>;
+        direction: "asc" | "desc";
+      }>,
     ) {
       state.list.query = { ...state.list.query, ...action.payload, page: 1 };
     },

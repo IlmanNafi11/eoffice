@@ -31,6 +31,9 @@ class TeamController extends Controller
     use AuthorizesRequests;
     use SortsLists;
 
+    /** Columns the team/member lists may be ordered by (SPEC sort-by). */
+    private const SORTABLE_COLUMNS = ['name'];
+
     public function __construct(
         private TeamRepositoryInterface $teamRepository,
         private TeamMembershipService $membership,
@@ -70,7 +73,12 @@ class TeamController extends Controller
     {
         $this->authorize('organization.manage');
 
-        ['sort' => $sort, 'direction' => $direction] = self::resolveSort($request, ['name'], 'name', 'asc');
+        ['sort' => $sort, 'direction' => $direction] = self::safeOrder(
+            self::resolveSort($request, self::SORTABLE_COLUMNS, 'name', 'asc'),
+            self::SORTABLE_COLUMNS,
+            'name',
+            'asc',
+        );
 
         $teams = Team::query()
             ->with('leader')
@@ -124,7 +132,12 @@ class TeamController extends Controller
     {
         $this->authorize('organization.manage');
 
-        ['sort' => $sort, 'direction' => $direction] = self::resolveSort($request, ['name'], 'name', 'asc');
+        ['sort' => $sort, 'direction' => $direction] = self::safeOrder(
+            self::resolveSort($request, self::SORTABLE_COLUMNS, 'name', 'asc'),
+            self::SORTABLE_COLUMNS,
+            'name',
+            'asc',
+        );
 
         $team->load([
             'leader',
@@ -196,7 +209,12 @@ class TeamController extends Controller
     {
         $this->authorize('organization.manage');
 
-        ['sort' => $sort, 'direction' => $direction] = self::resolveSort($request, ['name'], 'name', 'asc');
+        ['sort' => $sort, 'direction' => $direction] = self::safeOrder(
+            self::resolveSort($request, self::SORTABLE_COLUMNS, 'name', 'asc'),
+            self::SORTABLE_COLUMNS,
+            'name',
+            'asc',
+        );
 
         return ApiResponse::ok($this->memberRows($team, $sort, $direction));
     }
@@ -224,6 +242,16 @@ class TeamController extends Controller
     private function memberRows(Team $team, string $sort = 'name', string $direction = 'asc'): AnonymousResourceCollection
     {
         $leaderId = $team->leader_id;
+
+        // Same defense in depth as the repositories: memberRows has one caller
+        // that passes safe defaults, but the pair is re-checked here so a future
+        // caller cannot order by an arbitrary column.
+        ['sort' => $sort, 'direction' => $direction] = self::safeOrder(
+            ['sort' => $sort, 'direction' => $direction],
+            self::SORTABLE_COLUMNS,
+            'name',
+            'asc',
+        );
 
         return TeamMemberResource::collection(
             User::query()

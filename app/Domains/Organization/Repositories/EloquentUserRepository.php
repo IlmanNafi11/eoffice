@@ -4,6 +4,7 @@ namespace App\Domains\Organization\Repositories;
 
 use App\Models\User;
 use App\Repositories\EloquentRepository;
+use App\Support\Http\Concerns\SortsLists;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Collection;
 
@@ -20,6 +21,13 @@ class EloquentUserRepository extends EloquentRepository implements UserRepositor
         string $sort = 'name',
         string $direction = 'asc',
     ): LengthAwarePaginator {
+        ['sort' => $sort, 'direction' => $direction] = SortsLists::safeOrder(
+            ['sort' => $sort, 'direction' => $direction],
+            ['name'],
+            'name',
+            'asc',
+        );
+
         return $this->model->with($relations)
             ->orderBy($sort, $direction)
             ->orderBy('id')

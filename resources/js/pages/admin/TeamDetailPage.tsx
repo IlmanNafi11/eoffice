@@ -13,6 +13,7 @@
  * - hapus tim: copy menyebut soft delete + arsip laporan WFH utuh.
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { nextSortDirection } from "@/lib/sort-direction";
 import { useNavigate, useParams } from "react-router-dom";
 import { toast } from "sonner";
 import {
@@ -71,7 +72,7 @@ export function TeamDetailPage() {
   const [assignable, setAssignable] = useState<PickerUser[]>([]);
   // Member-table sort lives here (no slice): mount, header clicks and every
   // post-mutation refresh send the active sort, so the order persists.
-  const [sort, setSort] = useState<string | null>(null);
+  const [sort, setSort] = useState<TeamSortQuery["sort"] | null>(null);
   const [direction, setDirection] = useState<"asc" | "desc" | null>(null);
 
   const [selected, setSelected] = useState<number[]>([]);
@@ -261,9 +262,9 @@ export function TeamDetailPage() {
   };
 
   /** Arah baru: toggle asc/desc bila kolom sama, mulai asc untuk kolom lain. */
-  function applySort(column: string) {
+  function applySort(column: NonNullable<TeamSortQuery["sort"]>) {
     setSort(column);
-    setDirection(sort === column && direction === "asc" ? "desc" : "asc");
+    setDirection(nextSortDirection(sort, direction, column));
   }
 
   if (loading) {

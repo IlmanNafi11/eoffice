@@ -9,6 +9,7 @@ use App\Exceptions\ApiException;
 use App\Models\User;
 use App\Repositories\EloquentRepository;
 use App\Support\Constants\Roles;
+use App\Support\Http\Concerns\SortsLists;
 use App\Support\Media\PrivateMediaPath;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
@@ -152,11 +153,17 @@ class EloquentChangeManagementRepository extends EloquentRepository implements C
 
         $this->applyVisibilityScope($query, $actor);
 
-        // Resolved ordering only — sort/direction come from the controller's
-        // whitelist, so they cannot inject an arbitrary column here. The id
-        // tie-breaker keeps equal values stable across pages.
-        $query->orderBy($filters['sort'] ?? 'created_at', $filters['direction'] ?? 'desc')
-            ->orderBy('id');
+        // The id tie-breaker keeps equal values stable across pages. `safeOrder`
+        // re-checks the pair against the endpoint whitelist at the SQL
+        // boundary: a caller that skips `resolveSort()` fails safe to the
+        // default instead of injecting a column.
+        ['sort' => $sort, 'direction' => $direction] = SortsLists::safeOrder(
+            $filters,
+            ['status'],
+            'created_at',
+            'desc',
+        );
+        $query->orderBy($sort, $direction)->orderBy('id');
 
         return $query->paginate($perPage);
     }

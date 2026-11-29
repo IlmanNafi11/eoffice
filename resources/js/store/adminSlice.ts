@@ -49,7 +49,7 @@ export interface AdminUsersListState {
   page: number;
   perPage: number | null;
   /** Kolom sort server-side aktif (null = default backend). */
-  sort: string | null;
+  sort: NonNullable<ListUsersQuery["sort"]> | null;
   /** Arah sort kolom aktif (null = arah default backend). */
   direction: "asc" | "desc" | null;
   /** requestId dispatch list terakhir — untuk membuang respons basi (race). */

@@ -181,4 +181,38 @@ class TeamSortTest extends TestCase
 
         $this->assertRelativeOrder($response->json('data.members'), [$first->id, $second->id]);
     }
+
+    public function test_members_index_unknown_sort_falls_back_to_name_ascending(): void
+    {
+        [$team, $wulan, $budi, $dewi] = $this->teamWithMembers();
+
+        // membersIndex resolves independently of the detail/list endpoints,
+        // so its own fallback needs its own guard against a copied default.
+        $response = $this->getJson("/api/admin/organization/teams/{$team->id}/members?sort=email&direction=desc")
+            ->assertOk();
+
+        $this->assertRelativeOrder($response->json('data'), [$budi->id, $dewi->id, $wulan->id]);
+    }
+
+    public function test_detail_unknown_direction_keeps_name_with_ascending_default(): void
+    {
+        [$team, $wulan, $budi, $dewi] = $this->teamWithMembers();
+
+        $response = $this->getJson("/api/admin/organization/teams/{$team->id}?sort=name&direction=DESC")
+            ->assertOk();
+
+        $this->assertRelativeOrder($response->json('data.members'), [$budi->id, $dewi->id, $wulan->id]);
+    }
+
+    public function test_array_sort_payload_falls_back_with_200(): void
+    {
+        [$team, $wulan, $budi, $dewi] = $this->teamWithMembers();
+
+        // These endpoints carry no validation, so this guards the resolver's
+        // is_string guard through the real HTTP stack.
+        $this->getJson('/api/admin/organization/teams?sort[]=name&direction[]=asc')->assertOk();
+
+        $members = $this->getJson("/api/admin/organization/teams/{$team->id}/members?sort[]=name")->assertOk();
+        $this->assertRelativeOrder($members->json('data'), [$budi->id, $dewi->id, $wulan->id]);
+    }
 }

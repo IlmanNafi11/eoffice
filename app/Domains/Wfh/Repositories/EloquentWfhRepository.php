@@ -9,6 +9,7 @@ use App\Exceptions\ApiException;
 use App\Models\User;
 use App\Repositories\EloquentRepository;
 use App\Support\Constants\WfhReportStatus;
+use App\Support\Http\Concerns\SortsLists;
 use App\Support\Media\PrivateMediaPath;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
@@ -97,14 +98,22 @@ class EloquentWfhRepository extends EloquentRepository implements WfhRepositoryI
     }
 
     /**
-     * Ordering from the controller-resolved sort pair plus an `id`
-     * tie-breaker so reports sharing a `report_date` stay stable across pages.
+     * Ordering plus an `id` tie-breaker so reports sharing a `report_date`
+     * stay stable across pages. `safeOrder` re-checks the pair against the
+     * endpoint whitelist at the SQL boundary: the repository cannot tell a
+     * controller-resolved pair from raw request input, so a caller that skips
+     * `resolveSort()` fails safe to the default instead of injecting a column.
      */
     private function applySort($query, array $filters)
     {
-        return $query
-            ->orderBy($filters['sort'] ?? 'report_date', $filters['direction'] ?? 'desc')
-            ->orderBy('id');
+        ['sort' => $sort, 'direction' => $direction] = SortsLists::safeOrder(
+            $filters,
+            ['report_date', 'status'],
+            'report_date',
+            'desc',
+        );
+
+        return $query->orderBy($sort, $direction)->orderBy('id');
     }
 
     /**

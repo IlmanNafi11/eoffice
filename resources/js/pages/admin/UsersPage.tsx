@@ -16,6 +16,7 @@
  * - gate = permission sintetik (`can()` nama persis seeder), BUKAN nama role.
  */
 import { useEffect, useState } from "react";
+import { nextSortDirection } from "@/lib/sort-direction";
 import { Link, useNavigate } from "react-router-dom";
 import { UserPlus } from "lucide-react";
 import { toast } from "sonner";
@@ -79,8 +80,8 @@ export function UsersPage() {
   }, [dispatch]);
 
   /** Arah baru: toggle asc/desc bila kolom sama, mulai asc untuk kolom lain. */
-  function applySort(column: string) {
-    const nextDirection = sort === column && direction === "asc" ? "desc" : "asc";
+  function applySort(column: NonNullable<ListUsersQuery["sort"]>) {
+    const nextDirection = nextSortDirection(sort, direction, column);
     dispatch(fetchUsers({ sort: column, direction: nextDirection, page: 1 }));
   }
   /** Query aktif (halaman + per_page + sort aktif) — refetch pasca-mutasi. */

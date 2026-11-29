@@ -8,17 +8,17 @@
  */
 import { ChevronDown, ChevronUp } from "lucide-react";
 
-interface SortableThProps {
+interface SortableThProps<Column extends string = string> {
   /** Teks label kolom. */
   label: string;
   /** Nama kolom sort yang dikirim ke API. */
-  column: string;
+  column: Column;
   /** Kolom sort aktif saat ini (undefined = belum diurutkan). */
-  sort?: string;
+  sort?: Column;
   /** Arah sort kolom aktif saat ini. */
   direction?: "asc" | "desc";
   /** Dipanggil dengan `column` saat header diaktifkan. */
-  onSort: (column: string) => void;
+  onSort: (column: Column) => void;
   className?: string;
 }
 
@@ -27,14 +27,14 @@ const ARIA_SORT: Record<"asc" | "desc", "ascending" | "descending"> = {
   desc: "descending",
 };
 
-export function SortableTh({
+export function SortableTh<Column extends string = string>({
   label,
   column,
   sort,
   direction,
   onSort,
   className,
-}: SortableThProps) {
+}: SortableThProps<Column>) {
   const active = sort === column;
   const ariaSort = active && direction ? ARIA_SORT[direction] : "none";
 

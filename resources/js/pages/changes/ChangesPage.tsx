@@ -20,6 +20,7 @@
  * persis seeder + kondisi data — bukan nama role.
  */
 import { useEffect, useState } from "react";
+import { nextSortDirection } from "@/lib/sort-direction";
 import type { FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { Check, EllipsisVertical, Eye, FileDown, GitBranch, ListFilter, X } from "lucide-react";
@@ -65,7 +66,7 @@ import { can } from "@/lib/permissions";
 import { exportImplementationPdf, exportInitiationPdf } from "@/api/change-package";
 import { selectUser } from "@/store/authSlice";
 import { toUiError } from "@/lib/ui-errors";
-import type { ChangePackage, ChangePackageStatus } from "@/api/types";
+import type { ChangePackage, ChangePackageStatus, ListPackagesQuery } from "@/api/types";
 
 export function ChangesPage() {
   const dispatch = useAppDispatch();
@@ -104,8 +105,8 @@ export function ChangesPage() {
   }
 
   /** Ganti kolom/arah sort dari header tabel → kembali ke halaman 1. */
-  function applySort(column: string) {
-    const nextDirection = sort === column && direction === "asc" ? "desc" : "asc";
+  function applySort(column: NonNullable<ListPackagesQuery["sort"]>) {
+    const nextDirection = nextSortDirection(sort, direction, column);
     dispatch(
       fetchPackages({
         ...(statusFilter ? { status: statusFilter } : {}),

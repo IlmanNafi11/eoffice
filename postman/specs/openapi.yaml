@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Intern Kominfo API
-  version: 6.15.0
+  version: 6.16.0
   description: |
     API for the Intern Kominfo application — a government intern management
     platform with Work-From-Home (WFH) reporting, change management workflows,
@@ -2710,24 +2710,28 @@ components:
       description: Sort column — only `name` is whitelisted. Unknown values fall back to the endpoint default (`name asc`).
       schema:
         type: string
+        enum: [name]
     SortReportDateQuery:
       name: sort
       in: query
       description: Sort column — only `report_date` is whitelisted. Unknown values fall back to the endpoint default (`report_date desc`).
       schema:
         type: string
+        enum: [report_date]
     SortStatusQuery:
       name: sort
       in: query
-      description: Sort column — only `status` is whitelisted. Unknown values fall back to the endpoint default.
+      description: Sort column — only `status` is whitelisted. Unknown values fall back to the endpoint default (`created_at desc`).
       schema:
         type: string
+        enum: [status]
     SortWfhQuery:
       name: sort
       in: query
       description: Sort column — `report_date` or `status`. Unknown values fall back to the endpoint default (`report_date desc`).
       schema:
         type: string
+        enum: [report_date, status]
 security:
   - bearerAuth: []
 tags:

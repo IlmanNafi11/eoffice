@@ -24,6 +24,7 @@
  * - list kosong → pesan bahasa Indonesia; fetch gagal → pesan `list.error`.
  */
 import { useEffect, useState } from "react";
+import { nextSortDirection } from "@/lib/sort-direction";
 import type { FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { Check, Download, EllipsisVertical, Eye, ListFilter, UsersRound, X } from "lucide-react";
@@ -88,7 +89,7 @@ import { can } from "@/lib/permissions";
 import { selectUser } from "@/store/authSlice";
 import { WFH_REPORT_STATUSES } from "@/lib/wfh-report-statuses";
 import { pdfErrorMessage } from "@/lib/pdf-error-message";
-import type { TeamResource, WfhTeamReport, WfhReportStatus } from "@/api/types";
+import type { ListTeamReportsQuery, TeamResource, WfhTeamReport, WfhReportStatus } from "@/api/types";
 
 const PER_PAGE_OPTIONS = [10, 15, 25, 50, 100];
 
@@ -312,9 +313,8 @@ export function TeamReportsPage() {
 
 
   /** Klik header kolom: kolom baru → asc; kolom aktif → toggle arah. Selalu halaman 1. */
-  function applySort(column: string) {
-    const direction =
-      query.sort === column && query.direction === "asc" ? "desc" : "asc";
+  function applySort(column: NonNullable<ListTeamReportsQuery["sort"]>) {
+    const direction = nextSortDirection(query.sort, query.direction, column);
     dispatch(setTeamListSort({ sort: column, direction }));
     dispatch(
       fetchWfhTeamReports({

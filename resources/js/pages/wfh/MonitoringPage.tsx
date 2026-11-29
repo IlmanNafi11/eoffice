@@ -28,6 +28,7 @@
  * permission gate via `can()` dengan nama persis seeder.
  */
 import { useEffect, useMemo, useState } from "react";
+import { nextSortDirection } from "@/lib/sort-direction";
 import type { FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { ListFilter, Monitor } from "lucide-react";
@@ -64,7 +65,7 @@ import { WfhReportRow } from "@/components/wfh/report-row";
 import { listTeams } from "@/api/wfh-team";
 import { exportTeamWfhPdf } from "@/api/wfh-monitoring";
 import { getWfhSessionConfig } from "@/api/wfh";
-import type { MonitoringUser, TeamResource, WfhSession } from "@/api/types";
+import type { ListAdminReportsQuery, MonitoringUser, TeamResource, WfhSession } from "@/api/types";
 import { can } from "@/lib/permissions";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import { selectUser } from "@/store/authSlice";
@@ -232,9 +233,8 @@ export function MonitoringPage() {
   }
 
   /** Klik header kolom: kolom baru → asc; kolom aktif → toggle arah. Selalu halaman 1. */
-  function applySort(column: string) {
-    const direction =
-      list.query.sort === column && list.query.direction === "asc" ? "desc" : "asc";
+  function applySort(column: NonNullable<ListAdminReportsQuery["sort"]>) {
+    const direction = nextSortDirection(list.query.sort, list.query.direction, column);
     dispatch(setListSort({ sort: column, direction }));
     dispatch(
       fetchAdminReports({

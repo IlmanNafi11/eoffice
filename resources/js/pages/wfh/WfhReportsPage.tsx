@@ -31,6 +31,7 @@
  */
 
 import { useEffect, useState } from "react";
+import { nextSortDirection } from "@/lib/sort-direction";
 import type { FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { ListFilter, Plus } from "lucide-react";
@@ -85,7 +86,7 @@ import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import { can } from "@/lib/permissions";
 import { selectUser } from "@/store/authSlice";
 import { createWfhReport, exportWfhReportPdf, getWfhSessionConfig } from "@/api/wfh";
-import type { WfhReport, WfhSession } from "@/api/types";
+import type { ListWfhReportsQuery, WfhReport, WfhSession } from "@/api/types";
 
 /** Fallback sesi bila `GET /wfh/session-config` gagal (default 3 sesi). */
 const DEFAULT_SESSIONS: WfhSession[] = ["pagi", "siang", "sore"];
@@ -185,8 +186,8 @@ export function WfhReportsPage() {
   }
 
   /** Klik header kolom: kolom baru → asc; kolom aktif → toggle arah. Selalu halaman 1. */
-  function applySort(column: string) {
-    const direction = query.sort === column && query.direction === "asc" ? "desc" : "asc";
+  function applySort(column: NonNullable<ListWfhReportsQuery["sort"]>) {
+    const direction = nextSortDirection(query.sort, query.direction, column);
     dispatch(setListSort({ sort: column, direction }));
     dispatch(
       fetchWfhReports({

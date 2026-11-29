@@ -41,7 +41,7 @@ export interface ChangePackageListState {
   page: number;
   perPage: number | null;
   /** Kolom sort aktif (dari dispatch terakhir) — dipertahankan pagination. */
-  sort: string | null;
+  sort: NonNullable<ListPackagesQuery["sort"]> | null;
   /** Arah sort aktif; null saat belum diurutkan (backend default `created_at desc`). */
   direction: "asc" | "desc" | null;
   latestRequestId: string | null;
