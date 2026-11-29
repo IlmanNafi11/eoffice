@@ -1,0 +1,201 @@
+<?php
+
+namespace Tests\Feature\Organization;
+
+use App\Models\Field;
+use App\Models\Team;
+use App\Models\User;
+use App\Support\ProfilePhoto\ProfilePhotoPath;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Testing\MimeType;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Testing\TestResponse;
+use Laravel\Sanctum\Sanctum;
+use Tests\TestCase;
+
+/**
+ * POST|DELETE /api/profile/photo: an authenticated user may set, replace and
+ * remove only their own photo. Files live on the private `local` disk; every
+ * rejection is Indonesian and writes nothing.
+ */
+class ProfilePhotoUploadTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private User $user;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->artisan('db:seed', ['--class' => 'RolePermissionSeeder']);
+
+        $field = Field::create(['name' => 'Bidang A']);
+        $team = Team::create(['field_id' => $field->id, 'name' => 'Tim A']);
+        $this->user = User::factory()->create(['team_id' => $team->id]);
+    }
+
+    private function upload(UploadedFile $file): TestResponse
+    {
+        return $this->actingAs(Sanctum::actingAs($this->user))
+            ->postJson('/api/profile/photo', ['photo' => $file]);
+    }
+
+    private function deletePhoto(): TestResponse
+    {
+        return $this->actingAs(Sanctum::actingAs($this->user))
+            ->deleteJson('/api/profile/photo');
+    }
+
+    /**
+     * Symfony's guessExtension() sniffs bytes, unlike UploadedFile::fake()
+     * which trusts the supplied name. Content sniffing is what production
+     * receives, so disguise tests use a real file.
+     */
+    private function realUpload(string $bytes, string $name, string $clientMime): UploadedFile
+    {
+        $path = tempnam(sys_get_temp_dir(), 'photo');
+        file_put_contents($path, $bytes);
+        $this->app->terminating(fn () => @unlink($path));
+
+        return new UploadedFile($path, $name, $clientMime, null, true);
+    }
+
+    /** A valid PNG with a claimed 5000x5000 header but no pixel data. */
+    private function pixelBomb(): UploadedFile
+    {
+        $bytes = "\x89PNG\r\n\x1a\n"
+            .pack('N', 13).'IHDR'
+            .pack('NNCCCCC', 5000, 5000, 8, 6, 0, 0, 0)
+            .pack('N', 0);
+
+        return $this->realUpload($bytes, 'bom.png', 'image/png');
+    }
+
+    public function test_valid_png_is_downscaled_and_persisted_on_private_disk(): void
+    {
+        $res = $this->upload(UploadedFile::fake()->image('foto.png', 800, 400));
+
+        $res->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('message', 'Foto profil berhasil diunggah.')
+            ->assertJsonStructure(['data' => ['photo_url']]);
+
+        $path = $this->user->fresh()->photo_path;
+        $this->assertNotNull($path);
+        Storage::disk('local')->assertExists($path);
+        Storage::disk('public')->assertMissing($path);
+        $this->assertNotNull(ProfilePhotoPath::urlFor($this->user->id, $path));
+
+        $saved = @getimagesizefromstring(Storage::disk('local')->get($path));
+        $this->assertIsArray($saved);
+        $this->assertLessThanOrEqual(256, max($saved[0], $saved[1]));
+        $this->assertSame('image/png', $saved['mime']);
+    }
+
+    public function test_replacing_photo_deletes_the_old_file(): void
+    {
+        $this->upload(UploadedFile::fake()->image('lama.png', 300, 300))->assertOk();
+        $oldPath = $this->user->fresh()->photo_path;
+        Storage::disk('local')->assertExists($oldPath);
+
+        $this->upload(UploadedFile::fake()->image('baru.png', 300, 300))->assertOk();
+        $newPath = $this->user->fresh()->photo_path;
+
+        $this->assertNotSame($oldPath, $newPath);
+        Storage::disk('local')->assertMissing($oldPath);
+        Storage::disk('local')->assertExists($newPath);
+    }
+
+    public function test_delete_removes_file_and_is_idempotent(): void
+    {
+        $this->upload(UploadedFile::fake()->image('foto.png', 300, 300))->assertOk();
+        $path = $this->user->fresh()->photo_path;
+
+        $this->deletePhoto()->assertOk()
+            ->assertJsonPath('message', 'Foto profil berhasil dihapus.');
+        $this->assertNull($this->user->fresh()->photo_path);
+        Storage::disk('local')->assertMissing($path);
+
+        $this->deletePhoto()->assertOk();
+        $this->assertNull($this->user->fresh()->photo_path);
+    }
+
+    public function test_guest_cannot_upload_or_delete_photo(): void
+    {
+        $this->postJson('/api/profile/photo', [
+            'photo' => UploadedFile::fake()->image('foto.png', 100, 100),
+        ])->assertUnauthorized();
+        $this->deleteJson('/api/profile/photo')->assertUnauthorized();
+    }
+
+    public function test_content_sniffing_rejects_php_disguised_as_png(): void
+    {
+        $file = $this->realUpload('<?php echo 1;', 'foto.png', 'image/png');
+
+        $res = $this->upload($file);
+
+        $res->assertStatus(422)
+            ->assertJsonValidationErrors('photo');
+        $this->assertContains($res->json('errors.photo.0'), [
+            'File harus berupa gambar.',
+            'Format foto profil harus JPG, JPEG, PNG, atau WebP.',
+        ]);
+        $this->assertNull($this->user->fresh()->photo_path);
+        $this->assertCount(0, Storage::disk('local')->allFiles('profile-photos'));
+    }
+
+    public function test_oversized_file_is_rejected_with_indonesian_message(): void
+    {
+        $res = $this->upload(UploadedFile::fake()->create(
+            'foto.png',
+            3 * 1024,
+            MimeType::from('foto.png'),
+        ));
+
+        $res->assertStatus(422)
+            ->assertJsonValidationErrors('photo')
+            ->assertJsonPath('errors.photo.0', 'Ukuran file maksimal 2MB.');
+        $this->assertCount(0, Storage::disk('local')->allFiles('profile-photos'));
+    }
+
+    public function test_dimensions_over_2000px_are_rejected(): void
+    {
+        $res = $this->upload(UploadedFile::fake()->image('foto.png', 2400, 100));
+
+        $res->assertStatus(422)
+            ->assertJsonValidationErrors('photo')
+            ->assertJsonPath('errors.photo.0', 'Dimensi gambar maksimal 2000x2000 pixel.');
+        $this->assertCount(0, Storage::disk('local')->allFiles('profile-photos'));
+    }
+
+    public function test_fake_header_pixel_bomb_is_rejected_without_writing_a_file(): void
+    {
+        $res = $this->upload($this->pixelBomb());
+
+        $res->assertStatus(422)
+            ->assertJsonValidationErrors('photo')
+            ->assertJsonPath('errors.photo.0', 'Gambar terlalu besar untuk diproses.');
+        $this->assertCount(0, Storage::disk('local')->allFiles('profile-photos'));
+    }
+
+    public function test_missing_file_is_rejected(): void
+    {
+        $res = $this->actingAs(Sanctum::actingAs($this->user))
+            ->postJson('/api/profile/photo', []);
+
+        $res->assertStatus(422)
+            ->assertJsonValidationErrors('photo')
+            ->assertJsonPath('errors.photo.0', 'File foto profil wajib diunggah.');
+    }
+
+    public function test_non_file_photo_input_is_rejected_without_a_server_error(): void
+    {
+        $res = $this->actingAs(Sanctum::actingAs($this->user))
+            ->postJson('/api/profile/photo', ['photo' => 'bukan-file']);
+
+        $res->assertStatus(422)
+            ->assertJsonValidationErrors('photo');
+        $this->assertNull($this->user->fresh()->photo_path);
+    }
+}

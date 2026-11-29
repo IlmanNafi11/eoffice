@@ -43,6 +43,8 @@ Route::middleware(['auth:sanctum', 'password.changed'])->group(function () {
     Route::get('/profile', [ProfileController::class, 'show']);
     Route::put('/profile', [ProfileController::class, 'update']);
     Route::post('/profile/signature', [ProfileController::class, 'uploadSignature']);
+    Route::post('/profile/photo', [ProfileController::class, 'uploadPhoto']);
+    Route::delete('/profile/photo', [ProfileController::class, 'deletePhoto']);
 
     // Signatures (private disk; access re-checked per request)
     Route::get('/signatures/{user}', [SignatureController::class, 'show'])->name('signatures.show');
