@@ -1,0 +1,100 @@
+<?php
+
+namespace Tests\Unit\Support;
+
+use App\Support\ProfilePhoto\ProfilePhotoPath;
+use Illuminate\Support\Facades\Storage;
+use Tests\TestCase;
+
+class ProfilePhotoPathTest extends TestCase
+{
+    public function test_rejects_traversal_absolute_encoded_and_null_byte_paths(): void
+    {
+        $this->assertFalse(ProfilePhotoPath::contained('profile-photos/../../.env'));
+        $this->assertFalse(ProfilePhotoPath::contained('/etc/passwd'));
+        $this->assertFalse(ProfilePhotoPath::contained('profile-photos\\..\\.env'));
+        $this->assertFalse(ProfilePhotoPath::contained('profile-photos/%2e%2e%2f.env'));
+        $this->assertFalse(ProfilePhotoPath::contained("profile-photos/x\0.png"));
+        $this->assertTrue(ProfilePhotoPath::contained('profile-photos/1-abc.png'));
+    }
+
+    public function test_resolve_and_exists_only_use_the_private_disk(): void
+    {
+        $relative = 'profile-photos/1-abc.png';
+
+        $this->assertSame('', ProfilePhotoPath::resolve('profile-photos/../../.env'));
+        $this->assertFalse(ProfilePhotoPath::exists('profile-photos/../../.env'));
+        $this->assertFalse(ProfilePhotoPath::exists($relative));
+
+        Storage::disk('local')->put($relative, 'x');
+
+        $this->assertSame(Storage::disk('local')->path($relative), ProfilePhotoPath::resolve($relative));
+        $this->assertStringNotContainsString('public', ProfilePhotoPath::resolve($relative));
+        $this->assertTrue(ProfilePhotoPath::exists($relative));
+    }
+
+    public function test_url_for_returns_null_for_missing_path_and_named_route_for_stored_path(): void
+    {
+        $this->assertNull(ProfilePhotoPath::urlFor(1, null));
+        $this->assertNull(ProfilePhotoPath::urlFor(1, ''));
+
+        $this->assertSame(
+            route('profile-photos.show', ['user' => 1]),
+            ProfilePhotoPath::urlFor(1, 'profile-photos/1-abc.png'),
+        );
+    }
+
+    public function test_resolve_rejects_symlinks_that_escape_the_disk_root(): void
+    {
+        $relative = 'profile-photos/escape.png';
+        $absolute = Storage::disk('local')->path($relative);
+        if (! is_dir(dirname($absolute))) {
+            mkdir(dirname($absolute), 0777, true);
+        }
+        $outside = tempnam(sys_get_temp_dir(), 'photo-escape');
+        file_put_contents($outside, 'RAHASIA');
+        symlink($outside, $absolute);
+
+        try {
+            $this->assertSame('', ProfilePhotoPath::resolve($relative));
+            $this->assertFalse(ProfilePhotoPath::exists($relative));
+        } finally {
+            @unlink($absolute);
+            @unlink($outside);
+        }
+    }
+
+    public function test_scoped_rejects_symlink_inside_photo_dir_pointing_to_sibling_private_file(): void
+    {
+        $relative = 'profile-photos/1-sibling.png';
+        $absolute = Storage::disk('local')->path($relative);
+        if (! is_dir(dirname($absolute))) {
+            mkdir(dirname($absolute), 0777, true);
+        }
+        $sibling = Storage::disk('local')->path('signatures/1-secret.png');
+        if (! is_dir(dirname($sibling))) {
+            mkdir(dirname($sibling), 0777, true);
+        }
+        file_put_contents($sibling, 'RAHASIA');
+        @unlink($absolute);
+        symlink('../signatures/1-secret.png', $absolute);
+
+        try {
+            $this->assertFalse(ProfilePhotoPath::scoped($relative, 'profile-photos'));
+        } finally {
+            @unlink($absolute);
+            @unlink($sibling);
+        }
+    }
+
+    public function test_scoped_only_accepts_existing_files_inside_the_photo_directory(): void
+    {
+        $this->assertFalse(ProfilePhotoPath::scoped('profile-photos/1-abc.png', 'profile-photos'));
+
+        Storage::disk('local')->put('profile-photos/1-abc.png', 'x');
+
+        $this->assertTrue(ProfilePhotoPath::scoped('profile-photos/1-abc.png', 'profile-photos'));
+        $this->assertFalse(ProfilePhotoPath::scoped('signatures/1-abc.png', 'profile-photos'));
+        $this->assertFalse(ProfilePhotoPath::scoped('profile-photos/../../.env', 'profile-photos'));
+    }
+}

@@ -3,13 +3,15 @@
 > Catatan penamaan root: spec ini **dipindah dari root `SPEC.md`** ke
 > `SPEC-pdf-image-performance.md` pada 2026-11-29 karena initiative
 > `pdf-image-performance` sudah CLOSED 2026-11-28 dan root `SPEC.md` dipakai
-> oleh initiative aktif baru `sort-by`. Isi spec di bawah ini tidak diubah.
+> oleh initiative aktif berikutnya (`sort-by`, lalu `profile-photo`). Isi spec
+> di bawah ini tidak diubah.
 >
 > Modul: `pdf-image-performance`. Rujukan yang disetujui:
 > `docs/superpowers/specs/2026-11-28-pdf-image-performance-design.md` (design,
 > approved 2026-11-28) dan
 > `docs/superpowers/plans/2026-11-28-pdf-image-performance.md` (rencana TDD,
 > 6 task). Bukti pengukuran ada di `PERF-LEDGER.md`.
+>
 >
 > Phase 0: **tidak ada capability map multi-modul.** Kedua perubahan
 > (foto & tanda tangan) berbagi satu helper dan satu jalur verifikasi, bisa

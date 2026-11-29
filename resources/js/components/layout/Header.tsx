@@ -9,7 +9,7 @@
 import { Loader2, LogOut, UserRound } from "lucide-react";
 import { Link } from "react-router-dom";
 import { useState } from "react";
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -24,6 +24,7 @@ import { SidebarTrigger } from "@/components/ui/sidebar";
 import { ThemeToggle } from "@/components/layout/theme-toggle";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import { logout, selectUser } from "@/store/authSlice";
+import { useAuthorizedImageObjectUrl } from "@/lib/use-authorized-image-object-url";
 
 /** Inisial nama untuk avatar fallback ("Budi Santoso" → "BS"). */
 function initials(name: string): string {
@@ -41,6 +42,9 @@ export function Header() {
   // Logout in-flight: item menu / tombol placeholder pending (aria-busy +
   // spinner) sampai thunk settle — auth tidak memakai toast (konvensi T7b).
   const [loggingOut, setLoggingOut] = useState(false);
+  // Foto diambil sebagai blob ber-otorisasi; hook sama dengan ProfilePage.
+  // null (tanpa foto / fetch gagal) → AvatarFallback inisial tetap tampil.
+  const photoUrl = useAuthorizedImageObjectUrl(user?.photo_url);
 
   function runLogout() {
     if (loggingOut) return;
@@ -65,6 +69,7 @@ export function Header() {
                 data-testid="user-menu"
               >
                 <Avatar className="size-7">
+                  {photoUrl ? <AvatarImage src={photoUrl} alt="Foto profil" /> : null}
                   <AvatarFallback>{initials(user.name)}</AvatarFallback>
                 </Avatar>
                 <span className="hidden flex-col items-start leading-tight sm:flex">

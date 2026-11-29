@@ -176,6 +176,17 @@ class ErrorContractTest extends TestCase
         $this->assertStringNotContainsString('secret internal detail', (string) $response->getContent());
     }
 
+    public function test_invalid_argument_exception_renders_500_without_internals(): void
+    {
+        // Domain input failures are ValidationException with field errors;
+        // a plain InvalidArgumentException is a programmer error and must
+        // never become a client-visible 422 (ship review #30).
+        $route = $this->probe(fn () => throw new \InvalidArgumentException('internal/path/secret App\\Secret'));
+
+        $this->assertErrorEnvelope($this->getJson($route), 500, self::GENERIC_500);
+        $this->assertStringNotContainsString('internal/path/secret', $this->getJson($route)->getContent());
+    }
+
     // ─── debug key ───────────────────────────────────────────────────────
 
     public function test_debug_key_present_only_when_debug_true_and_non_production(): void

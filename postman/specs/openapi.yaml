@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Intern Kominfo API
-  version: 6.16.0
+  version: 6.16.1
   description: |
     API for the Intern Kominfo application — a government intern management
     platform with Work-From-Home (WFH) reporting, change management workflows,
@@ -23,6 +23,20 @@ info:
       picker is searchable (`q`) and bounded (`limit`, 1..100) since v6.13.0.
     - Everything above is gated by the `organization.manage` permission
       (admin role by default); other roles answer 403.
+
+    **v6.15.2 — Foto profil (error contract):**
+    - Semua kegagalan input foto profil dikembalikan sebagai 422 dengan
+      `errors.photo` (field-scoped), termasuk berkas terpotong/terkorupsi.
+      `InvalidArgumentException` generik tetap 500 dengan pesan generik.
+    - `GET /api/profile-photos/{user}` hanya melayani berkas di direktori
+      privat `profile-photos/` dan menentukan `Content-Type` dari byte gambar.
+
+    **v6.15.0 — Foto profil:**
+    - `AuthUser` dan `ProfileData` menyertakan `photo_url` (nullable). URL hanya
+      diisi untuk self atau pemegang `user.manage`; viewer lain menerima `null`.
+    - `POST|DELETE /api/profile/photo` mengunggah/menghapus foto profil, dan
+      `GET /api/profile-photos/{user}` mengalirkan gambar privat dengan bearer
+      token (403 untuk user lain, 404 bila file tidak ada, `Cache-Control: no-store`).
 
     Authentication uses Laravel Sanctum bearer tokens.
     Authorization uses Spatie permission-based roles (admin, kepala_bidang, kepala_tim, staf).
@@ -280,6 +294,7 @@ components:
             rank: Pengatur Muda
             position: Staf Pelaksana
             phone: "081234567890"
+            photo_url: http://localhost/api/profile-photos/1
             must_change_password: true
             is_active: true
             roles: [staf]
@@ -328,6 +343,12 @@ components:
           format: uri
           description: Absolute URL to signature image (asset(storage/{path})); null when no signature set.
           example: http://localhost/storage/signatures/budi-signature.png
+        photo_url:
+          type: string
+          nullable: true
+          format: uri
+          description: Authorized URL of the profile photo (`profile-photos.show`, requires bearer token); null when no photo or viewer is not self/`user.manage`.
+          example: http://localhost/api/profile-photos/1
         must_change_password:
           type: boolean
           description: True when the user must set a new password before full access is granted.
@@ -347,6 +368,23 @@ components:
           example: [wfh.attendance.create, wfh.report.create]
         team:
           $ref: "#/components/schemas/TeamNested"
+      example:
+        id: 1
+        name: Budi Santoso
+        nip: "199001012023011001"
+        email: budi@kominfo.go.id
+        rank: Pengatur Muda
+        position: Staf Pelaksana
+        phone: "081234567890"
+        signature_url: http://localhost/storage/signatures/budi-signature.png
+        photo_url: http://localhost/api/profile-photos/1
+        must_change_password: true
+        is_active: true
+        roles: [staf]
+        permissions: [wfh.attendance.create, wfh.report.create]
+        team:
+          id: 3
+          name: Tim Aplikasi
     # ── Profile ─────────────────────────────────────────────────────
     ProfileData:
       type: object
@@ -386,6 +424,12 @@ components:
           nullable: true
           format: uri
           example: http://localhost/storage/signatures/budi-kb-signature.png
+        photo_url:
+          type: string
+          nullable: true
+          format: uri
+          description: Authorized URL of the profile photo (`profile-photos.show`, requires bearer token); null when no photo or viewer is not self/`user.manage`.
+          example: http://localhost/api/profile-photos/1
         must_change_password:
           type: boolean
           example: false
@@ -413,6 +457,7 @@ components:
         position: Kepala Bidang Pengembangan Aplikasi
         phone: "081234567890"
         signature_url: http://localhost/storage/signatures/budi-kb-signature.png
+        photo_url: http://localhost/api/profile-photos/1
         must_change_password: false
         is_active: true
         roles: [kepala_bidang]
@@ -471,6 +516,30 @@ components:
         message: Tanda tangan berhasil diunggah.
         data:
           signature_url: http://localhost/storage/signatures/1-signature.png
+    ProfilePhotoUploadResponse:
+      type: object
+      required: [success, message, data]
+      properties:
+        success:
+          type: boolean
+          example: true
+        message:
+          type: string
+          example: Foto profil berhasil diunggah.
+        data:
+          type: object
+          required: [photo_url]
+          properties:
+            photo_url:
+              type: string
+              format: uri
+              description: Authorized URL of the newly stored profile photo (`profile-photos.show`).
+              example: http://localhost/api/profile-photos/1
+      example:
+        success: true
+        message: Foto profil berhasil diunggah.
+        data:
+          photo_url: http://localhost/api/profile-photos/1
     # ── User Management ─────────────────────────────────────────────
     StoreUserRequest:
       type: object
@@ -626,6 +695,12 @@ components:
           type: string
           nullable: true
           example: "081345678901"
+        photo_url:
+          type: string
+          nullable: true
+          format: uri
+          description: Authorized URL of the profile photo (`profile-photos.show`); null when no photo or viewer is not self/`user.manage`.
+          example: http://localhost/api/profile-photos/1
         is_active:
           type: boolean
           example: true
@@ -656,6 +731,7 @@ components:
         position: Staf Pelaksana
         phone: "081345678901"
         signature_url: null
+        photo_url: http://localhost/api/profile-photos/1
         must_change_password: false
         permissions: [wfh.attendance.create, wfh.report.create, wfh.report.update]
         created_at: "2025-07-14T08:30:00.000000Z"
@@ -3163,6 +3239,7 @@ paths:
                   position: Staf Pelaksana
                   phone: "081234567890"
                   signature_url: http://localhost/storage/signatures/budi-signature.png
+                  photo_url: http://localhost/api/profile-photos/1
                   is_active: true
                   roles: [staf]
         "401":
@@ -3217,6 +3294,7 @@ paths:
                   position: Analis Sistem Informasi
                   phone: "081298765432"
                   signature_url: http://localhost/storage/signatures/budi-signature.png
+                  photo_url: http://localhost/api/profile-photos/1
                   is_active: true
                   roles: [staf]
         "401":
@@ -3271,6 +3349,127 @@ paths:
               example:
                 success: false
                 message: "The signature must be a file of type: png, jpg, jpeg."
+  /api/profile/photo:
+    post:
+      tags: [Profile]
+      summary: Upload or replace profile photo
+      operationId: uploadProfilePhoto
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [photo]
+              properties:
+                photo:
+                  type: string
+                  format: binary
+                  description: JPG/JPEG/PNG/WebP, max 2MB, max 2000x2000px. Stored downscaled to 256px on the private disk.
+      responses:
+        "200":
+          description: Profile photo uploaded
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProfilePhotoUploadResponse"
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "422":
+          description: Validation error (type, size, dimensions or decoded pixel budget)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                message: "Ukuran foto profil maksimal 2MB."
+    delete:
+      tags: [Profile]
+      summary: Delete current user's profile photo
+      operationId: deleteProfilePhoto
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Profile photo deleted (idempotent)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, data, message, meta]
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: object
+                    nullable: true
+                    additionalProperties: false
+                    required: [photo_url]
+                    properties:
+                      photo_url:
+                        type: string
+                        nullable: true
+                        format: uri
+                        example: null
+                  message:
+                    type: string
+                    example: Foto profil berhasil dihapus.
+                  meta:
+                    nullable: true
+                    example: null
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+  /api/profile-photos/{user}:
+    get:
+      tags: [Profile]
+      summary: Stream an authorized profile photo
+      operationId: showProfilePhoto
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/UserIdPath"
+      responses:
+        "200":
+          description: Profile photo bytes (Cache-Control no-store)
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                example: no-store, private
+          content:
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+            image/png:
+              schema:
+                type: string
+                format: binary
+            image/webp:
+              schema:
+                type: string
+                format: binary
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403":
+          description: User is neither the owner nor a `user.manage` holder
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                message: Anda tidak memiliki akses ke foto profil ini.
+        "404":
+          description: User has no profile photo
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                message: Foto profil tidak ditemukan.
   # ── User Management ──────────────────────────────────────────────
   /api/admin/users:
     get:

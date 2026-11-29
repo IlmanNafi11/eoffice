@@ -10,10 +10,12 @@
  * - Preview gagal diambil → kembali ke placeholder "Belum ada tanda tangan".
  * - 422 menampilkan error per-field via FieldError; input file dikosongkan
  *   setelah upload agar file sama bisa dipilih ulang.
+ * - Respons foto yang selesai setelah save tidak boleh mengembalikan field
+ *   profil yang lebih baru (H1): setPhotoUrl hanya menyentuh `photo_url`.
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Mock } from "vitest";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Provider } from "react-redux";
 import { MemoryRouter } from "react-router-dom";
@@ -23,19 +25,28 @@ vi.mock("@/api/profile", () => ({
   updateProfile: vi.fn(),
   uploadSignature: vi.fn(),
   fetchSignatureObjectUrl: vi.fn(),
+  uploadProfilePhoto: vi.fn(),
+  deleteProfilePhoto: vi.fn(),
+}));
+vi.mock("@/lib/use-authorized-image-object-url", () => ({
+  useAuthorizedImageObjectUrl: vi.fn(() => null),
 }));
 
 import { toast } from "sonner";
 import { Toaster } from "@/components/ui/sonner";
 import * as profileApi from "@/api/profile";
 import { ApiError } from "@/api/client";
+import { useAuthorizedImageObjectUrl } from "@/lib/use-authorized-image-object-url";
 import { ProfilePage } from "@/pages/profile/ProfilePage";
 import { makeStore } from "@/store";
-import { setToken, setUser } from "@/store/authSlice";
+import { setPhotoUrl, setToken, setUser } from "@/store/authSlice";
 
 const mockedUpdate = profileApi.updateProfile as unknown as Mock;
 const mockedUpload = profileApi.uploadSignature as unknown as Mock;
 const mockedFetchUrl = profileApi.fetchSignatureObjectUrl as unknown as Mock;
+const mockedUploadPhoto = profileApi.uploadProfilePhoto as unknown as Mock;
+const mockedDeletePhoto = profileApi.deleteProfilePhoto as unknown as Mock;
+const mockedUsePhotoUrl = useAuthorizedImageObjectUrl as unknown as Mock;
 
 // jsdom tidak menyediakan URL.createObjectURL/revokeObjectURL — dua-duanya
 // dipakai ProfilePage untuk preview tanda tangan (fetchSignatureObjectUrl dan
@@ -391,5 +402,241 @@ describe("ProfilePage — spinner pending + toast (T7b)", () => {
       expect(toast).toBeTruthy();
       expect(toast!.textContent).toContain("Ukuran file maksimal 2MB.");
     });
+  });
+});
+
+describe("ProfilePage — kartu foto profil (profile-photo T8)", () => {
+  function photoInput(): HTMLInputElement {
+    return document.getElementById("profile-photo-input") as HTMLInputElement;
+  }
+
+  it("mengunggah foto yang diizinkan, menampilkan preview, dan menyegarkan Redux", async () => {
+    mockedUploadPhoto.mockResolvedValueOnce({
+      photo_url: "/api/profile-photos/1",
+      message: "Foto profil berhasil diunggah.",
+    });
+    mockedUsePhotoUrl.mockImplementation(() => "blob:profile-uploaded");
+    const store = renderProfile();
+
+    const file = new File(["png-bytes"], "foto.png", { type: "image/png" });
+    await userEvent.upload(photoInput(), file);
+
+    await waitFor(() => expect(mockedUploadPhoto).toHaveBeenCalledTimes(1));
+    const form = mockedUploadPhoto.mock.calls[0]![0];
+    expect(form).toBeInstanceOf(FormData);
+    expect(form.get("photo")).toBe(file);
+    await waitFor(() =>
+      expect(store.getState().auth.user?.photo_url).toBe("/api/profile-photos/1"),
+    );
+    await waitFor(() => expect(mockedUsePhotoUrl).toHaveBeenCalledWith("/api/profile-photos/1"));
+    expect(await screen.findByAltText("Pratinjau foto profil")).toBeTruthy();
+  });
+
+  it("menolak format tidak didukung tanpa request dan menampilkan error lapangan", async () => {
+    renderProfile();
+
+    const gif = new File(["gif-bytes"], "foto.gif", { type: "image/gif" });
+    await userEvent.upload(photoInput(), gif, { applyAccept: false });
+
+    expect(mockedUploadPhoto).not.toHaveBeenCalled();
+    expect(
+      await screen.findByText(/format foto profil harus jpg, jpeg, png, atau webp/i),
+    ).toBeTruthy();
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).not.toMatch(/\bphoto\b/);
+  });
+
+  it("menghapus foto dan mengembalikan placeholder", async () => {
+    mockedDeletePhoto.mockResolvedValueOnce({
+      photo_url: null,
+      message: "Foto profil berhasil dihapus.",
+    });
+    mockedUsePhotoUrl.mockImplementation((url: string | null | undefined) =>
+      url ? "blob:profile-before-delete" : null,
+    );
+    const store = renderProfile();
+    store.dispatch(setUser({ ...user, photo_url: "/api/profile-photos/1" }));
+    await userEvent.click(await screen.findByTestId("profile-photo-delete"));
+
+    await waitFor(() => expect(mockedDeletePhoto).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(store.getState().auth.user?.photo_url).toBeNull());
+    expect(await screen.findByText(/belum ada foto profil/i)).toBeTruthy();
+  });
+
+  it("menampilkan error 422 per-field photo tanpa membocorkan kunci teknis", async () => {
+    mockedUploadPhoto.mockRejectedValueOnce(
+      new ApiError("validation", "Gagal validasi.", {
+        status: 422,
+        errors: { photo: ["Gambar terlalu besar untuk diproses."] },
+      }),
+    );
+    renderProfile();
+
+    const file = new File(["png-bytes"], "foto.png", { type: "image/png" });
+    await userEvent.upload(photoInput(), file);
+
+    expect(
+      await screen.findByText(/gambar terlalu besar untuk diproses/i),
+    ).toBeTruthy();
+    expect(screen.getByRole("alert").textContent).not.toMatch(/\bphoto\b/);
+  });
+
+  it("mengabaikan unggahan kedua saat unggahan pertama masih pending", async () => {
+    const gate = Promise.withResolvers<unknown>();
+    mockedUploadPhoto.mockImplementationOnce(() => gate.promise);
+    renderProfile();
+
+    const file = new File(["png-bytes"], "foto.png", { type: "image/png" });
+    await userEvent.upload(photoInput(), file);
+    await waitFor(() => expect(mockedUploadPhoto).toHaveBeenCalledTimes(1));
+
+    // Input dinonaktifkan selama request pertama berjalan.
+    expect(photoInput().disabled).toBe(true);
+
+    // userEvent.upload() berhenti lebih awal pada input disabled, jadi
+    // fireEvent.change mengirim change event langsung ke handler untuk
+    // benar-benar menguji guard `photoUploading` (ship review #31).
+    fireEvent.change(photoInput(), { target: { files: [file] } });
+    expect(mockedUploadPhoto).toHaveBeenCalledTimes(1);
+
+    gate.resolve({ photo_url: "/api/profile-photos/1", message: "ok" });
+    await waitFor(() => expect(photoInput().disabled).toBe(false));
+  });
+});
+
+describe("ProfilePage — photo response setelah save profil", () => {
+  function photoInput(): HTMLInputElement {
+    return document.getElementById("profile-photo-input") as HTMLInputElement;
+  }
+
+  it("tidak mengembalikan phone/position/rank saat respons upload foto selesai setelah save", async () => {
+    const save = Promise.withResolvers<unknown>();
+    const uploadPhoto = Promise.withResolvers<unknown>();
+    mockedUpdate.mockImplementationOnce(() => save.promise);
+    mockedUploadPhoto.mockImplementationOnce(() => uploadPhoto.promise);
+    const store = renderProfile();
+
+    await userEvent.clear(screen.getByLabelText(/telepon/i));
+    await userEvent.type(screen.getByLabelText(/telepon/i), "081398765432");
+    await userEvent.clear(screen.getByLabelText(/jabatan/i));
+    await userEvent.type(screen.getByLabelText(/jabatan/i), "Analis Sistem");
+    await userEvent.clear(screen.getByLabelText(/pangkat/i));
+    await userEvent.type(screen.getByLabelText(/pangkat/i), "Penata Muda");
+    await userEvent.click(screen.getByTestId("profile-save"));
+
+    await waitFor(() => expect(mockedUpdate).toHaveBeenCalledTimes(1));
+    const file = new File(["png-bytes"], "foto.png", { type: "image/png" });
+    await userEvent.upload(photoInput(), file);
+    await waitFor(() => expect(mockedUploadPhoto).toHaveBeenCalledTimes(1));
+
+    save.resolve({
+      ...user,
+      phone: "081398765432",
+      position: "Analis Sistem",
+      rank: "Penata Muda",
+      message: "Profil berhasil diperbarui.",
+    });
+    await waitFor(() => expect(store.getState().auth.user?.phone).toBe("081398765432"));
+    expect(store.getState().auth.user?.position).toBe("Analis Sistem");
+    expect(store.getState().auth.user?.rank).toBe("Penata Muda");
+
+    uploadPhoto.resolve({
+      photo_url: "/api/profile-photos/1",
+      message: "Foto profil berhasil diunggah.",
+    });
+    await waitFor(() =>
+      expect(store.getState().auth.user?.photo_url).toBe("/api/profile-photos/1"),
+    );
+    // H1: foto tidak boleh menimpa field profil yang disimpan lebih dulu.
+    expect(store.getState().auth.user).toMatchObject({
+      phone: "081398765432",
+      position: "Analis Sistem",
+      rank: "Penata Muda",
+    });
+  });
+
+  it("tidak mengembalikan phone/position/rank saat respons hapus foto selesai setelah save", async () => {
+    const save = Promise.withResolvers<unknown>();
+    const deletePhoto = Promise.withResolvers<unknown>();
+    mockedUpdate.mockImplementationOnce(() => save.promise);
+    mockedDeletePhoto.mockImplementationOnce(() => deletePhoto.promise);
+    const store = renderProfile();
+    store.dispatch(setUser({ ...user, photo_url: "/api/profile-photos/1" }));
+
+    await userEvent.clear(screen.getByLabelText(/telepon/i));
+    await userEvent.type(screen.getByLabelText(/telepon/i), "081398765432");
+    await userEvent.clear(screen.getByLabelText(/jabatan/i));
+    await userEvent.type(screen.getByLabelText(/jabatan/i), "Analis Sistem");
+    await userEvent.clear(screen.getByLabelText(/pangkat/i));
+    await userEvent.type(screen.getByLabelText(/pangkat/i), "Penata Muda");
+    await userEvent.click(screen.getByTestId("profile-save"));
+
+    await waitFor(() => expect(mockedUpdate).toHaveBeenCalledTimes(1));
+    await userEvent.click(await screen.findByTestId("profile-photo-delete"));
+    await waitFor(() => expect(mockedDeletePhoto).toHaveBeenCalledTimes(1));
+
+    save.resolve({
+      ...user,
+      phone: "081398765432",
+      position: "Analis Sistem",
+      rank: "Penata Muda",
+      photo_url: "/api/profile-photos/1",
+      message: "Profil berhasil diperbarui.",
+    });
+    await waitFor(() => expect(store.getState().auth.user?.phone).toBe("081398765432"));
+
+    deletePhoto.resolve({
+      photo_url: null,
+      message: "Foto profil berhasil dihapus.",
+    });
+    await waitFor(() => expect(store.getState().auth.user?.photo_url).toBeNull());
+    // H1: foto dihapus tidak boleh menimpa field profil yang disimpan lebih dulu.
+    expect(store.getState().auth.user).toMatchObject({
+      phone: "081398765432",
+      position: "Analis Sistem",
+      rank: "Penata Muda",
+    });
+  });
+});
+
+describe("authSlice — setPhotoUrl", () => {
+  it("menggabungkan photo_url ke user terkini tanpa menimpa field lain", () => {
+    const store = makeStore();
+    const current = {
+      ...user,
+      phone: "081398765432",
+      position: "Analis Sistem",
+      rank: "Penata Muda",
+    };
+    store.dispatch(setUser(current));
+
+    store.dispatch(setPhotoUrl("/api/profile-photos/42"));
+
+    expect(store.getState().auth.user).toEqual({
+      ...current,
+      photo_url: "/api/profile-photos/42",
+    });
+  });
+
+  it("menghapus photo_url dengan null tanpa mengubah field lain", () => {
+    const store = makeStore();
+    const current = {
+      ...user,
+      photo_url: "/api/profile-photos/1",
+      rank: "Penata Muda",
+    };
+    store.dispatch(setUser(current));
+
+    store.dispatch(setPhotoUrl(null));
+
+    expect(store.getState().auth.user).toEqual({ ...current, photo_url: null });
+  });
+
+  it("tidak melakukan apa-apa saat user masih null", () => {
+    const store = makeStore();
+
+    store.dispatch(setPhotoUrl("/api/profile-photos/42"));
+
+    expect(store.getState().auth.user).toBeNull();
   });
 });

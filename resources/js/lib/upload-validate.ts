@@ -35,6 +35,13 @@ export const ATTENDANCE_RULE: UploadRule = {
   label: "Foto absensi",
 };
 
+/** Foto profil: JPG/JPEG/PNG/WebP, maksimal 2MB. */
+export const PROFILE_PHOTO_RULE: UploadRule = {
+  maxBytes: 2 * 1024 * 1024,
+  mimeTypes: ["image/jpeg", "image/png", "image/webp"],
+  label: "Foto profil",
+};
+
 /** Lampiran paket perubahan: JPG/JPEG/PNG, maksimal 10MB, maksimal 10 berkas. */
 export const ATTACHMENT_RULE: UploadRule = {
   maxBytes: 10 * 1024 * 1024,
@@ -42,10 +49,41 @@ export const ATTACHMENT_RULE: UploadRule = {
   maxCount: 10,
   label: "Lampiran",
 };
+/**
+ * Pemetaan MIME → ekstensi dan label tampilan. Sumber kebenaran allowlist
+ * adalah `rule.mimeTypes`; keduanya diturunkan dari sana, bukan dari
+ * identitas objek rule (salinan `{...PROFILE_PHOTO_RULE}` harus tetap valid).
+ */
+const MIME_DETAILS: Record<string, { extensions: string[]; displayName: string }> = {
+  "image/jpeg": { extensions: ["jpg", "jpeg"], displayName: "JPG, JPEG" },
+  "image/png": { extensions: ["png"], displayName: "PNG" },
+  "image/webp": { extensions: ["webp"], displayName: "WebP" },
+};
 
-const ACCEPTED_EXTENSIONS = new Set(
-  ["png", "jpg", "jpeg"].map((ext) => ext.toLowerCase()),
-);
+function allowedExtensions(rule: UploadRule): Record<string, true> {
+  const allowed: Record<string, true> = {};
+  for (const mime of rule.mimeTypes) {
+    for (const ext of MIME_DETAILS[mime.toLowerCase()]?.extensions ?? []) {
+      allowed[ext] = true;
+    }
+  }
+  return allowed;
+}
+
+function formatLabel(rule: UploadRule): string {
+  const names = rule.mimeTypes.map((mime) => MIME_DETAILS[mime.toLowerCase()]?.displayName)
+    .filter((name): name is string => name !== undefined);
+  // Pesan warisan bergantung pada konvensi JPG/JPEG/PNG (bukan urutan MIME
+  // di rule) — normalkan sebelum merangkai supaya teksnya identik.
+  const jpeg = names.includes("JPG, JPEG");
+  const png = names.includes("PNG");
+  const webp = names.includes("WebP");
+  if (jpeg && png && !webp) return "JPG, JPEG, atau PNG";
+  if (jpeg && png && webp) return "JPG, JPEG, PNG, atau WebP";
+  if (names.length === 0) return "";
+  if (names.length === 1) return names[0]!;
+  return `${names.slice(0, -1).join(", ")}, atau ${names.at(-1)}`;
+}
 
 /** MB untuk pesan (`maxBytes` selalu kelipatan MB di rule yang ada). */
 function maxMb(maxBytes: number): number {
@@ -69,13 +107,13 @@ export function validateUploads(files: File[], rule: UploadRule): string | null 
   if (rule.maxCount !== undefined && files.length > rule.maxCount) {
     return `Maksimal ${rule.maxCount} ${rule.label.toLowerCase()}.`;
   }
-
   for (const file of files) {
     if (file.size > rule.maxBytes) {
       return `Ukuran ${rule.label.toLowerCase()} maksimal ${maxMb(rule.maxBytes)}MB.`;
     }
     const ext = extensionOf(file.name);
-    const extOk = ext !== "" && ACCEPTED_EXTENSIONS.has(ext);
+    const allowed = allowedExtensions(rule);
+    const extOk = ext !== "" && allowed[ext] === true;
     // MIME hadir tapi di luar allowlist → tolak (bisa dibuat-buat klien,
     // `application/x-httpd-php` bernama .png tidak boleh lolos pre-check).
     // MIME kosong (beberapa browser/agent) → ekstensi jadi satu-satunya
@@ -83,7 +121,7 @@ export function validateUploads(files: File[], rule: UploadRule): string | null 
     const mimePresent = file.type !== "";
     const mimeOk = mimePresent && rule.mimeTypes.includes(file.type.toLowerCase());
     if (!extOk || (mimePresent && !mimeOk)) {
-      return `Format ${rule.label.toLowerCase()} harus JPG, JPEG, atau PNG.`;
+      return `Format ${rule.label.toLowerCase()} harus ${formatLabel(rule)}.`;
     }
   }
 

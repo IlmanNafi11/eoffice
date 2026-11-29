@@ -53,6 +53,8 @@ export interface AuthUser {
   position?: string | null;
   phone?: string | null;
   signature_url?: string | null;
+  /** URL absolut foto profil (self / `user.manage`) atau null bila belum ada. */
+  photo_url?: string | null;
   must_change_password: boolean;
   is_active: boolean;
   roles: string[];

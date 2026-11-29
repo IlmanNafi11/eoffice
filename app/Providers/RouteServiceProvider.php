@@ -16,7 +16,20 @@ class RouteServiceProvider extends ServiceProvider
     public function boot(): void
     {
         RateLimiter::for('api', function (Request $request) {
+            // Photo uploads carry their own 10/min bucket on the route. Do not
+            // also count them against the shared 60/min bucket: one expensive
+            // burst must not starve unrelated API calls (ship review #30).
+            if ($request->is('api/profile/photo') && $request->isMethod('POST')) {
+                return Limit::none();
+            }
+
             return Limit::perMinute(60)->by($request->user()?->id ?: $request->ip());
+        });
+
+        // Profile photos are CPU- and storage-expensive; keep them off the
+        // shared 60/min API bucket so uploads cannot starve ordinary calls.
+        RateLimiter::for('profile-photo-upload', function (Request $request) {
+            return Limit::perMinute(10)->by($request->user()?->id ?: $request->ip());
         });
 
         RateLimiter::for('auth', function (Request $request) {

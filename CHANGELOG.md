@@ -33,6 +33,87 @@ Rilis internal dibatasi oleh modul; lihat `SPEC-*.md` untuk kontrak tiap modul.
   operasi list/detail plus enum `sort` per endpoint; setiap repository
   me-recheck pair `sort`/`direction` lewat `safeOrder` di boundary SQL, dan
   `SortByContractTest` menjaga drift kontrak (enum OpenAPI = whitelist).
+### Fixed (full-stack, 2026-11-29 — tuntas temuan ship review #31)
+- `ProfilePhotoPath::scoped()` kini memverifikasi `realpath()` terhadap direktori
+  yang diminta, bukan hanya root disk. Tautan simbolik di `profile-photos/`
+  yang mengarah ke `signatures/` tidak lagi bisa dibaca, dihapus, atau dihapus
+  saat akun dihapus. `PrivateMediaPath::scoped()` mendapat pemeriksaan yang
+  sama untuk penghapusan media privat.
+- Pemeriksaan struktur JPEG kini memvalidasi panjang segmen SOF sebelum
+  menerimanya; berkas dengan SOF terpotong ditolak 422 sebelum GD decode.
+  Komentar validasi PNG tidak lagi mengklaim pemeriksaan CRC yang tidak ada.
+- Test REGRED baru: symlink sibling (unit + stream + delete + erasure), SOF
+  terpotong, pixel bomb ber-byte lengkap, grace window prune, jadwal harian,
+  pengecualian bucket limiter hanya untuk POST, dan fallback MIME GIF. Test
+  double-submit `ProfilePage` kini memanggil handler secara langsung dan
+  dibuktikan gagal saat guard dihapus (mutasi RED).
+- Bukti: Pint + tsc hijau; test backend terfokus hijau (semua file yang diubah);
+  PHPUnit penuh 1 gagal pre-existing di `ResizeAttendancePhotosTest.php:109`
+  (`getimagesize` pada fixture yang tidak dibuat), gagal sama di base `a0db5a1`;
+  Vitest Profil 27/27, Dashboard 19/19 isolasi; dua file FE (ChangePackageFormPage,
+  DashboardPage) tetap flake saat suite penuh dan terverifikasi sama di base.
+
+
+### Fixed (full-stack, 2026-11-29 — tuntas temuan ship review #29/#30)
+- `InvalidArgumentException` generik kembali dipetakan 500 dengan pesan
+  generik; tidak ada class/path internal yang bocor ke klien. Semua kegagalan
+  input foto profil memakai `ValidationException` ber-`errors.photo`, sehingga
+  UI menampilkan `FieldError` per field. Kontrak OpenAPI naik ke v6.15.2.
+- Gambar terpotong/rusak ditolak lebih awal oleh pemeriksaan struktur byte
+  (PNG/JPEG/WebP lengkap) sebelum GD decoding; pixel bomb tetap ditolak lebih
+  dulu berdasarkan dimensi yang dideklarasikan.
+- Penghapusan foto mengubah pointer DB lebih dulu, baru menghapus berkas:
+  kegagalan DB tidak lagi meninggalkan pointer ke berkas yang sudah hilang.
+- Upload foto profil memakai bucket limiter khusus 10/menit tanpa ikut
+  memakai bucket `api` 60/menit; kuota per-user berhenti lebih awal saat batas
+  tercapai.
+- Streaming foto hanya melayani path berskema `profile-photos/` dan
+  menentukan `Content-Type` dari byte gambar (fail-closed ke
+  `application/octet-stream` untuk data bukan gambar).
+- Penghapusan akun menghapus pointer media privat pada baris soft-deleted,
+  sehingga `profile-photos:prune` dapat mengambil berkas yatim. Perintah prune
+  kini punya `--dry-run`, filter nama berkas milik pengguna, grace window 60
+  detik, dan dijadwalkan harian.
+- Bukti: test REGRED baru untuk 500 generik, 422 per-field, bucket terpisah,
+  delete gagal, sibling path, MIME dari byte, erasure soft-delete, dry-run,
+  polyglot, route-param, double-submit FE, dan 401/403 tanpa console.warn.
+
+### Fixed (full-stack, 2026-11-29 — tuntas temuan ship review #28)
+- Unggah dengan header gambar terpotong/rusak kini ditolak 422 dengan pesan
+  domain, bukan 500: validasi dan `ProfilePhotoStore` memeriksa struktur byte
+  gambar sebelum GD decoding (lihat entri #29/#30 untuk pemetaan exception).
+- `ProfilePhotoPath` kini memverifikasi `realpath()` di bawah disk privat dan
+  menolak symlink yang keluar dari root; hapus foto hanya menerima path
+  berskema `profile-photos/`, sehingga baris yang dimanipulasi tidak bisa
+  membaca atau menghapus berkas di direktori lain.
+- Upload foto profil punya pembatas khusus 10/menit per user dan kuota 10
+  berkas; `Content-Type` stream ditentukan dari ekstensi tersimpan.
+- Penghapusan akun kini menghapus berkas foto/tanda tangan privat;
+  `profile-photos:prune` membersihkan berkas yatim. Gagal replace/delete DB
+  tidak lagi meninggalkan berkas yatim atau pointer ke berkas terhapus.
+- Race Redux foto profil tidak lagi menimpa edit profil bersamaan; hook object
+  URL membatalkan fetch usang, validasi WebP tidak bergantung identitas objek,
+  dan kontrak OpenAPI diperbarui ke v6.15.1.
+- Bukti tambahan: test REGRED untuk 500 gambar rusak, symlink, traversal,
+  kuota/throttle, erasure, kompensasi gagal, JPEG/WebP, ratio, dan race FE;
+  seluruh gate hijau setelah perbaikan.
+
+### Added (2026-11-29 — profile-photo + webp-evaluation)
+- Modul **`profile-photo`**: pengguna dapat mengunggah, mengganti, dan
+  menghapus foto profil dari halaman profil; gambar disimpan privat di disk
+  `local`, diturunkan ke sisi terpanjang 256 px tanpa mengubah format sumber,
+  dan dibaca lewat `GET /api/profile-photos/{user}` ber-otorisasi (self atau
+  `user.manage`, `no-store`). `UserResource` mengirim `photo_url` hanya untuk
+  viewer yang berhak; header menampilkan foto dengan fallback inisial.
+- Kontrak API `postman/specs/openapi.yaml` v6.15.1 mendokumentasikan
+  `POST|DELETE /api/profile/photo` dan `GET /api/profile-photos/{user}`.
+- Modul **`webp-evaluation`**: `WEBP-RESEARCH.md` memuat pengukuran ukuran,
+  encode, PSNR, alpha, dan render PDF untuk empat fixture; rekomendasi akhir
+  **JANGAN** mengubah format tersimpan. Ringkasan ada di `PERF-LEDGER.md`.
+- Bukti: PHPUnit 1109 tests / 3531 assertions OK (2 deprecations), Pint clean,
+  typecheck + build hijau; Vitest 957/959 dengan 2 timeout pre-existing
+  `ChangePackageFormPage` (42/42 lolos isolasi); smoke browser unggah PNG →
+  blob 256 px lalu hapus → fallback inisial (lihat `CAPABILITY-MAP.md`).
 
 ### Fixed (full-stack, 2026-11-28 — tuntas temuan ship review #27)
 - `is_leader` pada `/api/admin/organization/teams/{id}` kini benar: resource

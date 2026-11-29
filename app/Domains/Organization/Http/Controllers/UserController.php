@@ -16,6 +16,7 @@ use App\Support\Http\ApiResponse;
 use App\Support\Http\Concerns\ClampsPerPage;
 use App\Support\Http\Concerns\SortsLists;
 use App\Support\Import\UserImport;
+use App\Support\Media\PrivateMediaPath;
 use App\Support\Users\DefaultPassword;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Http\JsonResponse;
@@ -23,6 +24,7 @@ use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Storage;
 use Maatwebsite\Excel\Facades\Excel;
 use Maatwebsite\Excel\Validators\ValidationException;
 use PhpOffice\PhpSpreadsheet\Reader\Exception as PhpSpreadsheetException;
@@ -230,9 +232,52 @@ class UserController extends Controller
             }
 
             $user->delete();
+
+            // Private media must not outlive the account. Clear the pointer
+            // on the soft-deleted row after erasure so prune cannot keep an
+            // undeletable file referenced forever (ship review #30 M1).
+            // Tampered paths pointing into sibling directories are kept as
+            // evidence and logged, never erased.
+            $this->erasePrivateMedia($user, 'photo_path', 'profile-photos');
+            $this->erasePrivateMedia($user, 'signature_path', 'signatures');
         });
 
         return ApiResponse::deleted();
+    }
+
+    /**
+     * Delete one private file referenced by a user row. Both guards matter:
+     * containment rejects traversal, the prefix rejects a tampered path
+     * pointing into another media directory.
+     */
+    private function erasePrivateMedia(User $user, string $attribute, string $directory): void
+    {
+        $path = $user->{$attribute};
+
+        if (! is_string($path) || ! PrivateMediaPath::scoped($path, $directory)) {
+            if (is_string($path) && $path !== '') {
+                Log::warning('user.delete.skipped_tampered_path', [
+                    'user_id' => $user->id,
+                    'field' => $attribute,
+                    'path' => addcslashes($path, "\0..\37\\"),
+                ]);
+            }
+
+            return;
+        }
+
+        $deleted = Storage::disk('local')->delete($path);
+        if (! $deleted) {
+            Log::warning('user.delete.unremovable_file', [
+                'user_id' => $user->id,
+                'field' => $attribute,
+                'path' => addcslashes($path, "\0..\37\\"),
+            ]);
+        }
+
+        // Clear the pointer even when unlink failed so prune can reclaim the
+        // now-orphaned bytes (ship review #30 M1).
+        User::withoutGlobalScopes()->whereKey($user->id)->update([$attribute => null]);
     }
 
     public function import(Request $request): JsonResponse

@@ -159,6 +159,10 @@ const slice = createSlice({
     setUser(state, action: PayloadAction<AuthUser | null>) {
       state.user = action.payload;
     },
+    /** Segar hanya photo_url dari respons foto; field profil lain tidak berubah. */
+    setPhotoUrl(state, action: PayloadAction<string | null>) {
+      if (state.user) state.user.photo_url = action.payload;
+    },
     /** Bersihkan sesi: token, user, error, status — dipakai logout & 401. */
     clearToken(state) {
       state.token = null;
@@ -272,7 +276,7 @@ const slice = createSlice({
   },
 });
 
-export const { setToken, setUser, clearToken } = slice.actions;
+export const { setToken, setUser, setPhotoUrl, clearToken } = slice.actions;
 export const authReducer = slice.reducer;
 
 // ── Selectors ───────────────────────────────────────────────────────

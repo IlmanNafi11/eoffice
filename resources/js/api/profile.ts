@@ -13,6 +13,30 @@ export interface SignatureUploadResponse {
   signature_url: string;
 }
 
+/**
+ * `#/components/schemas/ProfilePhotoUploadResponse` (data).
+ * `photo_url` selalu URL absolute dari server (baseURL axios `/api` sudah
+ * dihapus), bukan path relatif.
+ */
+export interface ProfilePhotoUploadResponse {
+  photo_url: string;
+}
+
+/** POST /profile/photo — FormData multipart opsional; backend memvalidasi foto. */
+export async function uploadProfilePhoto(photo: FormData): Promise<Messaged<ProfilePhotoUploadResponse>> {
+  const res = await api.postForm<ProfilePhotoUploadResponse>("/profile/photo", photo);
+  return { ...requireData(res.data, "profile/photo"), message: res.message ?? "" };
+}
+
+/**
+ * DELETE /profile/photo — idempoten. Backend selalu mengembalikan
+ * `{ photo_url: null }` (bukan `data: null`) meski foto sudah terhapus.
+ */
+export async function deleteProfilePhoto(): Promise<Messaged<{ photo_url: null }>> {
+  const res = await api.del<{ photo_url: null }>("/profile/photo");
+  return { ...requireData(res.data, "profile/photo"), message: res.message ?? "" };
+}
+
 /** PUT /profile — field opsional; `null` untuk mengosongkan. */
 export async function updateProfile(input: UpdateProfileRequest): Promise<Messaged<ProfileData>> {
   const res = await api.put<ProfileData>("/profile", input);

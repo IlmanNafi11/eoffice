@@ -21,7 +21,7 @@ class UserPayloadContractTest extends TestCase
 
     private const SHARED_KEYS = [
         'id', 'name', 'nip', 'email', 'rank', 'position', 'phone',
-        'signature_url', 'must_change_password', 'is_active',
+        'signature_url', 'photo_url', 'must_change_password', 'is_active',
         'roles', 'permissions', 'team',
     ];
 
@@ -59,5 +59,24 @@ class UserPayloadContractTest extends TestCase
 
         $this->assertArrayNotHasKey('direct_permissions', $me, '/auth/me tidak boleh memuat direct_permissions');
         $this->assertArrayNotHasKey('direct_permissions', $show, '/admin/users/{id} tidak boleh memuat direct_permissions');
+    }
+
+    public function test_user_resource_exposes_nullable_photo_url(): void
+    {
+        $staff = User::create([
+            'name' => 'Staf Kontrak',
+            'nip' => '0000000002',
+            'email' => 'staf@kontrak.test',
+            'password' => Hash::make('password'),
+            'must_change_password' => false,
+            'is_active' => true,
+        ]);
+        $staff->assignRole('staf');
+
+        Sanctum::actingAs($staff);
+
+        $response = $this->getJson('/api/profile')->assertStatus(200);
+        $this->assertArrayHasKey('photo_url', $response->json('data'));
+        $this->assertNull($response->json('data.photo_url'));
     }
 }

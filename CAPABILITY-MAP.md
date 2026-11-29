@@ -101,16 +101,17 @@ terpisah. Spec: `SPEC-qr-spa-redirect.md`, `SPEC-field-user-picker.md`.
 | Module id | Responsibility | Depends on | Status |
 |---|---|---|---|
 | `organization-management` | Admin self-service Organisasi: rename bidang + kepala bidang (`GET/PUT /api/admin/organization/field`), CRUD tim soft delete (`/api/admin/organization/teams*`), keanggotaan tim bulk move (`.../members*`), super menu sidebar + halaman Bidang/Tim/Detail Tim, picker admin melihat user tanpa tim | — | **CLOSED 2026-11-28** (T1–T14, `18b7036`…`f2aabd8`; backend 1006 passed + Pint + typecheck + build + OpenAPI v6.12.0 hijau; smoke browser alur tim end-to-end dengan arsip WFH utuh; `npm test` penuh merah dari pre-existing Change Package red + flake load/timezone — triage rerun solo + baseline worktree, bukan regresi modul; review human closeout pending) |
+
 ## Capability Map: PDF Image Performance (2026-11-28)
 
 > Spec: `SPEC-pdf-image-performance.md` (approved + CLOSED 2026-11-28; dipindah
-> dari `SPEC.md` saat spec sort-by mengambil alih root). Plan: `tasks/plan.md`
-> (T1–T6, sengaja tidak diarsipkan). Design:
+> dari root saat spec `sort-by` mengambil alih root pada 2026-11-29). Plan:
+> `tasks/plan.md` (T1–T6, sengaja tidak diarsipkan). Design:
 > `docs/superpowers/specs/2026-11-28-pdf-image-performance-design.md`.
 
 | Module id | Responsibility | Depends on | Status |
 |---|---|---|---|
-| `pdf-image-performance` | Resize foto presensi ≤600 px di dua jalur upload + command `media:resize-attendance` untuk data lama; trim tanda tangan full-resolution (grid scan 4px dibatalkan karena kehilangan konten); format sumber tetap dijaga termasuk alpha PNG | — | **CLOSED 2026-11-28** (T1–T5 `ed58b41`…`f22b348` + closeout temuan ship review #26; `PERF-LEDGER.md` dan `SPEC.md` diperbarui; migration command dibatasi `attendances/`, chunked, dan isolasi error; pixel bomb ditolak 422) |
+| `pdf-image-performance` | Resize foto presensi ≤600 px di dua jalur upload + command `media:resize-attendance` untuk data lama; trim tanda tangan full-resolution (grid scan 4px dibatalkan karena kehilangan konten); format sumber tetap dijaga termasuk alpha PNG | — | **CLOSED 2026-11-28** (T1–T5 `ed58b41`…`f22b348` + closeout temuan ship review #26; `PERF-LEDGER.md` dan `SPEC-pdf-image-performance.md` diperbarui; migration command dibatasi `attendances/`, chunked, dan isolasi error; pixel bomb ditolak 422) |
 
 ## Closure log (PDF Image Performance)
 
@@ -120,8 +121,9 @@ terpisah. Spec: `SPEC-qr-spa-redirect.md`, `SPEC-field-user-picker.md`.
 
 ## Capability Map: Sort By (2026-11-29)
 
-> Spec: `SPEC.md` root (approved 2026-11-29). Plan:
-> `docs/superpowers/plans/2026-11-29-sort-by.md` (T1–T12). Design:
+> Spec: `SPEC-sort-by.md` (approved + CLOSED 2026-11-29; semula root `SPEC.md`,
+> dipindah saat initiative `profile-photo` + `webp-evaluation` mengambil alih
+> root). Plan: `docs/superpowers/plans/2026-11-29-sort-by.md` (T1–T12). Design:
 > `docs/superpowers/specs/2026-11-29-sort-by-design.md`.
 
 | Module id | Responsibility | Depends on | Status |
@@ -129,3 +131,23 @@ terpisah. Spec: `SPEC-qr-spa-redirect.md`, `SPEC-field-user-picker.md`.
 | `sort-by` | Sort server-side lintas tujuh endpoint daftar (WFH pribadi, monitoring admin, laporan tim, paket perubahan, admin users, admin teams, anggota tim) via param `sort`/`direction` dengan whitelist per endpoint, fallback diam ke default, tie-breaker `id`; UI header sortable dengan reset halaman 1 | — | **CLOSED 2026-11-29** (T1–T16, `cab9d0b`…; trait `SortsLists` + `safeOrder` defense-in-depth + test unit, 5 test feature sort per endpoint, komponen `SortableTh` + wiring 7 halaman, smoke browser per halaman hijau, kontrak OpenAPI v6.16.0 + guard test `SortByContractTest` 8 operasi; gate penuh tercatat di Checkpoint D) |
 
 **Build order:** satu modul, urutan T1–T12 di plan (trait → backend per endpoint → API client → komponen header → wiring halaman → kontrak).
+
+## Capability Map: Foto Profil + Evaluasi WebP (2026-11-29)
+
+> Spec: `SPEC.md` root (approved, menggantikan `SPEC-pdf-image-performance.md`).
+> Plan: `tasks/plan.md` (T1–T11, tidak diarsipkan). Design:
+> `docs/superpowers/specs/2026-11-29-profile-photo-and-webp-research-design.md`.
+
+| Module id | Responsibility | Depends on | Status |
+|---|---|---|---|
+| `profile-photo` | Foto profil opsional: unggah/ganti/hapus, penyimpanan privat, streaming ber-otorisasi, `photo_url` di `UserResource`, kartu profil dan avatar header dengan fallback inisial | — | **CLOSED 2026-11-29** (T1–T9 + T11 + closeout ship #29/#30; OpenAPI v6.15.2; PHPUnit + Pint + typecheck + build hijau; review human final DISETUJUI 2026-11-29) |
+| `webp-evaluation` | Riset terukur WebP vs format sumber pada empat fixture sintetis; rekomendasi APLIKASIKAN/JANGAN tanpa mengubah jalur produksi | — | **CLOSED 2026-11-29** (T10 `8679437`; `WEBP-RESEARCH.md` + `PERF-LEDGER.md`, verdict JANGAN; probe dihapus; review human rekomendasi DISETUJUI 2026-11-29) |
+
+## Closure log (Foto Profil + Evaluasi WebP)
+
+| Date | Module | Findings closed | Evidence |
+|---|---|---|---|
+| 2026-11-29 | `profile-photo`, `webp-evaluation` | T1–T11; review human final dan rekomendasi WebP DISETUJUI 2026-11-29 | `PHPUnit` 1109 tests/3531 assertions OK (2 deprecations) + `pint --test` clean, `npm test` 957/959 (2 pre-existing flake, 42/42 isolate) + `npm run typecheck` + `npm run build`, smoke browser unggah 256 px → hapus → fallback inisial; `d74f62c` |
+| 2026-11-29 | `profile-photo` (ship review #29/#30) | 3 blocker PR #4 + 8 temuan baru: global `InvalidArgumentException`→422 bocor internals, 422 tanpa `errors.photo`, throttle memakai bucket `api`, `deletePhoto` dangling pointer, stream sibling-directory, MIME dari ekstensi, pointer media soft-deleted tidak dikosongkan, prune tanpa `--dry-run`/grace/filter | `Ship30RegressionTest`, `Ship30ReadPathTest`, `Ship30RetentionTest`, `ErrorContractTest`, `ProfilePhotoFailureTest`, `ProfilePhotoUploadTest`, `ProfilePhotoAccessTest`, `ProfilePhotoPruneCommandTest`, `RouteModelBindingContractTest`, `use-authorized-image-object-url.test.ts`, `ProfilePage.test.tsx`; OpenAPI v6.15.2 |
+| 2026-11-29 | `profile-photo` (ship review #31) | symlink sibling di dalam disk privat (baca/hapus/erasure), SOF JPEG terpotong diterima structural check, test double-submit FE vacuous, plus rekomendasi: grace prune, jadwal harian, pixel-bomb byte lengkap, eksklusi bucket POST-only, fallback MIME GIF | `ProfilePhotoPathTest`, `Ship30ReadPathTest`, `ProfilePhotoFailureTest`, `UserPhotoErasureTest`, `ImageStructureTest`, `ProfilePhotoUploadTest`, `ProfilePhotoPruneCommandTest`, `ProfilePhotoScheduleTest`, `Ship30RegressionTest`, `ProfilePage.test.tsx` (mutasi RED terverifikasi); Pint + tsc clean |
+| 2026-11-29 | `profile-photo` (integrasi cabang PR #4) | Konflik dengan modul `sort-by` v6.16.0 diselesaikan: root `SPEC.md` diisi initiative foto profil (spec sort-by dipindah ke `SPEC-sort-by.md`), section capability map dan `CHANGELOG.md` kedua initiative digabung, kontrak `postman/specs/openapi.yaml` digabung menjadi v6.16.1 (param sort + endpoint foto profil), assertion versi `OpenApiProfilePhotoContractTest` disesuaikan | Konflik hanya di 5 file dokumentasi/kontrak; file kode dan test kedua initiative auto-merge. Verifikasi: YAML parse, test kontrak OpenAPI, PHPUnit modul foto profil + sort, Pint, typecheck |

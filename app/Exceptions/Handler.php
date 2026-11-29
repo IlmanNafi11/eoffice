@@ -87,6 +87,9 @@ class Handler extends ExceptionHandler
             $e instanceof ThrottleRequestsException => 429,
             $e instanceof MethodNotAllowedHttpException => 405,
             $e instanceof HttpExceptionInterface => $e->getStatusCode(),
+            // InvalidArgumentException is a programmer/server error. Domain
+            // input failures use ValidationException (field-scoped) instead;
+            // never echo an arbitrary exception message to the client.
             default => 500,
         };
     }
