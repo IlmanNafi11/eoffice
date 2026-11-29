@@ -39,3 +39,9 @@ section builders, seeding/import, middleware, monitoring, and EXPLAIN for the
 three hottest query shapes. Not checked: every individual write endpoint's
 write-amplification, production RUM/CrUX numbers, and the PDF render paths
 under production-scale concurrent load (no representative dataset).
+
+## WebP evaluation (webp-evaluation, 2026-11-29)
+
+| Idea | Baseline → Result | Verdict | Why |
+|---|---|---|---|
+| Migrate stored images to WebP (`webp-evaluation`, 4 synthetic fixtures) | Best size savings: attendance 71.8%, avatar 18.6%, signature 53.3%, attachment 54.6%; PSNR 38–99 dB and alpha/strokes intact, but dompdf render time/memory rose 434–6.717% / 45–60% outside signatures | **not applied** | No category passed all four gates (≥25% size, ≥35 dB PSNR, identical alpha, ≤10% PDF cost). Recommendation **JANGAN**, no migration scope. Full measurements, runtime matrix, and limitations: `WEBP-RESEARCH.md`. No production format, upload path, or backfill changed. |
