@@ -284,3 +284,58 @@ describe("TeamsPage — akses detail & aksi baris", () => {
     expect(screen.getByText("Daftar Tim").closest("div")?.contains(button)).toBe(false);
   });
 });
+describe("TeamsPage — sort kolom Nama (Task 15)", () => {
+  /** Header sortable kolom Nama (satu-satunya kolom di whitelist backend teams). */
+  const nameHeader = () => screen.getByRole("button", { name: /^nama$/i });
+
+  it("klik header Nama → refetch sort=name asc + aria-sort ascending", async () => {
+    renderPage();
+    await waitFor(() => expect(screen.getByTestId("team-row-3")).toBeTruthy());
+
+    await userEvent.click(nameHeader());
+
+    await waitFor(() =>
+      expect(mockedList).toHaveBeenLastCalledWith({ sort: "name", direction: "asc" }),
+    );
+    expect(
+      screen.getByRole("columnheader", { name: /^nama$/i }).getAttribute("aria-sort"),
+    ).toBe("ascending");
+  });
+
+  it("klik header Nama aktif men-toggle arah ke desc", async () => {
+    renderPage();
+    await waitFor(() => expect(screen.getByTestId("team-row-3")).toBeTruthy());
+
+    await userEvent.click(nameHeader());
+    await waitFor(() =>
+      expect(mockedList).toHaveBeenLastCalledWith({ sort: "name", direction: "asc" }),
+    );
+
+    await userEvent.click(nameHeader());
+    await waitFor(() =>
+      expect(mockedList).toHaveBeenLastCalledWith({ sort: "name", direction: "desc" }),
+    );
+    expect(
+      screen.getByRole("columnheader", { name: /^nama$/i }).getAttribute("aria-sort"),
+    ).toBe("descending");
+  });
+
+  it("create sukses me-refresh daftar dengan sort aktif", async () => {
+    renderPage();
+    await waitFor(() => expect(screen.getByTestId("team-row-3")).toBeTruthy());
+
+    await userEvent.click(nameHeader());
+    await waitFor(() =>
+      expect(mockedList).toHaveBeenLastCalledWith({ sort: "name", direction: "asc" }),
+    );
+
+    await userEvent.click(screen.getByTestId("create-team-button"));
+    await userEvent.type(screen.getByLabelText("Nama Tim"), "Tim Baru");
+    await userEvent.click(screen.getByTestId("create-team-submit"));
+
+    await waitFor(() =>
+      expect(mockedList).toHaveBeenLastCalledWith({ sort: "name", direction: "asc" }),
+    );
+    expect(screen.getByTestId("team-row-9")).toBeTruthy();
+  });
+});

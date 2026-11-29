@@ -42,6 +42,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
+import { SortableTh } from "@/components/ui/sortable-th";
 import {
   assignTeamMembers,
   deleteTeam,
@@ -51,7 +52,7 @@ import {
   removeTeamMember,
   updateTeam,
 } from "@/api/organization";
-import type { PickerUser, TeamDetailResource, TeamListResource } from "@/api/types";
+import type { PickerUser, TeamDetailResource, TeamListResource, TeamSortQuery } from "@/api/types";
 import { can } from "@/lib/permissions";
 import { toUiError } from "@/lib/ui-errors";
 import { selectUser } from "@/store/authSlice";
@@ -68,6 +69,10 @@ export function TeamDetailPage() {
   const [team, setTeam] = useState<TeamDetailResource | null>(null);
   const [allTeams, setAllTeams] = useState<TeamListResource[]>([]);
   const [assignable, setAssignable] = useState<PickerUser[]>([]);
+  // Member-table sort lives here (no slice): mount, header clicks and every
+  // post-mutation refresh send the active sort, so the order persists.
+  const [sort, setSort] = useState<string | null>(null);
+  const [direction, setDirection] = useState<"asc" | "desc" | null>(null);
 
   const [selected, setSelected] = useState<number[]>([]);
   const [moveOpen, setMoveOpen] = useState(false);
@@ -81,19 +86,24 @@ export function TeamDetailPage() {
   // One refresh path for every mutation: the detail (members + leader flag)
   // AND the team list. A move/demote changes a *sibling* team's leader, so a
   // detail-only refresh would keep warning about a leader who no longer is
-  // one (ship review #27).
+  // one (ship review #27). The member sort query rides along so the active
+  // order survives mutations.
+  const sortQuery = useCallback(
+    (): TeamSortQuery => (sort !== null && direction !== null ? { sort, direction } : {}),
+    [sort, direction],
+  );
   const refresh = useCallback(async () => {
-    const [fresh, teams] = await Promise.all([getTeam(id), listOrganizationTeams()]);
+    const [fresh, teams] = await Promise.all([getTeam(id, sortQuery()), listOrganizationTeams()]);
     setTeam(fresh);
     setAllTeams(teams);
     return fresh;
-  }, [id]);
+  }, [id, sortQuery]);
 
   useEffect(() => {
     let active = true;
     (async () => {
       try {
-        const [detail, teams] = await Promise.all([getTeam(id), listOrganizationTeams()]);
+        const [detail, teams] = await Promise.all([getTeam(id, sortQuery()), listOrganizationTeams()]);
         if (!active) return;
         setTeam(detail);
         setAllTeams(teams);
@@ -106,7 +116,7 @@ export function TeamDetailPage() {
     return () => {
       active = false;
     };
-  }, [id]);
+  }, [id, sortQuery]);
 
   // Add-member candidates are fetched server-side with the capped payload;
   // the dialog's search drives `q` instead of filtering a local full list.
@@ -250,6 +260,12 @@ export function TeamDetailPage() {
     }
   };
 
+  /** Arah baru: toggle asc/desc bila kolom sama, mulai asc untuk kolom lain. */
+  function applySort(column: string) {
+    setSort(column);
+    setDirection(sort === column && direction === "asc" ? "desc" : "asc");
+  }
+
   if (loading) {
     return (
       <div className="space-y-4 p-4">
@@ -325,7 +341,14 @@ export function TeamDetailPage() {
                 <thead>
                   <tr className="border-b border-border text-left text-muted-foreground">
                     <th className="py-2 pr-4 font-medium">Pilih</th>
-                    <th className="py-2 pr-4 font-medium">Nama</th>
+                    <SortableTh
+                      label="Nama"
+                      column="name"
+                      sort={sort ?? undefined}
+                      direction={direction ?? undefined}
+                      onSort={applySort}
+                      className="py-2 pr-4 font-medium"
+                    />
                     <th className="py-2 pr-4 font-medium">Jabatan</th>
                     <th className="py-2 pr-4 font-medium">Peran</th>
                     {editable ? <th className="py-2 font-medium">Aksi</th> : null}

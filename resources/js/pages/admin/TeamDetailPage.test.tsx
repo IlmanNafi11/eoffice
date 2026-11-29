@@ -154,7 +154,7 @@ describe("TeamDetailPage — render", () => {
     expect(screen.getByText("Budi Santoso")).toBeTruthy();
     expect(screen.getByTestId("member-row-12")).toBeTruthy();
     expect(screen.getByTestId("member-row-14")).toBeTruthy();
-    expect(mockedGetTeam).toHaveBeenCalledWith(3);
+    expect(mockedGetTeam).toHaveBeenCalledWith(3, {});
   });
 });
 
@@ -391,5 +391,59 @@ describe("TeamDetailPage — read-only", () => {
     expect(screen.queryByTestId("row-actions-13")).toBeNull();
     expect(screen.queryByTestId("row-actions-14")).toBeNull();
     expect((screen.getByTestId("member-select-13") as HTMLButtonElement).disabled).toBe(true);
+  });
+});
+describe("TeamDetailPage — sort kolom Nama anggota (Task 15)", () => {
+  /** Header sortable kolom Nama (satu-satunya kolom di whitelist backend teams). */
+  const nameHeader = () => screen.getByRole("button", { name: /^nama$/i });
+
+  it("klik header Nama → refetch getTeam sort=name asc + aria-sort ascending", async () => {
+    renderPage();
+    await waitFor(() => expect(screen.getByTestId("member-row-12")).toBeTruthy());
+
+    await userEvent.click(nameHeader());
+
+    await waitFor(() =>
+      expect(mockedGetTeam).toHaveBeenLastCalledWith(3, { sort: "name", direction: "asc" }),
+    );
+    expect(
+      screen.getByRole("columnheader", { name: /^nama$/i }).getAttribute("aria-sort"),
+    ).toBe("ascending");
+  });
+
+  it("klik header Nama aktif men-toggle arah ke desc", async () => {
+    renderPage();
+    await waitFor(() => expect(screen.getByTestId("member-row-12")).toBeTruthy());
+
+    await userEvent.click(nameHeader());
+    await waitFor(() =>
+      expect(mockedGetTeam).toHaveBeenLastCalledWith(3, { sort: "name", direction: "asc" }),
+    );
+
+    await userEvent.click(nameHeader());
+    await waitFor(() =>
+      expect(mockedGetTeam).toHaveBeenLastCalledWith(3, { sort: "name", direction: "desc" }),
+    );
+    expect(
+      screen.getByRole("columnheader", { name: /^nama$/i }).getAttribute("aria-sort"),
+    ).toBe("descending");
+  });
+
+  it("keluarkan anggota me-refresh dengan sort aktif", async () => {
+    renderPage();
+    await waitFor(() => expect(screen.getByTestId("member-row-12")).toBeTruthy());
+
+    await userEvent.click(nameHeader());
+    await waitFor(() =>
+      expect(mockedGetTeam).toHaveBeenLastCalledWith(3, { sort: "name", direction: "asc" }),
+    );
+
+    await openRowMenu(14);
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Keluarkan" }));
+
+    await waitFor(() => expect(mockedRemove).toHaveBeenCalledWith(3, 14));
+    await waitFor(() =>
+      expect(mockedGetTeam).toHaveBeenLastCalledWith(3, { sort: "name", direction: "asc" }),
+    );
   });
 });

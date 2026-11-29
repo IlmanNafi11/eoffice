@@ -48,11 +48,13 @@ import {
   listAssignableUsers,
   listOrganizationTeams,
 } from "@/api/organization";
-import type { PickerUser, TeamListResource } from "@/api/types";
+import type { PickerUser, TeamListResource, TeamSortQuery } from "@/api/types";
 import { can } from "@/lib/permissions";
 import { toUiError } from "@/lib/ui-errors";
 import { selectUser } from "@/store/authSlice";
 import { useAppSelector } from "@/store/hooks";
+
+import { SortableTh } from "@/components/ui/sortable-th";
 
 export function TeamsPage() {
   const navigate = useNavigate();
@@ -61,6 +63,10 @@ export function TeamsPage() {
 
   const [loading, setLoading] = useState(true);
   const [teams, setTeams] = useState<TeamListResource[]>([]);
+  // Sort header state lives here (no slice): every fetch — mount, sort click,
+  // post-mutation refresh — carries the active sort so the order persists.
+  const [sort, setSort] = useState<string | null>(null);
+  const [direction, setDirection] = useState<"asc" | "desc" | null>(null);
   const [users, setUsers] = useState<PickerUser[]>([]);
 
   const [createOpen, setCreateOpen] = useState(false);
@@ -72,15 +78,18 @@ export function TeamsPage() {
   const [deleteTarget, setDeleteTarget] = useState<TeamListResource | null>(null);
   const [deleting, setDeleting] = useState(false);
 
+  const sortQuery = (): TeamSortQuery =>
+    sort !== null && direction !== null ? { sort, direction } : {};
+
   const loadTeams = useCallback(async () => {
-    setTeams(await listOrganizationTeams());
-  }, []);
+    setTeams(await listOrganizationTeams(sortQuery()));
+  }, [sort, direction]);
 
   useEffect(() => {
     let active = true;
     (async () => {
       try {
-        setTeams(await listOrganizationTeams());
+        setTeams(await listOrganizationTeams(sortQuery()));
       } catch (error) {
         if (active) toast.error(toUiError(error).message);
       } finally {
@@ -90,7 +99,7 @@ export function TeamsPage() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [sort, direction]);
 
   // Leader candidates are fetched server-side with the capped payload: the
   // create-dialog search drives `q` instead of filtering a local full list.
@@ -124,8 +133,7 @@ export function TeamsPage() {
     setSubmitting(true);
     try {
       await createTeam({ name: draftName, leader_id: draftLeader });
-      const fresh = await listOrganizationTeams();
-      setTeams(fresh);
+      await loadTeams();
       setCreateOpen(false);
       toast.success("Tim berhasil dibuat.");
     } catch (error) {
@@ -149,6 +157,12 @@ export function TeamsPage() {
       setDeleting(false);
     }
   };
+
+  /** Arah baru: toggle asc/desc bila kolom sama, mulai asc untuk kolom lain. */
+  function applySort(column: string) {
+    setSort(column);
+    setDirection(sort === column && direction === "asc" ? "desc" : "asc");
+  }
 
   if (loading) {
     return (
@@ -186,7 +200,14 @@ export function TeamsPage() {
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-b border-border text-left text-muted-foreground">
-                    <th className="py-2 pr-4 font-medium">Nama</th>
+                    <SortableTh
+                      label="Nama"
+                      column="name"
+                      sort={sort ?? undefined}
+                      direction={direction ?? undefined}
+                      onSort={applySort}
+                      className="py-2 pr-4 font-medium"
+                    />
                     <th className="py-2 pr-4 font-medium">Ketua</th>
                     <th className="py-2 pr-4 font-medium">Jumlah Anggota</th>
                     {editable ? <th className="py-2 font-medium">Aksi</th> : null}
