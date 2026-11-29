@@ -51,8 +51,8 @@ class TeamReportController extends Controller
             'team_id' => ['nullable', 'integer'],
             // Silent-fallback sort params (SPEC sort-by): whitelist lives in
             // the resolver, not in validation — bad values never 422.
-            'sort' => ['nullable', 'string'],
-            'direction' => ['nullable', 'string'],
+            'sort' => ['nullable'],
+            'direction' => ['nullable'],
         ]);
 
         $user = $request->user();
