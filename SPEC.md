@@ -3,12 +3,14 @@
 > Modul: `sort-by`. Rujukan yang disetujui:
 > `docs/superpowers/specs/2026-11-29-sort-by-design.md` (design, approved
 > 2026-11-29) dan `docs/superpowers/plans/2026-11-29-sort-by.md` (rencana TDD,
-> 12 task, commit `73cba54`).
+> 12 task, commit `73cba54`). **Status: CLOSED 2026-11-29** — Task 1–16
+> selesai, gate penuh hijau (backend suite + Pint + typecheck + build), smoke
+> browser per halaman tereksekusi; verifikasi tercatat di `CAPABILITY-MAP.md`
+> + `CHANGELOG.md`. Kontrak: OpenAPI v6.15.0.
 >
-> Catatan penamaan root: initiative sebelumnya di root
-> (`pdf-image-performance`) sudah CLOSED 2026-11-28 dan tersimpan utuh di
-> `SPEC-pdf-image-performance.md`; root `SPEC.md` kini dipakai untuk
-> initiative aktif ini.
+> Catatan penamaan root: root `SPEC.md` ini kini bebas — initiative
+> `sort-by` sudah CLOSED 2026-11-29; initiative berikutnya mengambil alih root
+> dan memindah file ini ke `SPEC-sort-by.md` (mengikuti konvensi yang sama).
 >
 > Phase 0: **tidak ada capability map multi-modul.** Tujuh endpoint berbagi
 > satu trait resolver, satu konvensi param, dan satu gate verifikasi; semua

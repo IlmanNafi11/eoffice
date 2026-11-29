@@ -5,6 +5,18 @@ Rilis internal dibatasi oleh modul; lihat `SPEC-*.md` untuk kontrak tiap modul.
 
 ## [Unreleased]
 
+### Added (full-stack, 2026-11-29 — sort server-side lintas modul daftar)
+- Tujuh endpoint daftar kini menerima `sort` + `direction`: WFH pribadi,
+  monitoring admin, laporan tim, paket perubahan, users, tim, dan anggota tim
+  (detail tim mengurutkan `members[]` lewat endpoint yang sama). Kolom di luar
+  whitelist dan arah selain `asc`/`desc` jatuh diam ke default endpoint (200,
+  bukan 422); `id` jadi tie-breaker agar urutan stabil lintas halaman. Default
+  tidak berubah bagi pemakai yang tidak menyentuh sort.
+- Tujuh halaman mendapat header kolom sortable (`aria-sort` + indikator arah);
+  mengubah sort mereset halaman ke 1 dan filter aktif tetap terbawa.
+- Kontrak diperbarui ke OpenAPI v6.15.0 dengan param baru pada kedelapan
+  operasi list/detail; `SortByContractTest` menjaga drift kontrak.
+
 ### Fixed (full-stack, 2026-11-28 — tuntas temuan ship review #27)
 - `is_leader` pada `/api/admin/organization/teams/{id}` kini benar: resource
   detail menyuntikkan `leader_id` ke baris anggota, sama seperti endpoint

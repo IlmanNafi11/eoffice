@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Intern Kominfo API
-  version: 6.14.0
+  version: 6.15.0
   description: |
     API for the Intern Kominfo application — a government intern management
     platform with Work-From-Home (WFH) reporting, change management workflows,
@@ -26,6 +26,22 @@ info:
 
     Authentication uses Laravel Sanctum bearer tokens.
     Authorization uses Spatie permission-based roles (admin, kepala_bidang, kepala_tim, staf).
+
+    **v6.15.0 — Server-side sorting on list endpoints:**
+    - Seven list operations now accept `sort` + `direction` query params with
+      a per-endpoint column whitelist: `GET /api/wfh/reports`
+      (`report_date`, `status`), `GET /api/admin/wfh/reports` (`report_date`,
+      `status`), `GET /api/admin/wfh/team-reports` (`report_date`),
+      `GET /api/changes` (`status`), `GET /api/admin/users` (`name`),
+      `GET /api/admin/organization/teams` (`name`),
+      `GET /api/admin/organization/teams/{team}` (sorts the `members[]` array,
+      `name`), and `GET /api/admin/organization/teams/{team}/members`
+      (`name`).
+    - `direction` is `asc` or `desc`. Unknown columns and invalid directions
+      fall back silently to the endpoint default (200, never 422). Defaults
+      are unchanged: `report_date desc` on WFH lists, `created_at desc` on
+      `/api/changes`, `name asc` on user/team lists. Every ordering carries
+      an `id` tie-breaker so equal values stay stable across pages.
 
     **v6.11.0 — Locked-date answers on WFH report create/update:**
     - A create or a `report_date` change that collides with the one-active-
@@ -2681,6 +2697,37 @@ components:
         type: integer
       description: Team ID
       example: 3
+    SortDirectionQuery:
+      name: direction
+      in: query
+      description: Sort direction applied to the whitelisted `sort` column. Invalid values fall back to the endpoint default.
+      schema:
+        type: string
+        enum: [asc, desc]
+    SortNameQuery:
+      name: sort
+      in: query
+      description: Sort column — only `name` is whitelisted. Unknown values fall back to the endpoint default (`name asc`).
+      schema:
+        type: string
+    SortReportDateQuery:
+      name: sort
+      in: query
+      description: Sort column — only `report_date` is whitelisted. Unknown values fall back to the endpoint default (`report_date desc`).
+      schema:
+        type: string
+    SortStatusQuery:
+      name: sort
+      in: query
+      description: Sort column — only `status` is whitelisted. Unknown values fall back to the endpoint default.
+      schema:
+        type: string
+    SortWfhQuery:
+      name: sort
+      in: query
+      description: Sort column — `report_date` or `status`. Unknown values fall back to the endpoint default (`report_date desc`).
+      schema:
+        type: string
 security:
   - bearerAuth: []
 tags:
@@ -3232,6 +3279,8 @@ paths:
           schema:
             type: integer
             default: 15
+        - $ref: "#/components/parameters/SortNameQuery"
+        - $ref: "#/components/parameters/SortDirectionQuery"
       responses:
         "200":
           description: Paginated user list
@@ -4073,6 +4122,9 @@ paths:
         `leader_name` and `members_count`. Soft-deleted teams never appear.
         Requires `organization.manage`. (The role-scoped dropdown
         `GET /api/teams` keeps its own contract.)
+      parameters:
+        - $ref: "#/components/parameters/SortNameQuery"
+        - $ref: "#/components/parameters/SortDirectionQuery"
       responses:
         "200":
           description: Live team list
@@ -4187,6 +4239,8 @@ paths:
         `organization.manage`.
       parameters:
         - $ref: "#/components/parameters/TeamIdPath"
+        - $ref: "#/components/parameters/SortNameQuery"
+        - $ref: "#/components/parameters/SortDirectionQuery"
       responses:
         "200":
           description: Team detail
@@ -4377,6 +4431,8 @@ paths:
         `organization.manage`.
       parameters:
         - $ref: "#/components/parameters/TeamIdPath"
+        - $ref: "#/components/parameters/SortNameQuery"
+        - $ref: "#/components/parameters/SortDirectionQuery"
       responses:
         "200":
           description: Member list
@@ -4709,6 +4765,8 @@ paths:
             type: string
             format: date
           example: "2026-08-31"
+        - $ref: "#/components/parameters/SortWfhQuery"
+        - $ref: "#/components/parameters/SortDirectionQuery"
       responses:
         "200":
           description: Paginated report list
@@ -5904,6 +5962,8 @@ paths:
             type: string
             pattern: '^\d{4}-\d{2}$'
           example: "2026-08"
+        - $ref: "#/components/parameters/SortWfhQuery"
+        - $ref: "#/components/parameters/SortDirectionQuery"
       responses:
         "200":
           description: Paginated WFH reports within the admin\'s field
@@ -6043,6 +6103,8 @@ paths:
           description: Narrow the list to one team (must exist; still scoped by role).
           schema:
             type: integer
+        - $ref: "#/components/parameters/SortReportDateQuery"
+        - $ref: "#/components/parameters/SortDirectionQuery"
       responses:
         "200":
           description: Paginated team reports
@@ -6393,6 +6455,8 @@ paths:
           schema: { type: integer, nullable: true }
           description: Filter packages by field (bidang). Controller accepts `status` + `field_id`.
           example: 3
+        - $ref: "#/components/parameters/SortStatusQuery"
+        - $ref: "#/components/parameters/SortDirectionQuery"
       responses:
         "200":
           description: Paginated package list

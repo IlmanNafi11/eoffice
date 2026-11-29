@@ -9,6 +9,10 @@
 
 **Consumer:** SPA repo ini (staff, kepala tim, kepala bidang, admin). Backend out of scope —
 frontend only consumes the contract; no API/Laravel change.
+>
+> Update 2026-11-29 (initiative `sort-by`): frontend konsumen param `sort`/`direction`
+> di tujuh list via komponen `SortableTh` + query state per halaman — tanpa operasi baru;
+> kontrak bertambah dua param query pada operasi existing (OpenAPI v6.15.0).
 
 | Module id | Responsibility (operations) | Reuses primitives from | Status |
 |---|---|---|---|

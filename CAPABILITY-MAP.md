@@ -126,6 +126,6 @@ terpisah. Spec: `SPEC-qr-spa-redirect.md`, `SPEC-field-user-picker.md`.
 
 | Module id | Responsibility | Depends on | Status |
 |---|---|---|---|
-| `sort-by` | Sort server-side lintas tujuh endpoint daftar (WFH pribadi, monitoring admin, laporan tim, paket perubahan, admin users, admin teams, anggota tim) via param `sort`/`direction` dengan whitelist per endpoint, fallback diam ke default, tie-breaker `id`; UI header sortable dengan reset halaman 1 | — | **IN PROGRESS** |
+| `sort-by` | Sort server-side lintas tujuh endpoint daftar (WFH pribadi, monitoring admin, laporan tim, paket perubahan, admin users, admin teams, anggota tim) via param `sort`/`direction` dengan whitelist per endpoint, fallback diam ke default, tie-breaker `id`; UI header sortable dengan reset halaman 1 | — | **CLOSED 2026-11-29** (T1–T16, `cab9d0b`…; trait `SortsLists` + test unit, 5 test feature sort per endpoint, komponen `SortableTh` + wiring 7 halaman, smoke browser per halaman hijau, kontrak OpenAPI v6.15.0 + guard test `SortByContractTest` 8 operasi; gate penuh tercatat di Checkpoint D) |
 
 **Build order:** satu modul, urutan T1–T12 di plan (trait → backend per endpoint → API client → komponen header → wiring halaman → kontrak).
