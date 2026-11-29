@@ -108,6 +108,11 @@ const boardData: WfhMonitoringData = {
   field_id: null,
   not_checked_in: [timA, tanpaTim, timAKedua],
   no_report: [belumLaporanTimA],
+  teams: [],
+  stats: { total_members: 4, compliant: 3, non_compliant: 1, not_checked_in: 3 },
+  trend: [],
+  trend_delta: null,
+  attention_total: 1,
 };
 
 const reportA: WfhReport = {

@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Intern Kominfo API
-  version: 6.16.1
+  version: 6.17.0
   description: |
     API for the Intern Kominfo application — a government intern management
     platform with Work-From-Home (WFH) reporting, change management workflows,
@@ -23,6 +23,23 @@ info:
       picker is searchable (`q`) and bounded (`limit`, 1..100) since v6.13.0.
     - Everything above is gated by the `organization.manage` permission
       (admin role by default); other roles answer 403.
+    **v6.17.0 — WFH Monitoring dashboard aggregates + reminder endpoint:**
+    - `GET /api/admin/wfh/monitoring` gains `teams` (per-team compliance
+      cards), `stats` (`total_members`/`compliant`/`non_compliant`/
+      `not_checked_in`), `trend` (7 workday window honoring
+      `wfh_allowed_days`), `trend_delta` (percent vs the previous window,
+      `null` when that window was empty), and `attention_total`
+      (= `no_report` length). `no_report` now means "no submitted
+      (pending/approved) report" — draft/rejected-only users count as not
+      submitted; every number covers active users only.
+    - Added `POST /api/admin/wfh/remind` — send report reminders for a date
+      to 1..100 users (`user_ids`, optional `date`, default today). Requires
+      `wfh.monitoring.view`; scope is resolved like the board (cross-field →
+      403). All-or-nothing audience guard: any already-submitted, inactive,
+      or out-of-scope user rejects the whole batch with 422/403 and sends
+      no mail. Each sent reminder is audited in `wfh_reminder_sends`.
+    - New schemas: `MonitoringTeam`, `MonitoringStats`, `MonitoringTrendDay`,
+      `RemindWfhRequest`, `RemindWfhResponse`.
 
     **v6.15.2 — Foto profil (error contract):**
     - Semua kegagalan input foto profil dikembalikan sebagai 422 dengan
@@ -1638,6 +1655,122 @@ components:
         team:
           id: 3
           name: Tim Aplikasi
+    MonitoringTeam:
+      type: object
+      description: One team compliance card. Only teams with active members appear.
+      required: [id, name, member_count, submitted, not_submitted]
+      properties:
+        id:
+          type: integer
+          example: 3
+        name:
+          type: string
+          example: Tim Aplikasi
+        member_count:
+          type: integer
+          description: Active members in scope.
+          example: 3
+        submitted:
+          type: integer
+          description: Members with a submitted (pending/approved) report.
+          example: 2
+        not_submitted:
+          type: integer
+          description: Active members without a submitted report.
+          example: 1
+      example:
+        id: 3
+        name: Tim Aplikasi
+        member_count: 3
+        submitted: 2
+        not_submitted: 1
+    MonitoringStats:
+      type: object
+      description: Summary numbers for the selected date (active users only).
+      required: [total_members, compliant, non_compliant, not_checked_in]
+      properties:
+        total_members:
+          type: integer
+          example: 3
+        compliant:
+          type: integer
+          description: Members with a submitted (pending/approved) report.
+          example: 2
+        non_compliant:
+          type: integer
+          description: Active members without a submitted report (= attention_total).
+          example: 1
+        not_checked_in:
+          type: integer
+          description: Informational only — never used by donut or team cards.
+          example: 1
+      example:
+        total_members: 3
+        compliant: 2
+        non_compliant: 1
+        not_checked_in: 1
+    MonitoringTrendDay:
+      type: object
+      description: One bar of the 7-workday submitted-reports trend.
+      required: [date, count]
+      properties:
+        date:
+          type: string
+          format: date
+          example: "2026-07-25"
+        count:
+          type: integer
+          description: Distinct users with a submitted report that day.
+          example: 2
+      example:
+        date: "2026-07-25"
+        count: 2
+    RemindWfhRequest:
+      type: object
+      required: [user_ids]
+      properties:
+        user_ids:
+          type: array
+          items:
+            type: integer
+          minItems: 1
+          maxItems: 100
+          description: Users to remind; the whole batch is rejected when any id is not remindable.
+          example: [7, 9]
+        date:
+          type: string
+          format: date
+          description: Report date the reminder is about; defaults to today.
+          example: "2026-07-25"
+      example:
+        user_ids: [7, 9]
+        date: "2026-07-25"
+    RemindWfhResponse:
+      type: object
+      required: [success, data]
+      properties:
+        success:
+          type: boolean
+          example: true
+        data:
+          type: object
+          required: [sent]
+          properties:
+            sent:
+              type: integer
+              description: Number of reminders queued (equals the request user_ids count).
+              example: 2
+          example:
+            sent: 2
+        message:
+          type: string
+          nullable: true
+          example: null
+      example:
+        success: true
+        data:
+          sent: 2
+        message: null
     WfhMonitoringResponse:
       type: object
       required: [success, data]
@@ -1647,7 +1780,7 @@ components:
           example: true
         data:
           type: object
-          required: [date, team_id, field_id, not_checked_in, no_report]
+          required: [date, team_id, field_id, not_checked_in, no_report, teams, stats, trend, trend_delta, attention_total]
           properties:
             date:
               type: string
@@ -1673,8 +1806,34 @@ components:
                 $ref: "#/components/schemas/MonitoringUser"
             no_report:
               type: array
+              description: |
+                Users without a submitted (pending/approved) report for the
+                date — draft/rejected-only users included. Since v6.17.0 this
+                is the single source for the attention list and reminders.
               items:
                 $ref: "#/components/schemas/MonitoringUser"
+            teams:
+              type: array
+              description: One card per team with active members in scope; users without a team never appear here.
+              items:
+                $ref: "#/components/schemas/MonitoringTeam"
+            stats:
+              $ref: "#/components/schemas/MonitoringStats"
+            trend:
+              type: array
+              description: Exactly 7 entries, ascending, honoring the `wfh_allowed_days` setting.
+              items:
+                $ref: "#/components/schemas/MonitoringTrendDay"
+            trend_delta:
+              type: number
+              format: float
+              nullable: true
+              description: Percent change vs the previous 7-workday window; null when that window had no submissions.
+              example: 25.0
+            attention_total:
+              type: integer
+              description: Length of no_report.
+              example: 1
       example:
         success: true
         data:
@@ -1707,6 +1866,22 @@ components:
               team:
                 id: 3
                 name: Tim Aplikasi
+          teams:
+            - id: 3
+              name: Tim Aplikasi
+              member_count: 3
+              submitted: 2
+              not_submitted: 1
+          stats:
+            total_members: 3
+            compliant: 2
+            non_compliant: 1
+            not_checked_in: 1
+          trend:
+            - date: "2026-07-25"
+              count: 2
+          trend_delta: 25.0
+          attention_total: 1
     # ── Change Package ─────────────────────────────────────────────
     # ── Change Types (reference data) ──────────────────────────────
     ChangeType:
@@ -6107,6 +6282,68 @@ paths:
               example:
                 success: false
                 message: This action is unauthorized.
+  /api/admin/wfh/remind:
+    post:
+      tags: [WFH Monitoring]
+      summary: Send WFH report reminders to selected users (since v6.17.0)
+      operationId: remindWfhUsers
+      security:
+        - bearerAuth: []
+      description: |
+        Queues a report reminder email for the given users about the given
+        date (default today). Requires `wfh.monitoring.view`; the scope is
+        resolved exactly like the monitoring board (explicit `team_id` is not
+        accepted here). All-or-nothing audience guard: when any requested user
+        is inactive, outside the actor's scope, or already has a submitted
+        (pending/approved) report for the date, the whole batch is rejected
+        with 422/403 and no email is queued. Each queued reminder is audited
+        in `wfh_reminder_sends`. There is no time-window guard — the cron
+        command owns that.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RemindWfhRequest"
+      responses:
+        "200":
+          description: Reminders queued
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RemindWfhResponse"
+        "401":
+          description: Unauthenticated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                message: Unauthenticated.
+        "403":
+          description: |
+            Missing permission `wfh.monitoring.view`, or a requested user is
+            outside the actor's monitoring scope (cross-field/cross-team).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                message: User berada di luar cakupan monitoring Anda.
+        "422":
+          description: |
+            Validation failure (user_ids empty/over 100, bad date) or the
+            all-or-nothing audience guard rejecting a user who already
+            submitted or is inactive.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                message: Ada user yang sudah mengirimkan laporan untuk tanggal tersebut.
   # ── WFH Reports (admin list) ─────────────────────────────────────
   /api/admin/wfh/reports:
     get:

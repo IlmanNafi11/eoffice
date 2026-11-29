@@ -398,10 +398,43 @@ export interface MonitoringUser {
 }
 
 /**
+ * `#/components/schemas/MonitoringTeam` — satu kartu kepatuhan tim.
+ * `submitted + not_submitted === member_count` untuk user aktif saja;
+ * user tanpa tim tidak pernah muncul di sini.
+ */
+export interface MonitoringTeam {
+  id: number;
+  name: string;
+  member_count: number;
+  submitted: number;
+  not_submitted: number;
+}
+
+/**
+ * `#/components/schemas/MonitoringStats` — angka ringkasan tanggal terpilih.
+ * `compliant` = laporan submitted (pending/approved); `not_checked_in` hanya
+ * informasional dan tidak terpakai di donut/kartu tim.
+ */
+export interface MonitoringStats {
+  total_members: number;
+  compliant: number;
+  non_compliant: number;
+  not_checked_in: number;
+}
+
+/** `#/components/schemas/MonitoringTrendDay` — satu bar tren 7 hari kerja. */
+export interface MonitoringTrendDay {
+  date: string;
+  count: number;
+}
+
+/**
  * `#/components/schemas/WfhMonitoringResponse.data` — papan monitoring harian.
  * `team_id`/`field_id` selalu hadir (required di skema) tapi nullable: scope
  * murni keputusan server — admin = keduanya null, kepala bidang = `field_id`
  * terisi (`team_id` null), kepala tim = `team_id` terisi (`field_id` null).
+ * `trend_delta` = persentase perubahan vs jendela sebelumnya; `null` bila
+ * jendela sebelumnya kosong; `attention_total` = panjang `no_report`.
  */
 export interface WfhMonitoringData {
   date: string;
@@ -409,6 +442,17 @@ export interface WfhMonitoringData {
   field_id: number | null;
   not_checked_in: MonitoringUser[];
   no_report: MonitoringUser[];
+  teams: MonitoringTeam[];
+  stats: MonitoringStats;
+  trend: MonitoringTrendDay[];
+  trend_delta: number | null;
+  attention_total: number;
+}
+
+/** Body `POST /admin/wfh/remind` — 1..100 user; `date` opsional. */
+export interface RemindWfhQuery {
+  user_ids: number[];
+  date?: string;
 }
 
 /**

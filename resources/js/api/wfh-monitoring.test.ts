@@ -1,6 +1,6 @@
 /**
  * Test unit modul `@/api/wfh-monitoring` (modul wfh-monitoring).
- * Mengunci kontrak 3 operasi `openapi.yaml` tag `WFH Monitoring` +
+ * Mengunci kontrak 4 operasi `openapi.yaml` tag `WFH Monitoring` +
  * `exportTeamWfhPdf` (tag `WFH Reports`): params query opsional hanya bila
  * terisi, pemetaan envelope `ApiResponse::paginated` → `{ reports, meta }`
  * (pola a78e547), dan blob PDF yang bypass unwrap interceptor.
@@ -12,6 +12,7 @@ import {
   getWfhMonitoring,
   adminListWfhReports,
   exportTeamWfhPdf,
+  remindWfhUsers,
 } from "@/api/wfh-monitoring";
 import { httpClient, setAuthToken } from "@/api/client";
 import type {
@@ -224,6 +225,33 @@ describe("api/wfh-monitoring — adminListWfhReports (envelope paginated)", () =
     await adminListWfhReports({ status: undefined, date: "2026-08-10" });
 
     expect(requests[0]?.params).toEqual({ date: "2026-08-10" });
+  });
+});
+
+describe("api/wfh-monitoring — remindWfhUsers (POST envelope)", () => {
+  it("POST /admin/wfh/remind mengirim body {user_ids, date} dan melepas envelope → {sent}", async () => {
+    ok({ success: true, data: { sent: 2 }, message: null, meta: null });
+
+    const out = await remindWfhUsers({ user_ids: [3, 9], date: "2026-11-28" });
+
+    expect(requests[0]?.method).toBe("post");
+    expect(requests[0]?.url).toBe("/admin/wfh/remind");
+    expect(JSON.parse(requests[0]?.data as string)).toEqual({
+      user_ids: [3, 9],
+      date: "2026-11-28",
+    });
+    expect(out).toEqual({ sent: 2 });
+  });
+
+  it("tanpa date body tidak memuat key date sama sekali", async () => {
+    ok({ success: true, data: { sent: 1 }, message: null, meta: null });
+
+    const out = await remindWfhUsers({ user_ids: [3] });
+
+    const body = JSON.parse(requests[0]?.data as string) as Record<string, unknown>;
+    expect(body).toEqual({ user_ids: [3] });
+    expect(Object.keys(body)).not.toContain("date");
+    expect(out).toEqual({ sent: 1 });
   });
 });
 

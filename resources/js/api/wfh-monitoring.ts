@@ -16,6 +16,7 @@ import { api, ApiError, decodeBlobEnvelope, httpClient, requireData } from "@/ap
 import {
   ListAdminReportsQuery,
   PaginationMeta,
+  RemindWfhQuery,
   WfhMonitoringData,
   WfhReport,
 } from "@/api/types";
@@ -113,3 +114,17 @@ export async function exportTeamWfhPdf(
   }
 }
 
+
+/**
+ * POST /admin/wfh/remind — kirim pengingat laporan WFH per tanggal
+ * (envelope `{data: {sent}}`). `date` opsional: bila tak dikirim, backend
+ * memakai hari ini. Guard audiens all-or-nothing milik server — user yang
+ * sudah submit mengembalikan 422 tanpa mail terkirim.
+ */
+export async function remindWfhUsers(query: RemindWfhQuery): Promise<{ sent: number }> {
+  const body: RemindWfhQuery = { user_ids: query.user_ids };
+  if (query.date !== undefined) body.date = query.date;
+
+  const res = await api.post<{ sent: number }>("/admin/wfh/remind", body);
+  return requireData(res.data, "remindWfhUsers");
+}
