@@ -1,191 +1,236 @@
-# SPEC: PDF Image Performance (attendance photos + signature trim)
+# SPEC: Foto Profil + Evaluasi WebP (eoffice)
 
-> Modul: `pdf-image-performance`. Rujukan yang disetujui:
-> `docs/superpowers/specs/2026-11-28-pdf-image-performance-design.md` (design,
-> approved 2026-11-28) dan
-> `docs/superpowers/plans/2026-11-28-pdf-image-performance.md` (rencana TDD,
-> 6 task). Bukti pengukuran ada di `PERF-LEDGER.md`.
+> Modul: `profile-photo` dan `webp-evaluation`. Initiative ini menggantikan
+> `SPEC.md` sebelumnya (`pdf-image-performance`, CLOSED) yang dipindah ke
+> `SPEC-pdf-image-performance.md`.
 >
-> Catatan penamaan: initiative sebelumnya di root (`wfh-ux-remediation`) sudah
-> CLOSED dan dipindah ke `SPEC-wfh-ux-remediation.md` bila diperlukan; root
-> `SPEC.md` kini dipakai untuk initiative aktif ini.
+> Rujukan yang disetujui:
+> - `docs/superpowers/specs/2026-11-29-profile-photo-and-webp-research-design.md`
+> - `docs/superpowers/plans/2026-11-29-profile-photo-and-webp-research.md`
 >
-> Phase 0: **tidak ada capability map multi-modul.** Kedua perubahan
-> (foto & tanda tangan) berbagi satu helper dan satu jalur verifikasi, bisa
-> dikirim sebagai satu unit yang diuji. Satu spec untuk satu modul ini.
+> Status: **diimplementasikan sesuai rencana setelah spec ini disetujui.**
+
+## Capability Map (Phase 0)
+
+| Module id | Responsibility | Depends on |
+|---|---|---|
+| `profile-photo` | Foto profil opsional: unggah/ganti/hapus, penyimpanan privat, streaming ber-otorisasi, tampilan di profil dan dropdown user | — |
+| `webp-evaluation` | Riset terukur WebP vs format sumber pada fixture sintetis, menghasilkan rekomendasi APLIKASIKAN/JANGAN | — |
+
+**Build order:** `profile-photo` → `webp-evaluation`. Keduanya tidak saling
+bergantung secara runtime; `webp-evaluation` hanya mengonsumsi konvensi
+penyimpanan dan `PdfImage` yang sudah ada. Fitur profil diprioritaskan karena
+merupakan kebutuhan utama owner; riset adalah input keputusan, bukan prasyarat
+untuk merilis foto profil.
 
 ## Objective
 
-Dua biaya terukur pada pembuatan PDF laporan WFH masih tersisa:
+E Office belum mendukung foto profil pengguna. Owner ingin:
 
-1. **Foto presensi beresolusi penuh.** Foto JPEG 2400×1800 ≈ 527 kB
-   didekompresi dompdf menjadi ~16 MB bitmap **per sel foto** (template
-   `wfh-report-admin.blade.php:117` hanya merender 60×60 px). Untuk 30 staf
-   × 3 sesi, tekanan dekompresi mencapai ~1,4 GB per export.
-2. **Trim tanda tangan memindai tiap piksel.**
-   `ImageSignatureService::trimWhitespace` memanggil `imagecolorat` 4 juta
-   kali pada upload 2000×2000 → **153,7 ms** (terukur).
+1. Setiap pengguna dapat mengatur foto profil secara opsional dari halaman
+   profil—mengunggah, mengganti, atau menghapusnya.
+2. Foto yang sudah diatur tampil pada dropdown menu user, dengan fallback
+   inisial bila foto tidak ada atau gagal dimuat.
+3. Gambar tetap privat dan dibaca lewat endpoint ber-otorisasi (bearer),
+   bukan URL statis `/storage/...`.
+4. Tersedia bukti terukur sebelum keputusan migrasi WebP diambil: ukuran,
+   biaya encode/decode, biaya render PDF, kualitas, alpha, dan kompatibilitas.
+5. Format tersimpan tidak diubah sebelum riset dan persetujuan terpisah.
 
-Target pengguna: staf yang mengunggah presensi/tanda tangan (upload tetap
-cepat), kepala bidang/admin yang mengunduh PDF tim (render tidak OOM), dan
-pemelihara sistem (biaya tidak regress tanpa disadari).
-
-**Prinsip owner:** hasil cetak harus **tetap bagus dan jelas**. Jangan pernah
-memaksa caller mengirim JPEG — format sumber (jpeg/png/webp) harus
-dipertahankan. Sistem masih development, tidak ada data berharga, sehingga
-konversi sekali untuk data lama diperbolehkan.
+**Target users:** staf/admin yang mengatur identitas visual akunnya; admin
+pemegang `user.manage` yang perlu melihat foto orang lain; pemelihara sistem
+yang memutuskan apakah migrasi format layak.
 
 **Success = semua kondisi ini benar:**
 
-1. Setiap foto baru (dua jalur upload) tersimpan dengan sisi terpanjang
-   ≤ 600 px, dalam format sumber yang sama, ekstensi & MIME konsisten.
-2. Path di `wfh_attendances.photo_path` tidak berubah bentuknya; semua
-   assertion `TeamReportPdfTest` (`:358`, `:416`, `:553`) tetap hijau tanpa
-   diubah.
-3. `php artisan media:resize-attendance` mengecilkan foto lama secara
-   idempotent, hanya menulis ke disk `local` dan hanya untuk path dengan
-   prefix `attendances/`, melewati baris tanpa byte serta baris dengan
-   header pixel-bomb tanpa menggagalkan baris berikutnya, dan melaporkan
-   jumlah `akan diubah`/`diubah`, `dilewati`, `gagal` secara jujur.
-4. Trim tanda tangan **tetap memindai tiap piksel** (percobaan grid scan
-   4 px dibatalkan pada ship review #26 karena kehilangan goresan off-grid
-   pada 299/300 fixture); target waktu < 60 ms tidak lagi dijadikan kriteria
-   penerimaan karena mengorbankan kebenaran crop.
-5. Full PHP suite hijau, Pint bersih, `PERF-LEDGER.md` berisi angka
-   sebelum/sesudah untuk kedua optimasi.
+1. `POST|DELETE /api/profile/photo` berfungsi; `GET /api/profile-photos/{user}`
+   hanya melayani self atau `user.manage` (403 untuk others, 404 bila file
+   tidak ada), dengan `Cache-Control: no-store`.
+2. `UserResource` mengirim `photo_url` hanya untuk self/`user.manage`; untuk
+   viewer lain nilainya `null`.
+3. Gambar diturunkan ke sisi terpanjang 256 px saat disimpan, format sumber
+   (JPEG/PNG/WebP) dan alpha dipertahankan; byte mentah tidak disimpan.
+4. `ProfilePage` punya kartu foto profil dengan preview, unggah, hapus, dan
+   error 422 per-field; `Header` menampilkan foto dengan fallback inisial;
+   object URL di-revoke pada perubahan/unmount.
+5. `postman/specs/openapi.yaml` versi `6.15.0` mendokumentasikan field dan
+   endpoint baru; `resources/js/api/types.ts` mengikuti kontrak itu.
+6. `WEBP-RESEARCH.md` memuat tabel pengukuran per kategori fixture dan
+   rekomendasi APLIKASIKAN atau JANGAN; `PERF-LEDGER.md` memuat ringkasannya.
+7. Gate penuh hijau: `php artisan test --compact`, `vendor/bin/pint --test`,
+   `npm test`, `npm run typecheck`, `npm run build`, dan smoke browser pada
+   alur unggah/hapus foto profil.
 
 ## Tech Stack
 
-- PHP `^8.4` (host), Laravel `^12.69`, GD (`imagecreatefromjpeg/png/webp`,
-  `imagescale`), `intervention/image` (sudah ada, dipakai
-  `ImageSignatureService`).
-- Storage: disk `local` (privat) + `public` hanya sebagai sumber legacy;
-  `PrivateMediaPath::resolveAny()` sudah ada.
-- Postgres untuk `wfh_attendances.photo_path`; **tanpa migrasi skema**.
-- PHPUnit + `RefreshDatabase` + `Storage::fake('local')`; tanpa dependency
-  baru.
+- PHP `^8.2` (host CI 8.4), Laravel `^12.69`, GD (`imagecreatefromjpeg/png/webp`,
+  `imagescale`), `intervention/image` sudah terpasang.
+- PostgreSQL 15, Laravel Sanctum (bearer), Spatie Permission (`user.manage`).
+- Disk privat `local`; `Storage::fake('local')` pada test.
+- React 19 + Redux Toolkit + Radix Avatar, axios client dengan interceptor
+  bearer, Vitest + jsdom, React Testing Library.
+- PHPUnit 11 + `RefreshDatabase`; dompdf 3.x untuk pengukuran PDF.
+- Tanpa dependency Composer/npm baru.
 
 ## Commands
 
 Dari root repo:
 
 ```bash
-# Task 1 — helper resize
-php artisan test --filter=AttendancePhotoResizeTest
+# Backend — task tertentu
+php artisan test --compact --filter=ProfilePhotoPathTest
+php artisan test --compact --filter=ProfilePhotoStoreTest
+php artisan test --compact --filter=ProfilePhotoUploadTest
+php artisan test --compact --filter=ProfilePhotoAccessTest
 
-# Task 2 — endpoint absensi
-php artisan test --filter=ReportAttendanceSubResourceTest
+# Frontend — task tertentu
+npx vitest run resources/js/lib/use-authorized-image-object-url.test.ts
+npx vitest run resources/js/pages/profile/ProfilePage.test.tsx
+npx vitest run resources/js/components/layout/AppShell.test.tsx
 
-# Task 3 — jalur create-report
-php artisan test --filter=<test class yang dipilih di plan>
+# Kontrak OpenAPI (CI tidak punya validator khusus)
+php -r 'require "vendor/autoload.php"; Symfony\Component\Yaml\Yaml::parseFile("postman/specs/openapi.yaml"); echo "valid\n";'
+npm run typecheck
 
-# Task 4 — trim tanda tangan
-php artisan test --filter=ImageSignatureServiceTest
-
-# Task 5 — command migrasi foto lama
-php artisan test --filter=ResizeAttendancePhotosTest
-php artisan media:resize-attendance --dry-run
-php artisan media:resize-attendance
-
-# Gate penuh (Task 6)
+# Gate penuh
 php artisan test --compact
 vendor/bin/pint --test
+npm test
+npm run typecheck
+npm run build
+
+# Dev stack (opsional, untuk smoke browser)
+docker compose up -d
+docker compose exec app php artisan migrate
 ```
+
+Rencana task-by-task ada di
+`docs/superpowers/plans/2026-11-29-profile-photo-and-webp-research.md`.
 
 ## Project Structure
 
 | Path | Peran |
 |---|---|
-| `app/Support/Media/AttendancePhotoResize.php` | Helper baru: decode aman, cap 600 px, re-encode **sesuai format sumber** (alpha PNG dijaga), path wajib berprefix `attendances/`, tulis ke `local` |
-| `app/Support/Pdf/PdfImage.php` | Menambah aksesor publik `maxDecodedPixels()` (konstanta existing, bukan duplikat) |
-| `app/Rules/DecodedImageBudget.php` | Rule validasi bersama: menolak pixel-bomb dengan 422 sebelum helper dipanggil |
-| `app/Domains/Wfh/Http/Requests/StoreReportRequest.php` + `AppendAttendanceRequest.php` | Memakai rule tersebut pada kedua jalur upload |
-| `app/Domains/Wfh/Http/Controllers/ReportAttendanceController.php` | Jalur upload absensi → pakai helper |
-| `app/Domains/Wfh/Http/Controllers/ReportController.php` | Jalur upload saat create-report → pakai helper (keduanya wajib) |
-| `app/Support/Signature/ImageSignatureService.php` | Trim full-resolution dipertahankan; grid scan 4 px dibatalkan (ship #26) |
-| `app/Console/Commands/ResizeAttendancePhotos.php` | Command sekali jalan: scope `attendances/`, chunked, isolasi error, laporan jujur |
-| `tests/Unit/Support/AttendancePhotoResizeTest.php` | Test helper: format jpeg/png/webp, alpha PNG, corrupt/no-op, guard 16M px |
-| `tests/Unit/ImageSignatureServiceTest.php` | Test trim: titik off-grid (RED di grid scan, GREEN di full scan) |
-| `tests/Feature/Console/ResizeAttendancePhotosTest.php` | Test command: resize, scope, pixel-bomb isolation, dry-run, idempotent |
-| `PERF-LEDGER.md` | Angka sebelum/sesudah, termasuk eksperimen yang tidak diterapkan |
+| `database/migrations/2026_11_29_000001_add_photo_path_to_users_table.php` | Kolom nullable `users.photo_path` setelah `signature_path` |
+| `app/Support/ProfilePhoto/ProfilePhotoPath.php` | Path containment/absolut/existence + URL `profile-photos.show`; cermin `SignaturePath` dengan prefix `profile-photos/` |
+| `app/Support/ProfilePhoto/ProfilePhotoStore.php` | Guard → decode GD → scale ≤256 px → encode format sumber → tulis disk `local` |
+| `app/Domains/Organization/Http/Requests/UploadProfilePhotoRequest.php` | Validasi `photo`: `image`, `mimes:jpg,jpeg,png,webp`, `max:2048`, dimensi ≤2000×2000, `DecodedImageBudget` |
+| `app/Domains/Organization/Http/Controllers/ProfileController.php` | `POST|DELETE /api/profile/photo`; hapus file lama saat replace |
+| `app/Domains/Organization/Http/Controllers/ProfilePhotoController.php` | `GET /api/profile-photos/{user}`, streaming privat, gate self/`user.manage` |
+| `app/Domains/Organization/Http/Resources/UserResource.php` | `photo_url` yang difilter menurut viewer |
+| `routes/api.php` | Tiga route baru di dalam grup `auth:sanctum` + `password.changed` |
+| `postman/specs/openapi.yaml` | `AuthUser`/`ProfileData.photo_url`, `ProfilePhotoUploadResponse`, tiga path baru, versi `6.15.0` |
+| `resources/js/api/types.ts` | `AuthUser.photo_url?: string \| null` |
+| `resources/js/api/profile.ts` | `uploadProfilePhoto`, `deleteProfilePhoto`, pola blob ber-otorisasi |
+| `resources/js/lib/use-authorized-image-object-url.ts` | Hook object URL dengan revoke saat ganti/unmount |
+| `resources/js/lib/upload-validate.ts` | `PROFILE_PHOTO_RULE` (WebP didukung, pesan label Indonesia) |
+| `resources/js/pages/profile/ProfilePage.tsx` | Kartu foto profil + preview + hapus + error |
+| `resources/js/components/layout/Header.tsx` | `AvatarImage` dengan fallback inisial |
+| `WEBP-RESEARCH.md`, `PERF-LEDGER.md` | Bukti keputusan WebP; script probe bersifat throwaway dan dihapus |
 
 ## Code Style
 
-Ikuti gaya Laravel existing: deklarasi `strict` tidak dipakai di repo ini;
-namespace `App\...`, `final` opsional, method static untuk helper murni,
-pesan error domain berbahasa Indonesia di exception yang dilempar helper.
-
-Contoh bentuk helper yang disetujui (signature, bukan implementasi):
+Ikuti gaya existing: namespace `App\...`, tanpa deklarasi `strict`, helper
+murni memakai method static, pesan domain berbahasa Indonesia, dan tidak
+mengubah gaya file yang tidak tersentuh. Interface yang dikunci untuk modul
+`profile-photo`:
 
 ```php
-final class AttendancePhotoResize
+final class ProfilePhotoPath
 {
-    public static function store(
-        UploadedFile $photo,
-        string $directory,
-        string $filename,
-    ): string {
-        // guard → decode → scale ≤600 px → encode format sumber → Storage::put
+    public static function contained(?string $relative): bool { /* ... */ }
+    public static function resolve(?string $relative): string { /* ... */ }
+    public static function exists(?string $relative): bool { /* ... */ }
+    public static function urlFor(int $userId, ?string $relative): ?string { /* ... */ }
+}
+
+final class ProfilePhotoStore
+{
+    public static function store(UploadedFile $photo, int $userId): string
+    {
+        // guard → decode → scale ≤256 px → encode format sumber → Storage::put
     }
 }
 ```
 
-`ImageSignatureService::trimWhitespace(Resource $gd): void` tetap private
-dan tidak mengubah API publik `normalize(string, int): string`.
+```ts
+export interface AuthUser {
+  // ...field existing
+  photo_url?: string | null;
+}
+
+export function useAuthorizedImageObjectUrl(
+  url: string | null | undefined,
+): string | null { /* ... */ }
+```
+
+Backend memakai `ApiResponse::ok()` untuk envelope; frontend memakai
+`toUiError`/`fieldErrorsByKey` untuk error 422 dan `setUser` untuk menyegarkan
+state setelah upload/hapus.
 
 ## Testing Strategy
 
-- **Framework:** PHPUnit, `RefreshDatabase`, `Storage::fake('local')`.
-- **Level:**
-  - Unit: helper resize (semua format + guard), trim (waktu + goresan tipis).
-  - Feature: dua jalur upload + command migrasi + kontrak PDF yang tidak
-    berubah (`TeamReportPdfTest` dijalankan utuh, bukan diubah).
-- **Urutan per task:** tulis test RED → jalankan → implement minimal →
-  jalankan GREEN → commit. Satu task = satu cycle + satu commit.
-- **Coverage yang diwajibkan:** format jpeg/png/webp, header palsu di atas
-  16M px, photo lama tanpa byte, goresan 1 px di luar grid 4 px.
-- Gate akhir: `php artisan test --compact` + `vendor/bin/pint --test`.
+- **Framework:** PHPUnit 11 (`RefreshDatabase`, `Storage::fake('local')`) dan
+  Vitest + jsdom (React Testing Library, `renderHook`).
+- **Unit PHP:** `ProfilePhotoPath` (traversal, null-byte, encoded `..`, disk
+  privat, route), `ProfilePhotoStore` (JPEG/PNG alpha/WebP, ≤256 px,
+  pixel-bomb, corrupt bytes).
+- **Feature PHP:** upload/replace/delete, content sniffing, 422 size/dimensi/
+  pixel-bomb, akses self/`user.manage`/403/404, kontrak `photo_url`.
+- **Unit/UI frontend:** rule `PROFILE_PHOTO_RULE`, hook object URL (ganti URL,
+  unmount, fetch gagal), `ProfilePage` (unggah/hapus/error), `Header` (foto
+  dan fallback inisial).
+- **Kontrak:** YAML parse + typecheck sebelum dan sesudah edit OpenAPI.
+- **Urutan:** RED → GREEN → commit per task sesuai rencana. Gate akhir dijalankan
+  sekali; kegagalan pre-existing ditriase terhadap baseline, bukan ditutup
+  dengan mengubah test.
 
 ## Boundaries
 
 **Always:**
 
-- Jalankan test yang relevan sebelum setiap commit; Pint sebelum gate akhir.
-- Pertahankan format sumber; jangan konversi paksa ke JPEG.
-- Guard dimensi **sebelum** GD mengalokasikan bitmap; 422 dengan pesan
-  Indonesia, bukan silently menyimpan ukuran asli.
-- Pakai helper yang sama di kedua jalur upload; path DB tidak berubah bentuk.
-- Perbarui `PERF-LEDGER.md` pada commit verifikasi akhir.
+- Jalankan test yang relevan sebelum setiap commit dan seluruh gate sebelum
+  closeout.
+- Simpan foto di disk `local`, validasi path dengan containment, dan periksa
+  ulang otorisasi setiap request.
+- Pertahankan format sumber dan alpha; turunkan skala sebelum menulis.
+- Tolak gambar di atas decode budget dengan 422 berbahasa Indonesia sebelum
+  GD mengalokasikan bitmap.
+- Perbarui OpenAPI, `AuthUser`, `CHANGELOG.md`, dan capability map bersamaan
+  dengan perubahan kontrak.
 
 **Ask first:**
 
-- Migrasi skema/DDL (tidak diperlukan untuk initiative ini).
-- Menambah dependency composer/npm (tidak diperlukan).
-- Mengubah kontrak API, bentuk payload `WfhReportPdfData`, atau assertion
-  `TeamReportPdfTest` — ini bukan pelarian dari test merah.
-- Mengubah threshold 240, padding 5 px, atau batas ≤300×100 pada tanda
-  tangan (aksen visual disetujui oleh owner).
-- Menjalankan command resize di environment dengan data produksi.
+- Menjalankan migrasi format/WebP atau backfill ke data nyata—ini initiative
+  terpisah setelah `WEBP-RESEARCH.md` disetujui.
+- Mengubah ambang riset (≥25%, PSNR ≥35 dB, PDF ≤10%, alpha identik), cakupan
+  akses foto lintas user, atau dependency baru.
+- Mengubah kontrak `WfhReportPdfData`, assertion `TeamReportPdfTest`, atau
+  helper `PdfImage`.
 
 **Never:**
 
-- Memaksa JPEG untuk semua upload atau membuang alpha PNG/WebP.
-- Menulis ke disk `public` dari command resize (public = sumber read-only).
-- Menghapus/mengubah test yang gagal agar optimasi tampak hijau.
-- Meng-commit secret, `.env`, `vendor/`, atau build artifact.
-- Mengklaim angka performa yang belum diukur dengan perintah di atas.
+- Menyimpan foto profil mentah berukuran penuh atau memaksa konversi WebP
+  sebelum keputusan riset.
+- Menyajikan foto sebagai `/storage/...` atau mengizinkan `<img src>` tanpa
+  fetch ber-otorisasi.
+- Memberi akses foto ke atasan bidang/tim hanya karena `wfh.monitoring.view`
+  (keputusan desain sengaja lebih sempit dari tanda tangan).
+- Menghapus/mengubah test yang gagal agar hijau, atau mengklaim angka performa
+  yang belum diukur.
+- Meng-commit secret, `.env`, `vendor/`, fixture probe, atau build artifact.
 
 ## Success Criteria
 
-Lihat "Success =" pada Objective. Ringkasannya: ≤600 px di dua jalur upload,
-format sumber terjaga termasuk alpha PNG, kontrak PDF tidak berubah, trim
-full-resolution dengan goresan off-grid utuh (target < 60 ms dibatalkan
-karena mengorbankan kebenaran), pixel bomb ditolak 422, command aman dan
-jujur, suite penuh + Pint hijau, ledger terisi.
+Lihat daftar S1–S7 pada Objective. Ringkasan eksekutif: foto profil opsional
+dapat diatur dan tampil dengan aman; kontrak API dan UI sinkron; riset WebP
+menghasilkan rekomendasi tertulis tanpa mengubah format tersimpan; semua gate
+teknis dan smoke browser lulus.
 
 ## Open Questions
 
-Tidak ada. Keputusan owner: format sumber dipertahankan tanpa paksaan JPEG;
-command migrasi terpisah setelah `media:migrate-private`; grid scan 4 px
-dibatalkan pada ship review #26 karena menghilangkan goresan off-grid —
-trim kembali ke pemindaian tiap piksel.
+Tidak ada yang menghalangi implementasi. Keputusan yang sudah ditetapkan:
+akses foto orang lain hanya self/`user.manage`; ambang kualitas WebP seperti
+tercantum di atas; runtime yang diuji Docker GD/dompdf + Chromium, dengan
+WebView/Safari lama dicatat sebagai keterbatasan. Migrasi format memerlukan
+persetujuan terpisah setelah riset.

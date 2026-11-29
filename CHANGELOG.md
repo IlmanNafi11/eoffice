@@ -5,6 +5,23 @@ Rilis internal dibatasi oleh modul; lihat `SPEC-*.md` untuk kontrak tiap modul.
 
 ## [Unreleased]
 
+### Added (2026-11-29 — profile-photo + webp-evaluation)
+- Modul **`profile-photo`**: pengguna dapat mengunggah, mengganti, dan
+  menghapus foto profil dari halaman profil; gambar disimpan privat di disk
+  `local`, diturunkan ke sisi terpanjang 256 px tanpa mengubah format sumber,
+  dan dibaca lewat `GET /api/profile-photos/{user}` ber-otorisasi (self atau
+  `user.manage`, `no-store`). `UserResource` mengirim `photo_url` hanya untuk
+  viewer yang berhak; header menampilkan foto dengan fallback inisial.
+- Kontrak API `postman/specs/openapi.yaml` v6.15.0 mendokumentasikan
+  `POST|DELETE /api/profile/photo` dan `GET /api/profile-photos/{user}`.
+- Modul **`webp-evaluation`**: `WEBP-RESEARCH.md` memuat pengukuran ukuran,
+  encode, PSNR, alpha, dan render PDF untuk empat fixture; rekomendasi akhir
+  **JANGAN** mengubah format tersimpan. Ringkasan ada di `PERF-LEDGER.md`.
+- Bukti: PHPUnit 1109 tests / 3531 assertions OK (2 deprecations), Pint clean,
+  typecheck + build hijau; Vitest 957/959 dengan 2 timeout pre-existing
+  `ChangePackageFormPage` (42/42 lolos isolasi); smoke browser unggah PNG →
+  blob 256 px lalu hapus → fallback inisial (lihat `CAPABILITY-MAP.md`).
+
 ### Fixed (full-stack, 2026-11-28 — tuntas temuan ship review #27)
 - `is_leader` pada `/api/admin/organization/teams/{id}` kini benar: resource
   detail menyuntikkan `leader_id` ke baris anggota, sama seperti endpoint
