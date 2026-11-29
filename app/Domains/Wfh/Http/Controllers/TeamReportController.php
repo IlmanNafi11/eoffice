@@ -13,6 +13,7 @@ use App\Models\Team;
 use App\Support\Constants\WfhReportStatus;
 use App\Support\Http\ApiResponse;
 use App\Support\Http\Concerns\ClampsPerPage;
+use App\Support\Http\Concerns\SortsLists;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Http\JsonResponse;
@@ -25,6 +26,7 @@ class TeamReportController extends Controller
     use AuthorizesRequests;
     use ClampsPerPage;
     use EnsuresSameField;
+    use SortsLists;
 
     public function __construct(
         private TeamReportStateMachine $stateMachine,
@@ -47,6 +49,10 @@ class TeamReportController extends Controller
             // (ship review #22). An unknown id now yields an empty page, the
             // same answer every role gets for a team outside its scope.
             'team_id' => ['nullable', 'integer'],
+            // Silent-fallback sort params (SPEC sort-by): whitelist lives in
+            // the resolver, not in validation — bad values never 422.
+            'sort' => ['nullable', 'string'],
+            'direction' => ['nullable', 'string'],
         ]);
 
         $user = $request->user();
@@ -68,10 +74,13 @@ class TeamReportController extends Controller
                 ->when($filters['team_id'] ?? null, fn ($q, $v) => $q->where('team_id', $v));
         };
 
+        $sort = self::resolveSort($request, ['report_date'], 'report_date', 'desc');
+
         $reports = $this->teamReportScope
             ->applyTo(WfhTeamReport::with(['team', 'creator', 'supervisor']), $user)
             ->where($applyFilters)
-            ->orderByDesc('report_date')
+            ->orderBy($sort['sort'], $sort['direction'])
+            ->orderBy('id')
             ->paginate($perPage);
 
         return ApiResponse::paginated($reports, TeamReportResource::class);
