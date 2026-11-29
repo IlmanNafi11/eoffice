@@ -12,13 +12,14 @@
  * - Saat `user` belum termuat, header menampilkan tombol "Keluar" polos
  *   (bukan dropdown) tanpa crash.
  */
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Mock } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Provider } from "react-redux";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import type { AuthUser } from "@/api/types";
+import type { AxiosResponse, InternalAxiosRequestConfig } from "axios";
 
 vi.mock("@/api/auth", () => ({
   login: vi.fn(),
@@ -35,8 +36,67 @@ import { AppShell } from "@/components/layout/AppShell";
 import { ProtectedRoute } from "@/components/layout/ProtectedRoute";
 import { makeStore } from "@/store";
 import { selectToken, selectUser, setToken, setUser } from "@/store/authSlice";
-import { AUTH_TOKEN_KEY } from "@/api/client";
+import { AUTH_TOKEN_KEY, httpClient } from "@/api/client";
 
+
+/** Foto avatar memakai hook object URL ber-otorisasi nyata — adapter axios
+ * diganti supaya test membuktikan request bearer + blob, bukan mock hook. */
+const originalAdapter = httpClient.defaults.adapter;
+const originalCreateObjectURL = URL.createObjectURL;
+const originalRevokeObjectURL = URL.revokeObjectURL;
+const photoRequests: Array<{ url?: string; authorization?: string }> = [];
+let photoResponse: "ok" | "fail" = "ok";
+
+/** jsdom tidak memuat blob: nyata — Radix AvatarImage butuh event load/error. */
+const nativeImage = window.Image;
+function stubImageLoad(fails: boolean) {
+  window.Image = class extends nativeImage {
+    constructor() {
+      super();
+      queueMicrotask(() => {
+        if (fails) {
+          this.dispatchEvent(new Event("error"));
+        } else {
+          Object.defineProperty(this, "complete", { value: true, configurable: true });
+          Object.defineProperty(this, "naturalWidth", { value: 32, configurable: true });
+          this.dispatchEvent(new Event("load"));
+        }
+      });
+    }
+  };
+}
+
+function photoAdapter(config: InternalAxiosRequestConfig) {
+  photoRequests.push({
+    url: config.url,
+    authorization: String(config.headers.Authorization ?? ""),
+  });
+  const response = {
+    status: photoResponse === "ok" ? 200 : 404,
+    statusText: photoResponse === "ok" ? "OK" : "Not Found",
+    data: photoResponse === "ok" ? new Blob(["png"], { type: "image/png" }) : undefined,
+    headers: {},
+    config,
+  } as AxiosResponse;
+  if (photoResponse === "ok") return Promise.resolve(response);
+  return Promise.reject(new Error("photo fetch failed"));
+}
+
+beforeEach(() => {
+  photoRequests.length = 0;
+  photoResponse = "ok";
+  stubImageLoad(false);
+  URL.createObjectURL = vi.fn(() => "blob:header-photo");
+  URL.revokeObjectURL = vi.fn();
+  httpClient.defaults.adapter = photoAdapter;
+});
+
+afterEach(() => {
+  URL.createObjectURL = originalCreateObjectURL;
+  URL.revokeObjectURL = originalRevokeObjectURL;
+  httpClient.defaults.adapter = originalAdapter;
+  window.Image = nativeImage;
+});
 const mockedLogout = authApi.logout as unknown as Mock;
 
 /**
@@ -273,6 +333,53 @@ describe("AppShell — Header", () => {
   });
 });
 
+
+describe("AppShell — Header avatar foto profil (T9)", () => {
+  it("menampilkan foto di trigger saat fetch ber-otorisasi berhasil", async () => {
+    const user = userWith(["staf"], STAF_PERMISSIONS);
+    renderShell({ ...user, photo_url: "/api/profile-photos/1" });
+
+    const photo = await screen.findByRole("img", { name: /foto profil/i });
+    expect(photo.getAttribute("src")).toBe("blob:header-photo");
+    expect(photo.closest('[data-testid="user-menu"]')).toBeTruthy();
+    expect(photoRequests[0]?.url).toBe("/api/profile-photos/1");
+    expect(photoRequests[0]?.authorization).toContain("Bearer tok-shell");
+  });
+
+  it("fallback inisial tetap tampil saat fetch foto gagal", async () => {
+    photoResponse = "fail";
+    stubImageLoad(true);
+    const user = userWith(["staf"], STAF_PERMISSIONS);
+    renderShell({ ...user, photo_url: "/api/profile-photos/1" });
+
+    await waitFor(() => expect(photoRequests).toHaveLength(1));
+    expect(screen.queryByRole("img", { name: /foto profil/i })).toBeNull();
+    expect(screen.getByText("BS")).toBeTruthy();
+  });
+
+  it("tanpa photo_url tidak mengambil foto dan tetap memakai inisial", async () => {
+    renderShell(userWith(["staf"], STAF_PERMISSIONS));
+
+    expect(photoRequests).toHaveLength(0);
+    expect(screen.getByText("BS")).toBeTruthy();
+    expect(screen.queryByRole("img", { name: /foto profil/i })).toBeNull();
+  });
+
+  it("dropdown dan logout tetap bekerja saat foto tampil", async () => {
+    mockedLogout.mockResolvedValueOnce(undefined);
+    const store = renderShell({
+      ...userWith(["staf"], STAF_PERMISSIONS),
+      photo_url: "/api/profile-photos/1",
+    });
+
+    await screen.findByRole("img", { name: /foto profil/i });
+    await userEvent.click(screen.getByTestId("user-menu"));
+    await userEvent.click(screen.getByRole("menuitem", { name: /keluar/i }));
+
+    expect(mockedLogout).toHaveBeenCalledTimes(1);
+    expect(selectToken(store.getState())).toBeNull();
+  });
+});
 describe("AppShell — Header logout spinner (T7b)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
