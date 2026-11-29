@@ -13,6 +13,7 @@ use App\Support\Constants\WfhReportStatus;
 use App\Support\Dates\DateRangeHelper;
 use App\Support\Http\ApiResponse;
 use App\Support\Http\Concerns\ClampsPerPage;
+use App\Support\Http\Concerns\SortsLists;
 use App\Support\Media\AttendancePhotoResize;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\QueryException;
@@ -30,6 +31,7 @@ class ReportController extends Controller
     use AuthorizesRequests;
     use ClampsPerPage;
     use EnsuresSameField;
+    use SortsLists;
 
     public function __construct(
         private WfhRepositoryInterface $wfhRepository,
@@ -43,12 +45,16 @@ class ReportController extends Controller
             'month' => ['nullable', 'date_format:Y-m'],
             'date_from' => ['nullable', 'date'],
             'date_to' => ['nullable', 'date'],
+            'sort' => ['nullable', 'string'],
+            'direction' => ['nullable', 'string'],
         ]);
 
         $perPage = self::perPage($request);
-        $bounds = DateRangeHelper::fromRequest($request);
 
-        $reports = $this->wfhRepository->paginateReportsForUser($request->user()->id, $perPage, $bounds);
+        $filters = DateRangeHelper::fromRequest($request)
+            + self::resolveSort($request, self::SORTABLE_COLUMNS, 'report_date', 'desc');
+
+        $reports = $this->wfhRepository->paginateReportsForUser($request->user()->id, $perPage, $filters);
 
         return $this->paginatedReportResponse($reports);
     }
@@ -66,6 +72,8 @@ class ReportController extends Controller
             // Postgres as a bigint cast and 500s (22P02). Ship review SEC-01.
             'status' => ['nullable', Rule::in(WfhReportStatus::ALL)],
             'team_id' => ['nullable', 'integer', 'exists:teams,id'],
+            'sort' => ['nullable', 'string'],
+            'direction' => ['nullable', 'string'],
         ]);
 
         // Eager-load the actor's team.field so the scope lookup below is not a
@@ -88,12 +96,16 @@ class ReportController extends Controller
             'team_id' => $request->input('team_id'),
             'date_from' => $bounds['date_from'],
             'date_to' => $bounds['date_to'],
-        ], fn ($value) => $value !== null && $value !== '');
+        ], fn ($value) => $value !== null && $value !== '')
+            + self::resolveSort($request, self::SORTABLE_COLUMNS, 'report_date', 'desc');
 
         $reports = $this->wfhRepository->paginateAllReports($perPage, $filters);
 
         return $this->paginatedReportResponse($reports);
     }
+
+    /** Columns the report lists may be ordered by (SPEC sort-by whitelist). */
+    private const SORTABLE_COLUMNS = ['report_date', 'status'];
 
     private function paginatedReportResponse(LengthAwarePaginator $reports): JsonResponse
     {

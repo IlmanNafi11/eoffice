@@ -57,7 +57,7 @@ class EloquentWfhRepository extends EloquentRepository implements WfhRepositoryI
 
         $this->applyDateRangeFilter($query, $filters);
 
-        return $query->orderBy('report_date', 'desc')->paginate($perPage);
+        return $this->applySort($query, $filters)->paginate($perPage);
     }
 
     public function paginateAllReports(int $perPage = 15, array $filters = []): LengthAwarePaginator
@@ -82,7 +82,7 @@ class EloquentWfhRepository extends EloquentRepository implements WfhRepositoryI
             });
         }
 
-        return $query->orderBy('report_date', 'desc')->paginate($perPage);
+        return $this->applySort($query, $filters)->paginate($perPage);
     }
 
     private function applyDateRangeFilter($query, array $filters): void
@@ -94,6 +94,17 @@ class EloquentWfhRepository extends EloquentRepository implements WfhRepositoryI
         if (! empty($filters['date_to'])) {
             $query->where('report_date', '<=', $filters['date_to']);
         }
+    }
+
+    /**
+     * Ordering from the controller-resolved sort pair plus an `id`
+     * tie-breaker so reports sharing a `report_date` stay stable across pages.
+     */
+    private function applySort($query, array $filters)
+    {
+        return $query
+            ->orderBy($filters['sort'] ?? 'report_date', $filters['direction'] ?? 'desc')
+            ->orderBy('id');
     }
 
     /**
