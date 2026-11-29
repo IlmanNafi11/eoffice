@@ -34,8 +34,9 @@ import {
   selectWfhTeamListMeta,
   selectWfhTeamListQuery,
   selectWfhTeamActionError,
-  fetchWfhTeamReportDetail,
   setTeamListQuery,
+  fetchWfhTeamReportDetail,
+  setTeamListSort,
   selectWfhTeamDetail,
 } from "@/store/wfhTeamSlice";
 import { makeStore } from "@/store";
@@ -131,6 +132,22 @@ describe("wfhTeamSlice — fetch list", () => {
 
     expect(selectWfhTeamListQuery(store.getState())).toEqual({});
   });
+  /** Sort-by Task 12: header tabel mengganti sort tanpa menghapus filter
+   *  aktif, dan pagination kembali ke halaman 1. */
+  it("setTeamListSort merge sort/direction ke query aktif + reset halaman 1", () => {
+    const store = makeStore();
+    store.dispatch(setTeamListQuery({ status: "pending", date_from: "2026-08-01", page: 3 }));
+    store.dispatch(setTeamListSort({ sort: "report_date", direction: "asc" }));
+
+    expect(selectWfhTeamListQuery(store.getState())).toEqual({
+      status: "pending",
+      date_from: "2026-08-01",
+      sort: "report_date",
+      direction: "asc",
+      page: 1,
+    });
+  });
+
 
   it("fetchWfhTeamReports gagal men-set status failed + error", async () => {
     mockedList.mockRejectedValueOnce(

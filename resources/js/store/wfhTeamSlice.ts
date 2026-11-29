@@ -233,6 +233,14 @@ const slice = createSlice({
     setTeamListQuery(state, action: PayloadAction<ListTeamReportsQuery>) {
       state.list.query = { ...action.payload };
     },
+    /** Ganti kolom/arah sort dari header tabel → merge filter aktif,
+     *  selalu kembali ke halaman 1. */
+    setTeamListSort(
+      state,
+      action: PayloadAction<{ sort: string; direction: "asc" | "desc" }>,
+    ) {
+      state.list.query = { ...state.list.query, ...action.payload, page: 1 };
+    },
     /** Buang pesan mutasi lama (dipanggil saat dialog create dibuka ulang). */
     clearWfhTeamActionError(state) {
       state.list.actionError = null;
@@ -317,7 +325,7 @@ const slice = createSlice({
  * (ship#17: `openCreate` mereset pilihan form, bukan `actionError` redux). */
 export const clearWfhTeamActionError = slice.actions.clearWfhTeamActionError;
 
-export const { setTeamListQuery } = slice.actions;
+export const { setTeamListQuery, setTeamListSort } = slice.actions;
 
 export const selectWfhTeamDetail = (state: WithWfhTeam): WfhTeamDetailState =>
   state.wfhTeam.detail;

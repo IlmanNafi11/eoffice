@@ -66,6 +66,7 @@ import {
 import { Pagination } from "@/components/wfh/pagination";
 import { WfhStatusBadge } from "@/components/wfh/status-badge";
 import { downloadBlob } from "@/components/wfh/pdf-download";
+import { SortableTh } from "@/components/ui/sortable-th";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   approveWfhTeamReport,
@@ -74,6 +75,7 @@ import {
   fetchWfhTeamReports,
   rejectWfhTeamReport,
   setTeamListQuery,
+  setTeamListSort,
   selectWfhTeamActionError,
   selectWfhTeamList,
   selectWfhTeamListItems,
@@ -259,6 +261,7 @@ export function TeamReportsPage() {
         ...(query.team_id !== undefined ? { team_id: query.team_id } : {}),
         ...(query.date_from !== undefined ? { date_from: query.date_from } : {}),
         ...(query.date_to !== undefined ? { date_to: query.date_to } : {}),
+        ...(query.sort !== undefined ? { sort: query.sort, direction: query.direction } : {}),
         page,
       }),
     );
@@ -274,6 +277,7 @@ export function TeamReportsPage() {
         ...(query.team_id !== undefined ? { team_id: query.team_id } : {}),
         ...(query.date_from !== undefined ? { date_from: query.date_from } : {}),
         ...(query.date_to !== undefined ? { date_to: query.date_to } : {}),
+        ...(query.sort !== undefined ? { sort: query.sort, direction: query.direction } : {}),
         ...(Number.isFinite(n) ? { per_page: n } : {}),
         page: 1,
       }),
@@ -295,6 +299,7 @@ export function TeamReportsPage() {
       ...(filterTeamId ? { team_id: Number(filterTeamId) } : {}),
       ...(dateFrom ? { date_from: dateFrom } : {}),
       ...(dateTo ? { date_to: dateTo } : {}),
+      ...(query.sort !== undefined ? { sort: query.sort, direction: query.direction } : {}),
       page: 1,
     };
     // REPLACE, bukan merge (ship #23): kontrol per halaman kembali ke default,
@@ -305,6 +310,24 @@ export function TeamReportsPage() {
     dispatch(fetchWfhTeamReports(nextQuery));
   }
 
+
+  /** Klik header kolom: kolom baru → asc; kolom aktif → toggle arah. Selalu halaman 1. */
+  function applySort(column: string) {
+    const direction =
+      query.sort === column && query.direction === "asc" ? "desc" : "asc";
+    dispatch(setTeamListSort({ sort: column, direction }));
+    dispatch(
+      fetchWfhTeamReports({
+        ...(query.status !== undefined ? { status: query.status } : {}),
+        ...(query.team_id !== undefined ? { team_id: query.team_id } : {}),
+        ...(query.date_from !== undefined ? { date_from: query.date_from } : {}),
+        ...(query.date_to !== undefined ? { date_to: query.date_to } : {}),
+        sort: column,
+        direction,
+        page: 1,
+      }),
+    );
+  }
   const canExportPdf = can(user, "wfh.report.export_pdf");
 
   const perPageSelect = (
@@ -482,7 +505,14 @@ export function TeamReportsPage() {
                   <thead>
                     <tr className="border-b border-border text-left text-muted-foreground">
                       <th className="py-2 pr-4 font-medium">Tim</th>
-                      <th className="py-2 pr-4 font-medium">Tanggal</th>
+                      <SortableTh
+                        label="Tanggal"
+                        column="report_date"
+                        sort={query.sort}
+                        direction={query.direction}
+                        onSort={applySort}
+                        className="py-2 pr-4 font-medium"
+                      />
                       <th className="py-2 pr-4 font-medium">Pembuat</th>
                       <th className="py-2 font-medium">Status</th>
                       <th className="py-2 font-medium">Aksi</th>

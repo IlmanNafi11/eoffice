@@ -1028,3 +1028,119 @@ describe("TeamReportsPage — dropdown aksi tunggal per baris", () => {
     expect(screen.queryByRole("menuitem", { name: /unduh pdf/i })).toBeNull();
   });
 });
+
+describe("TeamReportsPage — sort kolom (Task 12)", () => {
+  it("klik header Tanggal → refetch report_date asc + aria-sort ascending", async () => {
+    renderPage();
+    await screen.findByTestId("team-report-row-1");
+    mockedList.mockClear();
+
+    await userEvent.click(screen.getByRole("button", { name: /^tanggal$/i }));
+
+    await waitFor(() => {
+      expect(mockedList).toHaveBeenLastCalledWith({
+        sort: "report_date",
+        direction: "asc",
+        page: 1,
+      });
+    });
+    const header = screen.getByRole("columnheader", { name: /^tanggal/i });
+    expect(header.getAttribute("aria-sort")).toBe("ascending");
+  });
+
+  it("klik header aktif men-toggle arah ke desc", async () => {
+    renderPage();
+    await screen.findByTestId("team-report-row-1");
+
+    await userEvent.click(screen.getByRole("button", { name: /^tanggal$/i }));
+    await waitFor(() => {
+      expect(mockedList).toHaveBeenLastCalledWith({
+        sort: "report_date",
+        direction: "asc",
+        page: 1,
+      });
+    });
+
+    await userEvent.click(screen.getByRole("button", { name: /^tanggal$/i }));
+    await waitFor(() => {
+      expect(mockedList).toHaveBeenLastCalledWith({
+        sort: "report_date",
+        direction: "desc",
+        page: 1,
+      });
+    });
+  });
+
+  it("sort dari halaman 2 → page 1 dengan filter aktif; Terapkan membawa sort", async () => {
+    renderPage();
+    await screen.findByTestId("team-report-row-1");
+
+    await openFilter();
+    await pickSelect("Status", "pending");
+    await userEvent.click(screen.getByRole("button", { name: /terapkan/i }));
+    await waitFor(() => {
+      expect(mockedList).toHaveBeenLastCalledWith({ status: "pending", page: 1 });
+    });
+
+    await userEvent.click(pageButton("Berikutnya"));
+    await waitFor(() => {
+      expect(mockedList).toHaveBeenLastCalledWith({ status: "pending", page: 2 });
+    });
+
+    await userEvent.click(screen.getByRole("button", { name: /^tanggal$/i }));
+    await waitFor(() => {
+      expect(mockedList).toHaveBeenLastCalledWith({
+        status: "pending",
+        sort: "report_date",
+        direction: "asc",
+        page: 1,
+      });
+    });
+
+    // Filter baru tetap membawa sort aktif (applyFilter me-REPLACE query).
+    await openFilter();
+    await pickSelect("Status", "approved");
+    await userEvent.click(screen.getByRole("button", { name: /terapkan/i }));
+    await waitFor(() => {
+      expect(mockedList).toHaveBeenLastCalledWith({
+        status: "approved",
+        sort: "report_date",
+        direction: "asc",
+        page: 1,
+      });
+    });
+  });
+
+  it("pagination dan per-page membawa sort aktif", async () => {
+    renderPage();
+    await screen.findByTestId("team-report-row-1");
+
+    await userEvent.click(screen.getByRole("button", { name: /^tanggal$/i }));
+    await waitFor(() => {
+      expect(mockedList).toHaveBeenLastCalledWith({
+        sort: "report_date",
+        direction: "asc",
+        page: 1,
+      });
+    });
+
+    await userEvent.click(pageButton("Berikutnya"));
+    await waitFor(() => {
+      expect(mockedList).toHaveBeenLastCalledWith({
+        sort: "report_date",
+        direction: "asc",
+        page: 2,
+      });
+    });
+
+    await pickSelect(/per halaman/i, "25");
+    await waitFor(() => {
+      expect(mockedList).toHaveBeenLastCalledWith({
+        sort: "report_date",
+        direction: "asc",
+        per_page: 25,
+        page: 1,
+      });
+    });
+  });
+});
