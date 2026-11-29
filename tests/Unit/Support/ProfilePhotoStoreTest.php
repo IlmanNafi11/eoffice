@@ -90,6 +90,47 @@ class ProfilePhotoStoreTest extends TestCase
         ProfilePhotoStore::store($file, 9);
     }
 
+    public function test_store_rejects_truncated_header_before_gd_decode(): void
+    {
+        Storage::fake('local');
+        $bytes = "\x89PNG\r\n\x1a\n"
+            .pack('N', 13).'IHDR'
+            .pack('NNCCCCC', 2, 2, 8, 6, 0, 0, 0)
+            .pack('N', 0);
+        $file = UploadedFile::fake()->createWithContent('truncated.png', $bytes);
+
+        try {
+            ProfilePhotoStore::store($file, 7);
+            $this->fail('Truncated PNG must be rejected.');
+        } catch (\InvalidArgumentException $e) {
+            $this->assertSame('Format foto profil tidak didukung.', $e->getMessage());
+        }
+
+        $this->assertSame([], Storage::disk('local')->files('profile-photos'));
+    }
+
+    public function test_store_keeps_small_images_at_original_size(): void
+    {
+        Storage::fake('local');
+        $file = $this->photo(64, 32, 'png');
+
+        $path = ProfilePhotoStore::store($file, 7);
+        $info = getimagesizefromstring(Storage::disk('local')->get($path));
+
+        $this->assertSame([64, 32], [$info[0], $info[1]]);
+    }
+
+    public function test_store_preserves_aspect_ratio_when_downscaling(): void
+    {
+        Storage::fake('local');
+        $file = $this->photo(400, 200, 'jpg');
+
+        $path = ProfilePhotoStore::store($file, 7);
+        $info = getimagesizefromstring(Storage::disk('local')->get($path));
+
+        $this->assertSame([256, 128], [$info[0], $info[1]]);
+    }
+
     private function photo(int $width, int $height, string $extension): UploadedFile
     {
         $gd = imagecreatetruecolor($width, $height);

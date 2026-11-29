@@ -43,4 +43,31 @@ class ProfilePhotoPathTest extends TestCase
             ProfilePhotoPath::urlFor(1, 'profile-photos/1-abc.png'),
         );
     }
+
+    public function test_resolve_rejects_symlinks_that_escape_the_disk_root(): void
+    {
+        $relative = 'profile-photos/escape.png';
+        $absolute = Storage::disk('local')->path($relative);
+        if (! is_dir(dirname($absolute))) {
+            mkdir(dirname($absolute), 0777, true);
+        }
+        $outside = tempnam(sys_get_temp_dir(), 'photo-escape');
+        file_put_contents($outside, 'RAHASIA');
+        symlink($outside, $absolute);
+
+        try {
+            $this->assertSame('', ProfilePhotoPath::resolve($relative));
+            $this->assertFalse(ProfilePhotoPath::exists($relative));
+        } finally {
+            @unlink($absolute);
+            @unlink($outside);
+        }
+    }
+
+    public function test_scoped_only_accepts_paths_inside_the_photo_directory(): void
+    {
+        $this->assertTrue(ProfilePhotoPath::scoped('profile-photos/1-abc.png', 'profile-photos'));
+        $this->assertFalse(ProfilePhotoPath::scoped('signatures/1-abc.png', 'profile-photos'));
+        $this->assertFalse(ProfilePhotoPath::scoped('profile-photos/../../.env', 'profile-photos'));
+    }
 }

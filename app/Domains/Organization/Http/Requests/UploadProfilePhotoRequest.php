@@ -26,9 +26,20 @@ class UploadProfilePhotoRequest extends FormRequest
                         return;
                     }
 
-                    $info = @getimagesizefromstring((string) file_get_contents($value->getRealPath()));
+                    $info = @getimagesize($value->getRealPath());
 
-                    if (! is_array($info)) {
+                    // `getimagesize()` can return a header-only array
+                    // (signature + IHDR, no IDAT) for truncated images.
+                    // Without complete offsets the dimension checks below
+                    // silently pass and GD later throws → 500. Reject here.
+                    if (
+                        ! is_array($info)
+                        || ! isset($info[0], $info[1], $info['mime'])
+                        || ! is_int($info[0]) || ! is_int($info[1])
+                        || $info[0] < 1 || $info[1] < 1
+                    ) {
+                        $fail('Format foto profil tidak didukung.');
+
                         return;
                     }
 
@@ -40,10 +51,7 @@ class UploadProfilePhotoRequest extends FormRequest
 
                     if ($info[0] > 2000 || $info[1] > 2000) {
                         $fail('Dimensi gambar maksimal 2000x2000 pixel.');
-
-                        return;
                     }
-
                 },
             ],
         ];

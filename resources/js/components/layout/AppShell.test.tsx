@@ -42,10 +42,11 @@ import { AUTH_TOKEN_KEY, httpClient } from "@/api/client";
 /** Foto avatar memakai hook object URL ber-otorisasi nyata — adapter axios
  * diganti supaya test membuktikan request bearer + blob, bukan mock hook. */
 const originalAdapter = httpClient.defaults.adapter;
-const originalCreateObjectURL = URL.createObjectURL;
-const originalRevokeObjectURL = URL.revokeObjectURL;
+const createObjectUrl = vi.spyOn(URL, "createObjectURL");
+const revokeObjectUrl = vi.spyOn(URL, "revokeObjectURL");
 const photoRequests: Array<{ url?: string; authorization?: string }> = [];
 let photoResponse: "ok" | "fail" = "ok";
+let photoUrlSequence = 0;
 
 /** jsdom tidak memuat blob: nyata — Radix AvatarImage butuh event load/error. */
 const nativeImage = window.Image;
@@ -71,6 +72,8 @@ function photoAdapter(config: InternalAxiosRequestConfig) {
     url: config.url,
     authorization: String(config.headers.Authorization ?? ""),
   });
+  const url = `blob:header-photo-${++photoUrlSequence}`;
+  createObjectUrl.mockImplementation(() => url);
   const response = {
     status: photoResponse === "ok" ? 200 : 404,
     statusText: photoResponse === "ok" ? "OK" : "Not Found",
@@ -85,15 +88,14 @@ function photoAdapter(config: InternalAxiosRequestConfig) {
 beforeEach(() => {
   photoRequests.length = 0;
   photoResponse = "ok";
+  photoUrlSequence = 0;
   stubImageLoad(false);
-  URL.createObjectURL = vi.fn(() => "blob:header-photo");
-  URL.revokeObjectURL = vi.fn();
+  createObjectUrl.mockReset();
+  revokeObjectUrl.mockReset();
   httpClient.defaults.adapter = photoAdapter;
 });
 
 afterEach(() => {
-  URL.createObjectURL = originalCreateObjectURL;
-  URL.revokeObjectURL = originalRevokeObjectURL;
   httpClient.defaults.adapter = originalAdapter;
   window.Image = nativeImage;
 });
@@ -340,7 +342,7 @@ describe("AppShell — Header avatar foto profil (T9)", () => {
     renderShell({ ...user, photo_url: "/api/profile-photos/1" });
 
     const photo = await screen.findByRole("img", { name: /foto profil/i });
-    expect(photo.getAttribute("src")).toBe("blob:header-photo");
+    expect(photo.getAttribute("src")).toBe("blob:header-photo-1");
     expect(photo.closest('[data-testid="user-menu"]')).toBeTruthy();
     expect(photoRequests[0]?.url).toBe("/api/profile-photos/1");
     expect(photoRequests[0]?.authorization).toContain("Bearer tok-shell");
@@ -378,6 +380,25 @@ describe("AppShell — Header avatar foto profil (T9)", () => {
 
     expect(mockedLogout).toHaveBeenCalledTimes(1);
     expect(selectToken(store.getState())).toBeNull();
+  });
+
+  it("mengganti avatar saat Redux user mendapat photo_url baru dan me-revoke URL lama", async () => {
+    const store = renderShell({
+      ...userWith(["staf"], STAF_PERMISSIONS),
+      photo_url: "/api/profile-photos/1",
+    });
+    const first = await screen.findByRole("img", { name: /foto profil/i });
+    expect(first.getAttribute("src")).toBe("blob:header-photo-1");
+
+    store.dispatch(setUser({
+      ...userWith(["staf"], STAF_PERMISSIONS),
+      photo_url: "/api/profile-photos/2",
+    }));
+
+    const second = await screen.findByRole("img", { name: /foto profil/i });
+    await waitFor(() => expect(second.getAttribute("src")).toBe("blob:header-photo-2"));
+    expect(photoRequests[1]?.url).toBe("/api/profile-photos/2");
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:header-photo-1");
   });
 });
 describe("AppShell — Header logout spinner (T7b)", () => {

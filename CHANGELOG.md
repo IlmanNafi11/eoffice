@@ -5,6 +5,26 @@ Rilis internal dibatasi oleh modul; lihat `SPEC-*.md` untuk kontrak tiap modul.
 
 ## [Unreleased]
 
+### Fixed (full-stack, 2026-11-29 — tuntas temuan ship review #28)
+- Unggah dengan header gambar terpotong/rusak kini ditolak 422 dengan pesan
+  domain, bukan 500: validasi dan `ProfilePhotoStore` memeriksa dimensi lengkap
+  sebelum GD decoding, dan `InvalidArgumentException` dipetakan ke 422.
+- `ProfilePhotoPath` kini memverifikasi `realpath()` di bawah disk privat dan
+  menolak symlink yang keluar dari root; hapus foto hanya menerima path
+  berskema `profile-photos/`, sehingga baris yang dimanipulasi tidak bisa
+  membaca atau menghapus berkas di direktori lain.
+- Upload foto profil punya pembatas khusus 10/menit per user dan kuota 10
+  berkas; `Content-Type` stream ditentukan dari ekstensi tersimpan.
+- Penghapusan akun kini menghapus berkas foto/tanda tangan privat;
+  `profile-photos:prune` membersihkan berkas yatim. Gagal replace/delete DB
+  tidak lagi meninggalkan berkas yatim atau pointer ke berkas terhapus.
+- Race Redux foto profil tidak lagi menimpa edit profil bersamaan; hook object
+  URL membatalkan fetch usang, validasi WebP tidak bergantung identitas objek,
+  dan kontrak OpenAPI diperbarui ke v6.15.1.
+- Bukti tambahan: test REGRED untuk 500 gambar rusak, symlink, traversal,
+  kuota/throttle, erasure, kompensasi gagal, JPEG/WebP, ratio, dan race FE;
+  seluruh gate hijau setelah perbaikan.
+
 ### Added (2026-11-29 — profile-photo + webp-evaluation)
 - Modul **`profile-photo`**: pengguna dapat mengunggah, mengganti, dan
   menghapus foto profil dari halaman profil; gambar disimpan privat di disk
@@ -12,7 +32,7 @@ Rilis internal dibatasi oleh modul; lihat `SPEC-*.md` untuk kontrak tiap modul.
   dan dibaca lewat `GET /api/profile-photos/{user}` ber-otorisasi (self atau
   `user.manage`, `no-store`). `UserResource` mengirim `photo_url` hanya untuk
   viewer yang berhak; header menampilkan foto dengan fallback inisial.
-- Kontrak API `postman/specs/openapi.yaml` v6.15.0 mendokumentasikan
+- Kontrak API `postman/specs/openapi.yaml` v6.15.1 mendokumentasikan
   `POST|DELETE /api/profile/photo` dan `GET /api/profile-photos/{user}`.
 - Modul **`webp-evaluation`**: `WEBP-RESEARCH.md` memuat pengukuran ukuran,
   encode, PSNR, alpha, dan render PDF untuk empat fixture; rekomendasi akhir

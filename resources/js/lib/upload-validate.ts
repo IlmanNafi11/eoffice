@@ -49,16 +49,41 @@ export const ATTACHMENT_RULE: UploadRule = {
   maxCount: 10,
   label: "Lampiran",
 };
+/**
+ * Pemetaan MIME → ekstensi dan label tampilan. Sumber kebenaran allowlist
+ * adalah `rule.mimeTypes`; keduanya diturunkan dari sana, bukan dari
+ * identitas objek rule (salinan `{...PROFILE_PHOTO_RULE}` harus tetap valid).
+ */
+const MIME_DETAILS: Record<string, { extensions: string[]; displayName: string }> = {
+  "image/jpeg": { extensions: ["jpg", "jpeg"], displayName: "JPG, JPEG" },
+  "image/png": { extensions: ["png"], displayName: "PNG" },
+  "image/webp": { extensions: ["webp"], displayName: "WebP" },
+};
 
-const ACCEPTED_EXTENSIONS: Record<string, true> = {
-  png: true,
-  jpg: true,
-  jpeg: true,
-};
-const PROFILE_PHOTO_EXTENSIONS: Record<string, true> = {
-  ...ACCEPTED_EXTENSIONS,
-  webp: true,
-};
+function allowedExtensions(rule: UploadRule): Record<string, true> {
+  const allowed: Record<string, true> = {};
+  for (const mime of rule.mimeTypes) {
+    for (const ext of MIME_DETAILS[mime.toLowerCase()]?.extensions ?? []) {
+      allowed[ext] = true;
+    }
+  }
+  return allowed;
+}
+
+function formatLabel(rule: UploadRule): string {
+  const names = rule.mimeTypes.map((mime) => MIME_DETAILS[mime.toLowerCase()]?.displayName)
+    .filter((name): name is string => name !== undefined);
+  // Pesan warisan bergantung pada konvensi JPG/JPEG/PNG (bukan urutan MIME
+  // di rule) — normalkan sebelum merangkai supaya teksnya identik.
+  const jpeg = names.includes("JPG, JPEG");
+  const png = names.includes("PNG");
+  const webp = names.includes("WebP");
+  if (jpeg && png && !webp) return "JPG, JPEG, atau PNG";
+  if (jpeg && png && webp) return "JPG, JPEG, PNG, atau WebP";
+  if (names.length === 0) return "";
+  if (names.length === 1) return names[0]!;
+  return `${names.slice(0, -1).join(", ")}, atau ${names.at(-1)}`;
+}
 
 /** MB untuk pesan (`maxBytes` selalu kelipatan MB di rule yang ada). */
 function maxMb(maxBytes: number): number {
@@ -82,13 +107,12 @@ export function validateUploads(files: File[], rule: UploadRule): string | null 
   if (rule.maxCount !== undefined && files.length > rule.maxCount) {
     return `Maksimal ${rule.maxCount} ${rule.label.toLowerCase()}.`;
   }
-
   for (const file of files) {
     if (file.size > rule.maxBytes) {
       return `Ukuran ${rule.label.toLowerCase()} maksimal ${maxMb(rule.maxBytes)}MB.`;
     }
     const ext = extensionOf(file.name);
-    const allowed = rule === PROFILE_PHOTO_RULE ? PROFILE_PHOTO_EXTENSIONS : ACCEPTED_EXTENSIONS;
+    const allowed = allowedExtensions(rule);
     const extOk = ext !== "" && allowed[ext] === true;
     // MIME hadir tapi di luar allowlist → tolak (bisa dibuat-buat klien,
     // `application/x-httpd-php` bernama .png tidak boleh lolos pre-check).
@@ -102,10 +126,4 @@ export function validateUploads(files: File[], rule: UploadRule): string | null 
   }
 
   return null;
-}
-
-/** Daftar format yang disebut dalam pesan error, sesuai allowlist rule. */
-function formatLabel(rule: UploadRule): string {
-  if (rule === PROFILE_PHOTO_RULE) return "JPG, JPEG, PNG, atau WebP";
-  return "JPG, JPEG, atau PNG";
 }

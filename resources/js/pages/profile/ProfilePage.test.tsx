@@ -10,6 +10,8 @@
  * - Preview gagal diambil → kembali ke placeholder "Belum ada tanda tangan".
  * - 422 menampilkan error per-field via FieldError; input file dikosongkan
  *   setelah upload agar file sama bisa dipilih ulang.
+ * - Respons foto yang selesai setelah save tidak boleh mengembalikan field
+ *   profil yang lebih baru (H1): setPhotoUrl hanya menyentuh `photo_url`.
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Mock } from "vitest";
@@ -37,7 +39,7 @@ import { ApiError } from "@/api/client";
 import { useAuthorizedImageObjectUrl } from "@/lib/use-authorized-image-object-url";
 import { ProfilePage } from "@/pages/profile/ProfilePage";
 import { makeStore } from "@/store";
-import { setToken, setUser } from "@/store/authSlice";
+import { setPhotoUrl, setToken, setUser } from "@/store/authSlice";
 
 const mockedUpdate = profileApi.updateProfile as unknown as Mock;
 const mockedUpload = profileApi.uploadSignature as unknown as Mock;
@@ -477,5 +479,142 @@ describe("ProfilePage — kartu foto profil (profile-photo T8)", () => {
       await screen.findByText(/gambar terlalu besar untuk diproses/i),
     ).toBeTruthy();
     expect(screen.getByRole("alert").textContent).not.toMatch(/\bphoto\b/);
+  });
+});
+
+describe("ProfilePage — photo response setelah save profil", () => {
+  function photoInput(): HTMLInputElement {
+    return document.getElementById("profile-photo-input") as HTMLInputElement;
+  }
+
+  it("tidak mengembalikan phone/position/rank saat respons upload foto selesai setelah save", async () => {
+    const save = Promise.withResolvers<unknown>();
+    const uploadPhoto = Promise.withResolvers<unknown>();
+    mockedUpdate.mockImplementationOnce(() => save.promise);
+    mockedUploadPhoto.mockImplementationOnce(() => uploadPhoto.promise);
+    const store = renderProfile();
+
+    await userEvent.clear(screen.getByLabelText(/telepon/i));
+    await userEvent.type(screen.getByLabelText(/telepon/i), "081398765432");
+    await userEvent.clear(screen.getByLabelText(/jabatan/i));
+    await userEvent.type(screen.getByLabelText(/jabatan/i), "Analis Sistem");
+    await userEvent.clear(screen.getByLabelText(/pangkat/i));
+    await userEvent.type(screen.getByLabelText(/pangkat/i), "Penata Muda");
+    await userEvent.click(screen.getByTestId("profile-save"));
+
+    await waitFor(() => expect(mockedUpdate).toHaveBeenCalledTimes(1));
+    const file = new File(["png-bytes"], "foto.png", { type: "image/png" });
+    await userEvent.upload(photoInput(), file);
+    await waitFor(() => expect(mockedUploadPhoto).toHaveBeenCalledTimes(1));
+
+    save.resolve({
+      ...user,
+      phone: "081398765432",
+      position: "Analis Sistem",
+      rank: "Penata Muda",
+      message: "Profil berhasil diperbarui.",
+    });
+    await waitFor(() => expect(store.getState().auth.user?.phone).toBe("081398765432"));
+    expect(store.getState().auth.user?.position).toBe("Analis Sistem");
+    expect(store.getState().auth.user?.rank).toBe("Penata Muda");
+
+    uploadPhoto.resolve({
+      photo_url: "/api/profile-photos/1",
+      message: "Foto profil berhasil diunggah.",
+    });
+    await waitFor(() =>
+      expect(store.getState().auth.user?.photo_url).toBe("/api/profile-photos/1"),
+    );
+    // H1: foto tidak boleh menimpa field profil yang disimpan lebih dulu.
+    expect(store.getState().auth.user).toMatchObject({
+      phone: "081398765432",
+      position: "Analis Sistem",
+      rank: "Penata Muda",
+    });
+  });
+
+  it("tidak mengembalikan phone/position/rank saat respons hapus foto selesai setelah save", async () => {
+    const save = Promise.withResolvers<unknown>();
+    const deletePhoto = Promise.withResolvers<unknown>();
+    mockedUpdate.mockImplementationOnce(() => save.promise);
+    mockedDeletePhoto.mockImplementationOnce(() => deletePhoto.promise);
+    const store = renderProfile();
+    store.dispatch(setUser({ ...user, photo_url: "/api/profile-photos/1" }));
+
+    await userEvent.clear(screen.getByLabelText(/telepon/i));
+    await userEvent.type(screen.getByLabelText(/telepon/i), "081398765432");
+    await userEvent.clear(screen.getByLabelText(/jabatan/i));
+    await userEvent.type(screen.getByLabelText(/jabatan/i), "Analis Sistem");
+    await userEvent.clear(screen.getByLabelText(/pangkat/i));
+    await userEvent.type(screen.getByLabelText(/pangkat/i), "Penata Muda");
+    await userEvent.click(screen.getByTestId("profile-save"));
+
+    await waitFor(() => expect(mockedUpdate).toHaveBeenCalledTimes(1));
+    await userEvent.click(await screen.findByTestId("profile-photo-delete"));
+    await waitFor(() => expect(mockedDeletePhoto).toHaveBeenCalledTimes(1));
+
+    save.resolve({
+      ...user,
+      phone: "081398765432",
+      position: "Analis Sistem",
+      rank: "Penata Muda",
+      photo_url: "/api/profile-photos/1",
+      message: "Profil berhasil diperbarui.",
+    });
+    await waitFor(() => expect(store.getState().auth.user?.phone).toBe("081398765432"));
+
+    deletePhoto.resolve({
+      photo_url: null,
+      message: "Foto profil berhasil dihapus.",
+    });
+    await waitFor(() => expect(store.getState().auth.user?.photo_url).toBeNull());
+    // H1: foto dihapus tidak boleh menimpa field profil yang disimpan lebih dulu.
+    expect(store.getState().auth.user).toMatchObject({
+      phone: "081398765432",
+      position: "Analis Sistem",
+      rank: "Penata Muda",
+    });
+  });
+});
+
+describe("authSlice — setPhotoUrl", () => {
+  it("menggabungkan photo_url ke user terkini tanpa menimpa field lain", () => {
+    const store = makeStore();
+    const current = {
+      ...user,
+      phone: "081398765432",
+      position: "Analis Sistem",
+      rank: "Penata Muda",
+    };
+    store.dispatch(setUser(current));
+
+    store.dispatch(setPhotoUrl("/api/profile-photos/42"));
+
+    expect(store.getState().auth.user).toEqual({
+      ...current,
+      photo_url: "/api/profile-photos/42",
+    });
+  });
+
+  it("menghapus photo_url dengan null tanpa mengubah field lain", () => {
+    const store = makeStore();
+    const current = {
+      ...user,
+      photo_url: "/api/profile-photos/1",
+      rank: "Penata Muda",
+    };
+    store.dispatch(setUser(current));
+
+    store.dispatch(setPhotoUrl(null));
+
+    expect(store.getState().auth.user).toEqual({ ...current, photo_url: null });
+  });
+
+  it("tidak melakukan apa-apa saat user masih null", () => {
+    const store = makeStore();
+
+    store.dispatch(setPhotoUrl("/api/profile-photos/42"));
+
+    expect(store.getState().auth.user).toBeNull();
   });
 });

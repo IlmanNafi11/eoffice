@@ -35,7 +35,7 @@ import {
   deleteProfilePhoto,
 } from "@/api/profile";
 import { useAuthorizedImageObjectUrl } from "@/lib/use-authorized-image-object-url";
-import { setUser, selectUser } from "@/store/authSlice";
+import { setPhotoUrl, setUser, selectUser } from "@/store/authSlice";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
 
 export function ProfilePage() {
@@ -202,7 +202,7 @@ export function ProfilePage() {
 
     try {
       const result = await uploadProfilePhoto(form);
-      dispatch(setUser({ ...user, photo_url: result.photo_url }));
+      dispatch(setPhotoUrl(result.photo_url));
       toast.success(result.message);
     } catch (err) {
       const ui = toUiError(err);
@@ -228,7 +228,7 @@ export function ProfilePage() {
     setMessage(null);
     try {
       const result = await deleteProfilePhoto();
-      dispatch(setUser({ ...user, photo_url: result.photo_url }));
+      dispatch(setPhotoUrl(result.photo_url));
       toast.success(result.message);
     } catch (err) {
       const ui = toUiError(err);

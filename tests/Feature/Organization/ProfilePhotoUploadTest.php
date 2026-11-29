@@ -79,8 +79,7 @@ class ProfilePhotoUploadTest extends TestCase
         $res->assertOk()
             ->assertJsonPath('success', true)
             ->assertJsonPath('message', 'Foto profil berhasil diunggah.')
-            ->assertJsonStructure(['data' => ['photo_url']]);
-
+            ->assertJsonPath('data.photo_url', route('profile-photos.show', ['user' => $this->user->id]));
         $path = $this->user->fresh()->photo_path;
         $this->assertNotNull($path);
         Storage::disk('local')->assertExists($path);
@@ -177,6 +176,59 @@ class ProfilePhotoUploadTest extends TestCase
             ->assertJsonValidationErrors('photo')
             ->assertJsonPath('errors.photo.0', 'Gambar terlalu besar untuk diproses.');
         $this->assertCount(0, Storage::disk('local')->allFiles('profile-photos'));
+    }
+
+    public function test_malformed_png_with_valid_header_is_rejected_with_422_and_writes_nothing(): void
+    {
+        $bytes = "\x89PNG\r\n\x1a\n"
+            .pack('N', 13).'IHDR'
+            .pack('NNCCCCC', 2, 2, 8, 6, 0, 0, 0)
+            .pack('N', 0)
+            .'corrupt-idat';
+
+        $response = $this->upload($this->realUpload($bytes, 'malformed.png', 'image/png'));
+
+        $response->assertStatus(422);
+        $this->assertNull($this->user->fresh()->photo_path);
+        $this->assertSame([], Storage::disk('local')->files('profile-photos'));
+    }
+
+    public function test_truncated_png_header_is_rejected_with_422_and_writes_nothing(): void
+    {
+        // getimagesizefromstring() returns an array without width/height for
+        // signature + IHDR only; the magic-byte rules alone must not let it
+        // reach GD and turn into a 500.
+        $bytes = "\x89PNG\r\n\x1a\n"
+            .pack('N', 13).'IHDR'
+            .pack('NNCCCCC', 2, 2, 8, 6, 0, 0, 0)
+            .pack('N', 0);
+
+        $response = $this->upload($this->realUpload($bytes, 'truncated.png', 'image/png'));
+
+        $response->assertStatus(422);
+        $this->assertNull($this->user->fresh()->photo_path);
+        $this->assertSame([], Storage::disk('local')->files('profile-photos'));
+    }
+
+    public function test_delete_does_not_remove_a_tampered_path_outside_the_photo_directory(): void
+    {
+        Storage::disk('local')->put('signatures/keep.png', 'SIGNATURE');
+        $this->user->update(['photo_path' => 'signatures/keep.png']);
+
+        $this->deletePhoto()->assertOk();
+
+        $this->assertTrue(Storage::disk('local')->exists('signatures/keep.png'));
+        $this->assertNull($this->user->fresh()->photo_path);
+    }
+
+    public function test_tampered_traversal_photo_path_is_not_streamed(): void
+    {
+        Storage::disk('local')->put('outside-secret.txt', 'RAHASIA');
+        $this->user->update(['photo_path' => 'profile-photos/../outside-secret.txt']);
+
+        Sanctum::actingAs($this->user);
+
+        $this->get('/api/profile-photos/'.$this->user->id)->assertNotFound();
     }
 
     public function test_missing_file_is_rejected(): void

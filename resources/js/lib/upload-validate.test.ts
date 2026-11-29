@@ -107,6 +107,22 @@ describe("validateUploads — tipe", () => {
   }
 });
 
+describe("validateUploads — rule sebagai nilai (ship#28 M4)", () => {
+  it("menerima WebP pada salinan dangkal PROFILE_PHOTO_RULE", () => {
+    const copiedRule: UploadRule = { ...PROFILE_PHOTO_RULE };
+
+    expect(validateUploads([fileOfSize(8, "foto.webp", "image/webp")], copiedRule)).toBeNull();
+  });
+
+  it("memakai label format dari mimeTypes salinan rule, bukan identitas objek", () => {
+    const copiedRule: UploadRule = { ...PROFILE_PHOTO_RULE };
+
+    expect(validateUploads([fileOfSize(8, "foto.gif", "image/gif")], copiedRule)).toBe(
+      "Format foto profil harus JPG, JPEG, PNG, atau WebP.",
+    );
+  });
+});
+
 describe("validateUploads — jumlah (attachment)", () => {
   it("menolak 11 file (max 10)", () => {
     const files = Array.from({ length: 11 }, (_, i) =>

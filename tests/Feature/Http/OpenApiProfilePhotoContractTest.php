@@ -14,9 +14,20 @@ class OpenApiProfilePhotoContractTest extends TestCase
         return Yaml::parseFile(self::SPEC);
     }
 
-    public function test_spec_version_is_6_15_0(): void
+    public function test_spec_version_is_6_15_1(): void
     {
-        $this->assertSame('6.15.0', $this->spec()['info']['version']);
+        $this->assertSame('6.15.1', $this->spec()['info']['version']);
+    }
+
+    public function test_delete_photo_response_declares_nullable_photo_url(): void
+    {
+        $schema = $this->spec()['paths']['/api/profile/photo']['delete']['responses']['200']['content']['application/json']['schema'];
+
+        $this->assertContains('data', $schema['required']);
+        $this->assertTrue($schema['properties']['data']['nullable']);
+        $this->assertContains('photo_url', $schema['properties']['data']['required']);
+        $this->assertSame('string', $schema['properties']['data']['properties']['photo_url']['type']);
+        $this->assertTrue($schema['properties']['data']['properties']['photo_url']['nullable']);
     }
 
     public function test_auth_user_and_profile_data_declare_nullable_photo_url(): void

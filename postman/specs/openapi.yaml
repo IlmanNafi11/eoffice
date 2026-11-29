@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Intern Kominfo API
-  version: 6.15.0
+  version: 6.15.1
   description: |
     API for the Intern Kominfo application — a government intern management
     platform with Work-From-Home (WFH) reporting, change management workflows,
@@ -3349,7 +3349,13 @@ paths:
                     type: object
                     nullable: true
                     additionalProperties: false
-                    example: { photo_url: null }
+                    required: [photo_url]
+                    properties:
+                      photo_url:
+                        type: string
+                        nullable: true
+                        format: uri
+                        example: null
                   message:
                     type: string
                     example: Foto profil berhasil dihapus.

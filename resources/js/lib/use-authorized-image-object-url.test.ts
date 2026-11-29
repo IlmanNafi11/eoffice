@@ -3,6 +3,7 @@
  * jsdom tidak menyediakan createObjectURL/revokeObjectURL → stub di sini.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Mock } from "vitest";
 import { renderHook, waitFor } from "@testing-library/react";
 import { AxiosHeaders } from "axios";
 import type { AxiosResponse, InternalAxiosRequestConfig } from "axios";
@@ -10,14 +11,32 @@ import { useAuthorizedImageObjectUrl } from "@/lib/use-authorized-image-object-u
 import { httpClient, setAuthToken } from "@/api/client";
 
 type Queued = { status: number; body: unknown } | "network";
+type TrackedConfig = InternalAxiosRequestConfig & { signal?: AbortSignal };
+type Deferred = {
+  config: TrackedConfig;
+  resolve: (response: AxiosResponse) => void;
+};
 
 const queue: Queued[] = [];
 const requests: Array<{ url?: string; headers: AxiosHeaders }> = [];
+const abortSignals: AbortSignal[] = [];
+let deferred: Deferred[] = [];
 const originalCreate = URL.createObjectURL;
 const originalRevoke = URL.revokeObjectURL;
 
 function fakeAdapter(config: InternalAxiosRequestConfig) {
   requests.push({ url: config.url, headers: AxiosHeaders.from(config.headers) });
+  const tracked = config as TrackedConfig;
+  if (tracked.signal) abortSignals.push(tracked.signal);
+
+  const nextDeferred = deferred.shift();
+  if (nextDeferred) {
+    const gate = Promise.withResolvers<AxiosResponse>();
+    nextDeferred.resolve = gate.resolve;
+    nextDeferred.config = tracked;
+    return gate.promise;
+  }
+
   const next = queue.shift() ?? "network";
   const response = {
     status: next === "network" ? 0 : next.status,
@@ -35,6 +54,8 @@ function fakeAdapter(config: InternalAxiosRequestConfig) {
 beforeEach(() => {
   queue.length = 0;
   requests.length = 0;
+  abortSignals.length = 0;
+  deferred = [];
   window.localStorage.clear();
   setAuthToken(null);
   httpClient.defaults.adapter = fakeAdapter;
@@ -48,6 +69,13 @@ afterEach(() => {
 });
 
 const blob = () => new Blob([new Uint8Array([0x89, 0x50])], { type: "image/png" });
+const deferredResponse = (config: TrackedConfig) => ({
+  status: 200,
+  statusText: "OK",
+  data: blob(),
+  headers: {},
+  config,
+}) as AxiosResponse;
 
 describe("useAuthorizedImageObjectUrl (profile-photo T7)", () => {
   it("returns null for an empty url without fetching", async () => {
@@ -101,5 +129,64 @@ describe("useAuthorizedImageObjectUrl (profile-photo T7)", () => {
     await waitFor(() => expect(requests).toHaveLength(1));
     expect(result.current).toBeNull();
     expect(URL.createObjectURL).not.toHaveBeenCalled();
+  });
+});
+
+describe("useAuthorizedImageObjectUrl — pembatalan (ship#28 F-05)", () => {
+  it("membatalkan fetch lama saat url berubah dan mengabaikan respons terlambat", async () => {
+    const oldRequest: Deferred = { config: undefined as unknown as TrackedConfig, resolve: () => {} };
+    deferred.push(oldRequest);
+    queue.push({ status: 200, body: blob() });
+    let current = "/profile-photos/old";
+
+    const { result, rerender } = renderHook(() => useAuthorizedImageObjectUrl(current));
+    await waitFor(() => expect(requests).toHaveLength(1));
+
+    current = "/profile-photos/new";
+    rerender();
+    await waitFor(() => expect(requests).toHaveLength(2));
+    await waitFor(() => expect(result.current).toBe("blob:photo-1"));
+    expect(URL.createObjectURL).toHaveBeenCalledTimes(1);
+
+    const urlStub = URL.createObjectURL as unknown as Mock;
+    urlStub.mockClear();
+    oldRequest.resolve(deferredResponse(oldRequest.config));
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(abortSignals[0]?.aborted).toBe(true);
+    expect(URL.createObjectURL).not.toHaveBeenCalled();
+    expect(result.current).toBe("blob:photo-1");
+  });
+
+  it("membatalkan fetch saat unmount dan tidak membuat object URL dari respons terlambat", async () => {
+    const pending: Deferred = { config: undefined as unknown as TrackedConfig, resolve: () => {} };
+    deferred.push(pending);
+
+    const { unmount } = renderHook(() => useAuthorizedImageObjectUrl("/profile-photos/1"));
+    await waitFor(() => expect(requests).toHaveLength(1));
+
+    unmount();
+    expect(abortSignals[0]?.aborted).toBe(true);
+
+    pending.resolve(deferredResponse(pending.config));
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(URL.createObjectURL).not.toHaveBeenCalled();
+  });
+
+  it("mencatat kegagalan fetch non-401/403 tanpa data sensitif", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    queue.push({ status: 500, body: { message: "token-rahasia" } });
+
+    const { result } = renderHook(() => useAuthorizedImageObjectUrl("/profile-photos/1"));
+    await waitFor(() => expect(requests).toHaveLength(1));
+    await waitFor(() => expect(result.current).toBeNull());
+
+    expect(warn).toHaveBeenCalled();
+    const text = warn.mock.calls.map((args) => JSON.stringify(args)).join(" ");
+    expect(text).not.toContain("token-rahasia");
+    warn.mockRestore();
   });
 });

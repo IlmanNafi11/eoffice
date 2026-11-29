@@ -20,17 +20,31 @@ export function useAuthorizedImageObjectUrl(
       return;
     }
 
+    // Request terbaru yang menang; cleanup membatalkan fetch dan menandai
+    // efek lama agar respons yang terlambat tidak pernah dipakai.
+    const controller = new AbortController();
     let active = true;
     let created: string | null = null;
 
     const load = async () => {
       try {
-        const res = await httpClient.get<Blob>(url, { responseType: "blob" });
-        if (!active) return;
+        const res = await httpClient.get<Blob>(url, {
+          responseType: "blob",
+          signal: controller.signal,
+        });
+        if (!active || controller.signal.aborted) return;
         created = URL.createObjectURL(res.data);
         setObjectUrl(created);
-      } catch {
-        if (active) setObjectUrl(null);
+      } catch (err) {
+        // 401/403 sudah ditangani interceptor (token/redirect) — jangan
+        // menggandakan noise. Kegagalan lain dicatat tanpa body/header URL
+        // yang mungkin memuat data sensitif.
+        if (!active) return;
+        const status = errorStatus(err);
+        setObjectUrl(null);
+        if (status !== 401 && status !== 403) {
+          console.warn("Gagal memuat foto profil ber-otorisasi.", err instanceof Error ? err.message : "unknown error");
+        }
       }
     };
 
@@ -38,9 +52,18 @@ export function useAuthorizedImageObjectUrl(
 
     return () => {
       active = false;
+      controller.abort();
       if (created !== null) URL.revokeObjectURL(created);
     };
   }, [url]);
-
   return objectUrl;
+}
+
+/** Status HTTP dari error axios tanpa mengasumsi bentuk objek secara buta. */
+function errorStatus(err: unknown): number | undefined {
+  if (typeof err !== "object" || err === null || !("response" in err)) return undefined;
+  const response: unknown = err.response;
+  if (typeof response !== "object" || response === null || !("status" in response)) return undefined;
+  const status: unknown = response.status;
+  return typeof status === "number" ? status : undefined;
 }

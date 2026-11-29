@@ -14,7 +14,10 @@ use App\Support\Signature\SignatureServiceInterface;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\ValidationException;
 
 class ProfileController extends Controller
 {
@@ -61,10 +64,34 @@ class ProfileController extends Controller
         $user = $request->user();
         $oldPath = $user->photo_path;
 
-        $path = ProfilePhotoStore::store($request->file('photo'), $user->id);
-        $user->update(['photo_path' => $path]);
+        $existing = collect(Storage::disk('local')->files('profile-photos'))
+            ->filter(fn (string $path): bool => str_starts_with(
+                basename($path),
+                $user->id.'-',
+            ));
 
-        if ($oldPath !== null && ProfilePhotoPath::contained($oldPath)) {
+        if ($existing->count() >= ProfilePhotoStore::MAX_FILES_PER_USER) {
+            throw ValidationException::withMessages([
+                'photo' => ['Batas foto profil per pengguna telah tercapai.'],
+            ]);
+        }
+
+        $path = ProfilePhotoStore::store($request->file('photo'), $user->id);
+
+        try {
+            DB::transaction(fn () => $user->update(['photo_path' => $path]));
+        } catch (\Throwable $e) {
+            Storage::disk('local')->delete($path);
+            Log::warning('profile_photos.replace.failed', [
+                'user_id' => $user->id,
+                'path' => $path,
+                'error' => $e->getMessage(),
+            ]);
+
+            throw $e;
+        }
+
+        if (ProfilePhotoPath::contained($oldPath) && str_starts_with($oldPath, 'profile-photos/')) {
             Storage::disk('local')->delete($oldPath);
         }
 
@@ -78,11 +105,22 @@ class ProfileController extends Controller
         $user = $request->user();
         $path = $user->photo_path;
 
-        if ($path !== null && ProfilePhotoPath::contained($path)) {
+        if (ProfilePhotoPath::contained($path) && str_starts_with($path, 'profile-photos/')) {
             Storage::disk('local')->delete($path);
         }
 
-        $user->update(['photo_path' => null]);
+        try {
+            DB::transaction(fn () => $user->update(['photo_path' => null]));
+        } catch (\Throwable $e) {
+            $user->update(['photo_path' => $path]);
+            Log::warning('profile_photos.delete.failed', [
+                'user_id' => $user->id,
+                'path' => $path,
+                'error' => $e->getMessage(),
+            ]);
+
+            throw $e;
+        }
 
         return ApiResponse::ok(['photo_url' => null], 'Foto profil berhasil dihapus.');
     }

@@ -151,4 +151,18 @@ class ProfilePhotoAccessTest extends TestCase
             ->assertOk()
             ->assertJsonPath('data.photo_url', route('profile-photos.show', ['user' => $owner->id]));
     }
+
+    public function test_stream_pins_content_type_from_the_stored_extension(): void
+    {
+        $owner = $this->userInTeam('staf');
+        $path = 'profile-photos/'.$owner->id.'-abc.png';
+        Storage::disk('local')->put($path, 'not-an-image');
+        $owner->update(['photo_path' => $path]);
+        Sanctum::actingAs($owner);
+
+        $response = $this->get($this->photoUrl($owner));
+
+        $response->assertOk();
+        $this->assertSame('image/png', $response->headers->get('Content-Type'));
+    }
 }

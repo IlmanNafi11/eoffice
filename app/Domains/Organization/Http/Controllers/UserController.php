@@ -15,6 +15,7 @@ use App\Support\Constants\Roles;
 use App\Support\Http\ApiResponse;
 use App\Support\Http\Concerns\ClampsPerPage;
 use App\Support\Import\UserImport;
+use App\Support\Media\PrivateMediaPath;
 use App\Support\Users\DefaultPassword;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Http\JsonResponse;
@@ -22,6 +23,7 @@ use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Storage;
 use Maatwebsite\Excel\Facades\Excel;
 use Maatwebsite\Excel\Validators\ValidationException;
 use PhpOffice\PhpSpreadsheet\Reader\Exception as PhpSpreadsheetException;
@@ -219,9 +221,46 @@ class UserController extends Controller
             }
 
             $user->delete();
+
+            // Private media must not outlive the account (ship review #28
+            // F-03). Deletion destroys bytes, so a tampered row pointing at
+            // a sibling directory must not be actionable. Storage failures
+            // are logged but never roll back an already-committed delete.
+            $this->erasePrivateMedia($user, 'photo_path', 'profile-photos');
+            $this->erasePrivateMedia($user, 'signature_path', 'signatures');
         });
 
         return ApiResponse::deleted();
+    }
+
+    /**
+     * Delete one private file referenced by a user row. Both guards matter:
+     * containment rejects traversal, the prefix rejects a tampered path
+     * pointing into another media directory.
+     */
+    private function erasePrivateMedia(User $user, string $attribute, string $directory): void
+    {
+        $path = $user->{$attribute};
+
+        if (! is_string($path) || ! PrivateMediaPath::scoped($path, $directory)) {
+            if (is_string($path) && $path !== '') {
+                Log::warning('user.delete.skipped_tampered_path', [
+                    'user_id' => $user->id,
+                    'field' => $attribute,
+                    'path' => addcslashes($path, "\0..\37\\"),
+                ]);
+            }
+
+            return;
+        }
+
+        if (! Storage::disk('local')->delete($path)) {
+            Log::warning('user.delete.unremovable_file', [
+                'user_id' => $user->id,
+                'field' => $attribute,
+                'path' => addcslashes($path, "\0..\37\\"),
+            ]);
+        }
     }
 
     public function import(Request $request): JsonResponse

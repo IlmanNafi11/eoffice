@@ -15,14 +15,24 @@ use Illuminate\Support\Str;
  */
 final class ProfilePhotoStore
 {
+    public const MAX_FILES_PER_USER = 10;
+
     private const MAX_SIDE = 256;
 
     public static function store(UploadedFile $photo, int $userId): string
     {
-        $bytes = (string) file_get_contents($photo->getRealPath());
-        $info = @getimagesizefromstring($bytes);
+        $info = @getimagesize($photo->getRealPath());
 
-        if (is_array($info) && ($info[0] * $info[1]) > PdfImage::maxDecodedPixels()) {
+        if (
+            ! is_array($info)
+            || ! isset($info[0], $info[1], $info['mime'])
+            || ! is_int($info[0]) || ! is_int($info[1])
+            || $info[0] < 1 || $info[1] < 1
+        ) {
+            throw new \InvalidArgumentException('Format foto profil tidak didukung.');
+        }
+
+        if (($info[0] * $info[1]) > PdfImage::maxDecodedPixels()) {
             throw new \InvalidArgumentException('Gambar terlalu besar untuk diproses.');
         }
 

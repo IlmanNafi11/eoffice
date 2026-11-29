@@ -210,3 +210,23 @@ describe("api/profile — foto profil (T7)", () => {
     expect(deleted).toEqual({ photo_url: null, message: "Foto profil berhasil dihapus." });
   });
 });
+
+describe("api/profile — kontrak foto profil (ship#28 L2/L3)", () => {
+  it("mengembalikan photo_url string atau null sesuai payload backend", async () => {
+    setAuthToken("tok-photo");
+    ok({
+      success: true,
+      data: { photo_url: "/api/profile-photos/1" },
+      message: "Foto profil berhasil diunggah.",
+    });
+    ok({ success: true, data: { photo_url: null }, message: "Foto profil berhasil dihapus." });
+
+    const form = new FormData();
+    form.append("photo", new File(["png-bytes"], "foto.png", { type: "image/png" }));
+    const uploaded: string | null = (await uploadProfilePhoto(form)).photo_url;
+    const deleted: string | null = (await deleteProfilePhoto()).photo_url;
+
+    expect(uploaded).toBe("/api/profile-photos/1");
+    expect(deleted).toBeNull();
+  });
+});

@@ -2,6 +2,7 @@
 
 namespace App\Support\ProfilePhoto;
 
+use App\Support\Signature\SignaturePath;
 use Illuminate\Support\Facades\Storage;
 
 /**
@@ -14,36 +15,57 @@ final class ProfilePhotoPath
 {
     public static function contained(?string $relative): bool
     {
-        if ($relative === null || $relative === '') {
+        return SignaturePath::contained($relative);
+    }
+
+    /** True only for contained paths inside the requested photo directory. */
+    public static function scoped(?string $relative, string $directory): bool
+    {
+        if ($relative === null || ! SignaturePath::contained($relative)) {
             return false;
         }
 
-        if (str_contains($relative, '\\') || str_starts_with($relative, '/')) {
+        $prefix = rtrim($directory, '/').'/';
+        if (! str_starts_with($relative, $prefix)) {
             return false;
         }
 
-        if (str_contains($relative, "\0") || preg_match('/%(?:2e|2f|5c|00)/i', $relative)) {
-            return false;
-        }
-
-        return ! in_array('..', explode('/', $relative), true);
+        return true;
     }
 
     /**
      * Absolute path on the private disk, or '' for a missing/unsafe path.
+     * Lexical containment is not enough: a symlink inside the photo directory
+     * can resolve outside storage/app, so the real target is verified too.
      */
     public static function resolve(?string $relative): string
     {
-        if (! self::contained($relative)) {
-            return '';
-        }
-
-        return Storage::disk('local')->path($relative);
+        return self::realPath($relative);
     }
 
     public static function exists(?string $relative): bool
     {
-        return self::contained($relative) && Storage::disk('local')->exists($relative);
+        $absolute = self::realPath($relative);
+
+        return $absolute !== '' && is_file($absolute);
+    }
+
+    private static function realPath(?string $relative): string
+    {
+        if (! SignaturePath::contained($relative)) {
+            return '';
+        }
+
+        $root = realpath(Storage::disk('local')->path(''));
+        $absolute = realpath(Storage::disk('local')->path($relative));
+
+        if ($root === false || $absolute === false) {
+            return '';
+        }
+
+        $root = rtrim($root, DIRECTORY_SEPARATOR).DIRECTORY_SEPARATOR;
+
+        return str_starts_with($absolute, $root) ? $absolute : '';
     }
 
     /**

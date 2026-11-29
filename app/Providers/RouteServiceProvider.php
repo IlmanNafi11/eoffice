@@ -19,6 +19,12 @@ class RouteServiceProvider extends ServiceProvider
             return Limit::perMinute(60)->by($request->user()?->id ?: $request->ip());
         });
 
+        // Profile photos are CPU- and storage-expensive; keep them off the
+        // shared 60/min API bucket so uploads cannot starve ordinary calls.
+        RateLimiter::for('profile-photo-upload', function (Request $request) {
+            return Limit::perMinute(10)->by($request->user()?->id ?: $request->ip());
+        });
+
         RateLimiter::for('auth', function (Request $request) {
             return Limit::perMinute(5)->by($request->input('email').'|'.$request->ip());
         });

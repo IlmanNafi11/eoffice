@@ -53,7 +53,7 @@ yang memutuskan apakah migrasi format layak.
 4. `ProfilePage` punya kartu foto profil dengan preview, unggah, hapus, dan
    error 422 per-field; `Header` menampilkan foto dengan fallback inisial;
    object URL di-revoke pada perubahan/unmount.
-5. `postman/specs/openapi.yaml` versi `6.15.0` mendokumentasikan field dan
+5. `postman/specs/openapi.yaml` versi `6.15.1` mendokumentasikan field dan
    endpoint baru; `resources/js/api/types.ts` mengikuti kontrak itu.
 6. `WEBP-RESEARCH.md` memuat tabel pengukuran per kategori fixture dan
    rekomendasi APLIKASIKAN atau JANGAN; `PERF-LEDGER.md` memuat ringkasannya.
@@ -118,8 +118,8 @@ Rencana task-by-task ada di
 | `app/Domains/Organization/Http/Controllers/ProfileController.php` | `POST|DELETE /api/profile/photo`; hapus file lama saat replace |
 | `app/Domains/Organization/Http/Controllers/ProfilePhotoController.php` | `GET /api/profile-photos/{user}`, streaming privat, gate self/`user.manage` |
 | `app/Domains/Organization/Http/Resources/UserResource.php` | `photo_url` yang difilter menurut viewer |
-| `routes/api.php` | Tiga route baru di dalam grup `auth:sanctum` + `password.changed` |
-| `postman/specs/openapi.yaml` | `AuthUser`/`ProfileData.photo_url`, `ProfilePhotoUploadResponse`, tiga path baru, versi `6.15.0` |
+| `postman/specs/openapi.yaml` | `AuthUser`/`ProfileData.photo_url`, `ProfilePhotoUploadResponse`, tiga path baru, versi `6.15.1` |
+| `app/Console/Commands/PruneOrphanProfilePhotos.php` | `profile-photos:prune`: hapus berkas foto yatim yang tidak direferensikan `users.photo_path` |
 | `resources/js/api/types.ts` | `AuthUser.photo_url?: string \| null` |
 | `resources/js/api/profile.ts` | `uploadProfilePhoto`, `deleteProfilePhoto`, pola blob ber-otorisasi |
 | `resources/js/lib/use-authorized-image-object-url.ts` | Hook object URL dengan revoke saat ganti/unmount |
@@ -219,6 +219,22 @@ state setelah upload/hapus.
 - Menghapus/mengubah test yang gagal agar hijau, atau mengklaim angka performa
   yang belum diukur.
 - Meng-commit secret, `.env`, `vendor/`, fixture probe, atau build artifact.
+
+## Security Notes
+
+- **API bearer-only.** Seluruh endpoint di bawah `routes/api.php` berjalan
+  hanya lewat `auth:sanctum` bearer token. Grup `api` sengaja tidak memuat
+  cookie, sesi, atau `VerifyCsrfToken`; middleware
+  `EnsureFrontendRequestsAreStateful` juga tetap dinonaktifkan. Jangan
+  mengaktifkan Sanctum stateful tanpa bootstrap CSRF yang benar—tanpa itu,
+  cookie menjadi kredensial pada request lintas situs.
+- **CSP `img-src blob:`.** Header `Content-Security-Policy` pada
+  `app/Http/Middleware/SecurityHeaders.php` mengizinkan `blob:` di `img-src`
+  karena foto profil dan tanda tangan ditampilkan lewat object URL hasil
+  fetch ber-otorisasi. Jangan menghapus `blob:` selama hook
+  `useAuthorizedImageObjectUrl` belum diganti; tanpa itu preview gagal
+  dimuat. Gambar tidak pernah disajikan sebagai `/storage/...`.
+
 
 ## Success Criteria
 

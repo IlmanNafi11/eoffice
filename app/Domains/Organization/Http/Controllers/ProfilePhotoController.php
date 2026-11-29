@@ -31,9 +31,16 @@ class ProfilePhotoController extends Controller
 
         $path = ProfilePhotoPath::resolve($user->photo_path);
 
+        $mime = match (strtolower(pathinfo($path, PATHINFO_EXTENSION))) {
+            'jpg', 'jpeg' => 'image/jpeg',
+            'png' => 'image/png',
+            'webp' => 'image/webp',
+            default => 'application/octet-stream',
+        };
+
         return response()
             ->file($path, [
-                'Content-Type' => mime_content_type($path) ?: 'application/octet-stream',
+                'Content-Type' => $mime,
                 'Cache-Control' => 'no-store',
             ])
             ->setPrivate();

@@ -1,0 +1,49 @@
+<?php
+
+namespace Tests\Feature\Organization;
+
+use App\Models\Field;
+use App\Models\Team;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
+use Laravel\Sanctum\Sanctum;
+use Tests\TestCase;
+
+/**
+ * Ship review #28 M1/H2: a failed DB update after the file write must not
+ * leave an orphaned photo or replace the referenced one.
+ */
+class ProfilePhotoFailureTest extends TestCase
+{
+    use RefreshDatabase;
+
+    public function test_failed_database_update_removes_the_new_file_and_keeps_the_old_photo(): void
+    {
+        $field = Field::create(['name' => 'Bidang Gagal']);
+        $team = Team::create(['field_id' => $field->id, 'name' => 'Tim Gagal']);
+        $user = User::factory()->create(['team_id' => $team->id]);
+        Sanctum::actingAs($user);
+
+        $oldPath = 'profile-photos/'.$user->id.'-old.png';
+        $user->update(['photo_path' => $oldPath]);
+        Storage::disk('local')->put($oldPath, 'old-photo');
+
+        DB::shouldReceive('table')->andThrow(new \RuntimeException('db unavailable'));
+
+        try {
+            $this->postJson('/api/profile/photo', [
+                'photo' => UploadedFile::fake()->image('baru.png', 32, 32),
+            ]);
+        } catch (\RuntimeException) {
+            // The request is expected to surface a 500 from the injected DB
+            // failure; what matters here is filesystem/DB consistency.
+        }
+
+        $this->assertSame($oldPath, $user->fresh()->photo_path);
+        $this->assertTrue(Storage::disk('local')->exists($oldPath));
+        $this->assertSame([$oldPath], Storage::disk('local')->files('profile-photos'));
+    }
+}
