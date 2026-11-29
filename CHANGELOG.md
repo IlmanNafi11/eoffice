@@ -5,6 +5,13 @@ Rilis internal dibatasi oleh modul; lihat `SPEC-*.md` untuk kontrak tiap modul.
 
 ## [Unreleased]
 
+### Fixed (frontend, 2026-11-29 — affordance sort selalu terlihat)
+- Header kolom sortable kini menampilkan chevron netral (`ChevronsUpDown`)
+  sejak awal, tanpa perlu mengklik kolom dulu. Sebelumnya indikator arah
+  hanya muncul setelah kolom aktif, sehingga user tidak tahu kolom mana
+  yang mendukung sorting. Chevron arah (`ChevronUp`/`ChevronDown`) tetap
+  menggantikan chevron netral pada kolom aktif.
+
 ### Fixed (full-stack, 2026-11-29 - tuntas temuan ship review #28)
 - `Terapkan` filter di halaman Laporan WFH tidak lagi membuang sort aktif:
   sebelumnya mengurutkan lalu memfilter mengembalikan urutan default sementara

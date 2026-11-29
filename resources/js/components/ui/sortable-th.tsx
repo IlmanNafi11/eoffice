@@ -1,12 +1,14 @@
 /**
  * Header tabel yang bisa diurutkan (Task 9, plan Sort By Lintas Modul).
  *
- * `<th>` dengan `aria-sort` + tombol label ber-chevron `lucide-react`.
+ * `<th>` dengan `aria-sort` + tombol label ber-chevron `lucide-react`;
+ * chevron netral (`ChevronsUpDown`) selalu tampil pada kolom nonaktif supaya
+ * affordance sort terlihat tanpa perlu klik dulu.
  * Klik kolom lain → `onSort(column)` (parent memilih `asc`); klik kolom
  * aktif → `onSort(column)` yang sama (parent yang men-toggle arah).
  * Tombol di dalam `th` memberi aktivasi keyboard Enter/Space secara native.
  */
-import { ChevronDown, ChevronUp } from "lucide-react";
+import { ChevronDown, ChevronsUpDown, ChevronUp } from "lucide-react";
 
 interface SortableThProps<Column extends string = string> {
   /** Teks label kolom. */
@@ -46,12 +48,15 @@ export function SortableTh<Column extends string = string>({
         className="flex items-center gap-1"
       >
         {label}
-        {active &&
-          (direction === "asc" ? (
+        {active ? (
+          direction === "asc" ? (
             <ChevronUp className="size-4" aria-hidden="true" />
           ) : (
             <ChevronDown className="size-4" aria-hidden="true" />
-          ))}
+          )
+        ) : (
+          <ChevronsUpDown className="size-4 opacity-50" aria-hidden="true" />
+        )}
       </button>
     </th>
   );

@@ -1,9 +1,10 @@
 /**
  * Test Task 9 (plan Sort By Lintas Modul): komponen `SortableTh`.
  *
- * - Header nonaktif: tanpa indikator chevron, `aria-sort="none"`.
- * - Header aktif: `aria-sort` mencerminkan arah (`ascending`/`descending`)
- *   dan chevron hanya tampil di kolom aktif.
+ * - Header nonaktif: `aria-sort="none"` dan chevron netral tetap terlihat
+ *   sebagai penanda kolom ini bisa di-sort (belum pernah diklik pun).
+ * - Header aktif: `aria-sort` mencerminkan arah dan chevron arah menggantikan
+ *   chevron netral.
  * - Klik kolom lain → `onSort` kolom baru; klik kolom aktif → `onSort` kolom
  *   yang sama (parent yang men-toggle arah).
  * - Keyboard Enter/Space pada header memicu `onSort` (tombol di dalam `th`).
@@ -15,7 +16,7 @@ import userEvent from "@testing-library/user-event";
 import { SortableTh } from "@/components/ui/sortable-th";
 
 describe("SortableTh", () => {
-  it("kolom nonaktif: aria-sort none dan tanpa chevron", () => {
+  it("kolom nonaktif: aria-sort none dan chevron netral tetap tampil", () => {
     render(
       <table>
         <thead>
@@ -34,7 +35,9 @@ describe("SortableTh", () => {
 
     const th = screen.getByText("Tanggal").closest("th")!;
     expect(th.getAttribute("aria-sort")).toBe("none");
-    expect(th.querySelector("svg")).toBeNull();
+    expect(th.querySelector(".lucide-chevrons-up-down")).not.toBeNull();
+    expect(th.querySelector(".lucide-chevron-up")).toBeNull();
+    expect(th.querySelector(".lucide-chevron-down")).toBeNull();
   });
 
   it("kolom aktif ascending: aria-sort ascending dan chevron up", () => {
