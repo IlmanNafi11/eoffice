@@ -26,6 +26,7 @@ class ResizeLegacyPublicSourceTest extends TestCase
 
         $this->assertTrue(PrivateMediaPath::scoped($path, 'attendances'));
     }
+
     public function test_scoped_rejects_a_symlink_leaving_the_private_directory(): void
     {
         $relative = 'attendances/escape.jpg';
