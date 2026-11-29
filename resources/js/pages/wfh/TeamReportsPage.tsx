@@ -26,7 +26,7 @@
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
-import { ListFilter, UsersRound } from "lucide-react";
+import { Check, Download, EllipsisVertical, Eye, ListFilter, UsersRound, X } from "lucide-react";
 import { toast } from "sonner";
 import { toUiError } from "@/lib/ui-errors";
 
@@ -60,11 +60,12 @@ import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Pagination } from "@/components/wfh/pagination";
-import { PdfDownloadButton } from "@/components/wfh/pdf-download";
 import { WfhStatusBadge } from "@/components/wfh/status-badge";
+import { downloadBlob } from "@/components/wfh/pdf-download";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   approveWfhTeamReport,
@@ -500,55 +501,67 @@ export function TeamReportsPage() {
                         <td className="py-2">
                           <WfhStatusBadge status={r.status} />
                         </td>
-                        <td className="py-2">
-                          <div className="flex gap-2">
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              onClick={() => navigate(`/team-reports/${r.id}`)}
-                            >
-                              Detail
-                            </Button>
-                            {canExportPdf ? (
-                              <PdfDownloadButton
-                                getBlob={() =>
-                                  exportTeamWfhPdf(r.team_id, {
-                                    date: r.report_date,
-                                    team_report_id: r.id,
-                                  })
-                                }
-                                filename={`WFH-Team-${r.team_id}-${r.report_date}.pdf`}
-                                getError={pdfErrorMessage}
-                                onError={(e) => toast.error(pdfErrorMessage(e))}
+                        <td
+                          className="py-2 text-right"
+                          onClick={(event) => event.stopPropagation()}
+                        >
+                          <DropdownMenu modal={false}>
+                            <DropdownMenuTrigger asChild>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon-sm"
+                                aria-label={`Aksi ${r.team?.name ?? "-"}`}
+                                data-testid={`team-report-actions-${r.id}`}
+                                pending={mutatingId === r.id}
+                                disabled={mutatingId !== null}
                               >
-                                Unduh PDF
-                              </PdfDownloadButton>
-                            ) : null}
-                            {r.status === "pending" && (canApprove || canReject) ? (
-                              <>
-                                {canApprove ? (
-                                  <Button
-                                    size="sm"
-                                    pending={mutatingId === r.id}
-                                    disabled={mutatingId !== null}
-                                    onClick={() => void submitApprove(r)}
-                                  >
-                                    Setujui
-                                  </Button>
-                                ) : null}
-                                {canReject ? (
-                                  <Button
-                                    size="sm"
-                                    variant="destructive"
-                                    disabled={mutatingId !== null}
-                                    onClick={() => openReject(r)}
-                                  >
-                                    Tolak
-                                  </Button>
-                                ) : null}
-                              </>
-                            ) : null}
-                          </div>
+                                <EllipsisVertical aria-hidden="true" className="size-4" />
+                              </Button>
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="end" className="min-w-40">
+                              <DropdownMenuItem onSelect={() => navigate(`/team-reports/${r.id}`)}>
+                                <Eye aria-hidden="true" />
+                                Detail
+                              </DropdownMenuItem>
+                              {canExportPdf ? (
+                                <DropdownMenuItem
+                                  onSelect={() =>
+                                    void exportTeamWfhPdf(r.team_id, {
+                                      date: r.report_date,
+                                      team_report_id: r.id,
+                                    })
+                                      .then((blob) =>
+                                        downloadBlob(blob, `WFH-Team-${r.team_id}-${r.report_date}.pdf`),
+                                      )
+                                      .catch((e) => toast.error(pdfErrorMessage(e)))
+                                  }
+                                >
+                                  <Download aria-hidden="true" />
+                                  Unduh PDF
+                                </DropdownMenuItem>
+                              ) : null}
+                              {r.status === "pending" && canApprove ? (
+                                <DropdownMenuItem
+                                  disabled={mutatingId !== null}
+                                  onSelect={() => void submitApprove(r)}
+                                >
+                                  <Check aria-hidden="true" />
+                                  Setujui
+                                </DropdownMenuItem>
+                              ) : null}
+                              {r.status === "pending" && canReject ? (
+                                <DropdownMenuItem
+                                  variant="destructive"
+                                  disabled={mutatingId !== null}
+                                  onSelect={() => openReject(r)}
+                                >
+                                  <X aria-hidden="true" />
+                                  Tolak
+                                </DropdownMenuItem>
+                              ) : null}
+                            </DropdownMenuContent>
+                          </DropdownMenu>
                         </td>
                       </tr>
                     ))}

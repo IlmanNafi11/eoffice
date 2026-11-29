@@ -13,14 +13,19 @@
  * - error 4xx → toast pesan server via `toUiError`.
  */
 import { useCallback, useEffect, useState } from "react";
-import { Link } from "react-router-dom";
-import { Plus } from "lucide-react";
+import { useNavigate } from "react-router-dom";
+import { EllipsisVertical, Eye, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Button } from "@/components/ui/button";
 import {
   Card,
-  CardAction,
   CardContent,
   CardDescription,
   CardHeader,
@@ -50,6 +55,7 @@ import { selectUser } from "@/store/authSlice";
 import { useAppSelector } from "@/store/hooks";
 
 export function TeamsPage() {
+  const navigate = useNavigate();
   const user = useAppSelector(selectUser);
   const editable = can(user, "organization.manage");
 
@@ -155,20 +161,20 @@ export function TeamsPage() {
 
   return (
     <div className="space-y-4 p-4">
-      <h1 className="text-2xl font-semibold">Tim</h1>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h1 className="text-2xl font-semibold">Tim</h1>
+        {editable && (
+          <Button data-testid="create-team-button" onClick={openCreate}>
+            <Plus />
+            Buat Tim
+          </Button>
+        )}
+      </div>
 
       <Card>
         <CardHeader>
           <CardTitle>Daftar Tim</CardTitle>
           <CardDescription>Total {teams.length} tim</CardDescription>
-          {editable && (
-            <CardAction>
-              <Button data-testid="create-team-button" onClick={openCreate}>
-                <Plus />
-                Buat Tim
-              </Button>
-            </CardAction>
-          )}
         </CardHeader>
         <CardContent>
           {teams.length === 0 ? (
@@ -188,27 +194,50 @@ export function TeamsPage() {
                 </thead>
                 <tbody>
                   {teams.map((team) => (
-                    <tr key={team.id} data-testid={`team-row-${team.id}`} className="border-b border-border/60">
-                      <td className="py-2 pr-4 font-medium">
-                        <Link
-                          to={`/organization/teams/${team.id}`}
-                          className="underline-offset-2 hover:underline"
-                        >
-                          {team.name}
-                        </Link>
-                      </td>
+                    <tr
+                      key={team.id}
+                      data-testid={`team-row-${team.id}`}
+                      className="cursor-pointer border-b border-border/60 hover:bg-muted/40"
+                      onClick={() => navigate(`/organization/teams/${team.id}`)}
+                    >
+                      <td className="py-2 pr-4 font-medium">{team.name}</td>
                       <td className="py-2 pr-4">{team.leader_name ?? "-"}</td>
                       <td className="py-2 pr-4">{team.members_count ?? 0}</td>
                       {editable ? (
-                        <td className="py-2">
-                          <Button
-                            size="sm"
-                            variant="destructive"
-                            data-testid={`delete-team-${team.id}`}
-                            onClick={() => setDeleteTarget(team)}
-                          >
-                            Hapus
-                          </Button>
+                        <td
+                          className="py-2 text-right"
+                          onClick={(event) => event.stopPropagation()}
+                        >
+                          <DropdownMenu modal={false}>
+                            <DropdownMenuTrigger asChild>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon-sm"
+                                aria-label={`Aksi ${team.name}`}
+                                data-testid={`team-actions-${team.id}`}
+                              >
+                                <EllipsisVertical aria-hidden="true" className="size-4" />
+                              </Button>
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="end" className="min-w-36">
+                              <DropdownMenuItem
+                                data-testid={`team-detail-${team.id}`}
+                                onSelect={() => navigate(`/organization/teams/${team.id}`)}
+                              >
+                                <Eye aria-hidden="true" />
+                                Detail
+                              </DropdownMenuItem>
+                              <DropdownMenuItem
+                                variant="destructive"
+                                data-testid={`delete-team-${team.id}`}
+                                onSelect={() => setDeleteTarget(team)}
+                              >
+                                <Trash2 aria-hidden="true" />
+                                Hapus
+                              </DropdownMenuItem>
+                            </DropdownMenuContent>
+                          </DropdownMenu>
                         </td>
                       ) : null}
                     </tr>

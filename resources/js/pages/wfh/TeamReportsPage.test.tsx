@@ -10,7 +10,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Mock } from "vitest";
-import { userEvent, pickDate, pickSelect } from "@/test/portal";
+import { userEvent, pickDate, pickSelect, settlePortal } from "@/test/portal";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation, useParams } from "react-router-dom";
 import { Provider } from "react-redux";
@@ -157,8 +157,13 @@ beforeEach(() => {
 async function openFilter() {
   await userEvent.click(screen.getByTestId("team-reports-filter-trigger"));
 }
+/** Buka menu aksi baris lalu klik satu item (satu siklus menu per test). */
+async function chooseRowAction(reportId: number, name: RegExp) {
+  await userEvent.click(screen.getByTestId(`team-report-actions-${reportId}`));
+  await userEvent.click(await screen.findByRole("menuitem", { name }));
+  await settlePortal();
+}
 
-/** Kosongkan DateInput lewat tombol hapus (no-op bila memang sudah kosong). */
 async function clearDate(label: string) {
   const trigger = screen.getByLabelText(label);
   const clearBtn = trigger.parentElement?.querySelector<HTMLButtonElement>(
@@ -436,39 +441,21 @@ describe("TeamReportsPage — approve/reject journey", () => {
   });
 
   it("aksi approve/reject hanya tampil untuk baris pending DAN pemegang permission", async () => {
-    // reportA pending, reportB approved → hanya reportA yang punya tombol.
     renderPageAs(approver);
 
     await screen.findByTestId("team-report-row-1");
-    expect(
-      within(screen.getByTestId("team-report-row-1")).getByRole("button", {
-        name: /setujui/i,
-      }),
-    ).toBeTruthy();
-    expect(
-      within(screen.getByTestId("team-report-row-1")).getByRole("button", {
-        name: /tolak/i,
-      }),
-    ).toBeTruthy();
-    // Baris approved (status !== pending) → tanpa aksi approve/reject
-    // (aksi Detail selalu ada; Unduh PDF hanya pemegang export_pdf).
-    expect(
-      within(screen.getByTestId("team-report-row-2")).queryByRole("button", {
-        name: /setujui/i,
-      }),
-    ).toBeNull();
-    expect(
-      within(screen.getByTestId("team-report-row-2")).queryByRole("button", {
-        name: /tolak/i,
-      }),
-    ).toBeNull();
+    await userEvent.click(screen.getByTestId("team-report-actions-1"));
+    expect(await screen.findByRole("menuitem", { name: /setujui/i })).toBeTruthy();
+    expect(screen.getByRole("menuitem", { name: /tolak/i })).toBeTruthy();
 
-    // Tanpa permission approve/reject → tanpa tombol sama sekali.
+    // Tanpa permission approve/reject → tanpa item sama sekali.
     cleanup();
     renderPage(); // kepala bidang view-only
     await screen.findByTestId("team-report-row-1");
-    expect(screen.queryByRole("button", { name: /setujui/i })).toBeNull();
-    expect(screen.queryByRole("button", { name: /tolak/i })).toBeNull();
+    await userEvent.click(screen.getByTestId("team-report-actions-1"));
+    expect(await screen.findByRole("menuitem", { name: /detail/i })).toBeTruthy();
+    expect(screen.queryByRole("menuitem", { name: /setujui/i })).toBeNull();
+    expect(screen.queryByRole("menuitem", { name: /tolak/i })).toBeNull();
   });
 
   it("approve → panggil API id baris + daftar di-refetch, baris ter-update", async () => {
@@ -482,27 +469,18 @@ describe("TeamReportsPage — approve/reject journey", () => {
     mockedApprove.mockImplementation(
       () => new Promise<WfhTeamReport>((res) => (resolveApprove = res)),
     );
-    await userEvent.click(
-      within(screen.getByTestId("team-report-row-1")).getByRole("button", {
-        name: /setujui/i,
-      }),
-    );
+    await chooseRowAction(1, /setujui/i);
 
     // Gate symmetry (ship#14 F2): saat satu baris in-flight, aksi baris SAUDARA
-    // juga terkunci — approve saudara (disabled) dan reject saudara sama-sama
-    // nonaktif, bukan tampil aktif lalu diam-diam menelan klik.
-    await waitFor(() => {
-      expect(
-        (within(screen.getByTestId("team-report-row-3")).getByRole("button", {
-          name: /setujui/i,
-        }) as HTMLButtonElement).disabled,
-      ).toBe(true);
-    });
+    // juga terkunci — item approve/reject baris lain berstatus disabled, bukan
+    // tampil aktif lalu diam-diam menelan klik.
+    await userEvent.click(screen.getByTestId("team-report-actions-3"));
+    const siblingApprove = await screen.findByRole("menuitem", { name: /setujui/i });
+    expect(siblingApprove.getAttribute("aria-disabled")).toBe("true");
     expect(
-      (within(screen.getByTestId("team-report-row-1")).getByRole("button", {
-        name: /tolak/i,
-      }) as HTMLButtonElement).disabled,
-    ).toBe(true);
+      screen.getByRole("menuitem", { name: /tolak/i }).getAttribute("aria-disabled"),
+    ).toBe("true");
+    await userEvent.keyboard("{Escape}");
 
     resolveApprove({ ...reportA, status: "approved" });
     // Refetch pasca-mutasi (sumber kebenaran = server).
@@ -518,11 +496,7 @@ describe("TeamReportsPage — approve/reject journey", () => {
     renderPageAs(approver);
     await screen.findByTestId("team-report-row-1");
 
-    await userEvent.click(
-      within(screen.getByTestId("team-report-row-1")).getByRole("button", {
-        name: /tolak/i,
-      }),
-    );
+    await chooseRowAction(1, /tolak/i);
 
     const dialog = await screen.findByRole("dialog");
     const input = within(dialog).getByLabelText(/alasan penolakan/i);
@@ -576,11 +550,7 @@ describe("TeamReportsPage — approve/reject journey", () => {
     mockedApprove.mockRejectedValueOnce(
       new ApiError("http", "Laporan tidak berada dalam bidang Anda.", { status: 403 }),
     );
-    await userEvent.click(
-      within(screen.getByTestId("team-report-row-1")).getByRole("button", {
-        name: /setujui/i,
-      }),
-    );
+    await chooseRowAction(1, /setujui/i);
 
     expect(
       (await screen.findByTestId("team-action-error")).textContent,
@@ -601,11 +571,7 @@ describe("TeamReportsPage — approve/reject journey", () => {
     renderPageAs(approver);
     await screen.findByTestId("team-report-row-1");
 
-    await userEvent.click(
-      within(screen.getByTestId("team-report-row-1")).getByRole("button", {
-        name: /tolak/i,
-      }),
-    );
+    await chooseRowAction(1, /tolak/i);
     const dialog = await screen.findByRole("dialog");
     const input = within(dialog).getByLabelText(/alasan penolakan/i);
     await userEvent.type(input, "Alasan lintas bidang.");
@@ -700,7 +666,7 @@ describe("TeamReportsPage — spinner pending + toast (T7b)", () => {
   });
 
 
-  it("tombol Setujui aria-busy selama approve in-flight; sukses → toast teks server", async () => {
+  it("trigger aksi aria-busy selama approve in-flight; sukses → toast teks server", async () => {
     renderPageAs({
       permissions: ["wfh.team_report.view", "wfh.team_report.approve", "wfh.team_report.reject"],
     });
@@ -711,12 +677,11 @@ describe("TeamReportsPage — spinner pending + toast (T7b)", () => {
       () => new Promise<WfhTeamReport>((res) => (resolveApprove = res)),
     );
 
-    const setujui = within(screen.getByTestId("team-report-row-1")).getByRole("button", {
-      name: /setujui/i,
-    });
+    await userEvent.click(screen.getByTestId("team-report-actions-1"));
+    const setujui = await screen.findByRole("menuitem", { name: /setujui/i });
     await userEvent.click(setujui);
     await waitFor(() => {
-      expect(setujui.getAttribute("aria-busy")).toBe("true");
+      expect(screen.getByTestId("team-report-actions-1").getAttribute("aria-busy")).toBe("true");
     });
 
     resolveApprove({
@@ -741,9 +706,7 @@ describe("TeamReportsPage — spinner pending + toast (T7b)", () => {
     mockedApprove.mockRejectedValueOnce(
       new ApiError("http", "Laporan tidak berada dalam bidang Anda.", { status: 403 }),
     );
-    await userEvent.click(
-      within(screen.getByTestId("team-report-row-1")).getByRole("button", { name: /setujui/i }),
-    );
+    await chooseRowAction(1, /setujui/i);
 
     await waitFor(() => {
       const toast = document.querySelector("[data-sonner-toast]");
@@ -760,9 +723,7 @@ describe("TeamReportsPage — spinner pending + toast (T7b)", () => {
     });
     await screen.findByTestId("team-report-row-1");
 
-    await userEvent.click(
-      within(screen.getByTestId("team-report-row-1")).getByRole("button", { name: /tolak/i }),
-    );
+    await chooseRowAction(1, /tolak/i);
     const dialog = await screen.findByRole("dialog");
     await userEvent.type(within(dialog).getByLabelText(/alasan penolakan/i), "Kuota habis.");
 
@@ -937,9 +898,7 @@ describe("TeamReportsPage — aksi baris Detail & Unduh PDF (Task 6)", () => {
     renderPage();
     await screen.findByTestId("team-report-row-2");
 
-    await userEvent.click(
-      within(screen.getByTestId("team-report-row-2")).getByRole("button", { name: /detail/i }),
-    );
+    await chooseRowAction(2, /detail/i);
 
     expect(await screen.findByText("team-detail-stub")).toBeTruthy();
     expect(detailPath).toBe("/team-reports/2");
@@ -949,9 +908,7 @@ describe("TeamReportsPage — aksi baris Detail & Unduh PDF (Task 6)", () => {
     renderPageAs({ permissions: ["wfh.team_report.view", "wfh.report.export_pdf"] });
     await screen.findByTestId("team-report-row-1");
 
-    await userEvent.click(
-      within(screen.getByTestId("team-report-row-1")).getByRole("button", { name: /unduh pdf/i }),
-    );
+    await chooseRowAction(1, /unduh pdf/i);
 
     await waitFor(() => {
       expect(mockedPdf).toHaveBeenCalledWith(3, {
@@ -961,32 +918,113 @@ describe("TeamReportsPage — aksi baris Detail & Unduh PDF (Task 6)", () => {
     });
   });
 
-  it("tombol Unduh PDF hanya untuk pemegang wfh.report.export_pdf", async () => {
+  it("item Unduh PDF hanya untuk pemegang wfh.report.export_pdf", async () => {
     renderPageAs();
     await screen.findByTestId("team-report-row-1");
 
-    expect(
-      within(screen.getByTestId("team-report-row-1")).queryByRole("button", { name: /unduh pdf/i }),
-    ).toBeNull();
+    await userEvent.click(screen.getByTestId("team-report-actions-1"));
+    expect(await screen.findByRole("menuitem", { name: /detail/i })).toBeTruthy();
+    expect(screen.queryByRole("menuitem", { name: /unduh pdf/i })).toBeNull();
   });
 
   /** Ship review: permukaan error Unduh PDF diselaraskan dengan halaman
    *  detail — banner inline + toast memakai pesan yang sama. */
-  it("Unduh PDF gagal → banner inline dan toast memakai pesan server", async () => {
+  /** Ship review: kegagalan Unduh PDF disuarakan lewat toast pesan server
+   *  (satu permukaan, karena blob kini diunduh dari menu aksi). */
+  it("Unduh PDF gagal → toast memakai pesan server", async () => {
     mockedPdf.mockRejectedValueOnce(new ApiError("api", "Andi belum mengatur tanda tangan."));
     renderPageAs({ permissions: ["wfh.team_report.view", "wfh.report.export_pdf"] });
     await screen.findByTestId("team-report-row-1");
 
-    await userEvent.click(
-      within(screen.getByTestId("team-report-row-1")).getByRole("button", { name: /unduh pdf/i }),
-    );
+    await chooseRowAction(1, /unduh pdf/i);
 
     await waitFor(() => {
       const toast = document.querySelector("[data-sonner-toast]");
       expect(toast?.textContent).toContain("Andi belum mengatur tanda tangan.");
     });
-    expect(
-      within(screen.getByTestId("team-report-row-1")).getByText(/belum mengatur tanda tangan/i),
-    ).toBeTruthy();
+  });
+});
+
+describe("TeamReportsPage — dropdown aksi tunggal per baris", () => {
+  const approver = {
+    ...user,
+    permissions: [
+      "wfh.team_report.view",
+      "wfh.team_report.approve",
+      "wfh.team_report.reject",
+      "wfh.report.export_pdf",
+    ],
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockedList.mockResolvedValue({ reports: [reportA, reportB], meta });
+  });
+
+
+  it("setiap baris punya satu trigger menu aksi berlabel nama tim", async () => {
+    renderPage();
+    await screen.findByTestId("team-report-row-1");
+
+    expect(screen.getByTestId("team-report-actions-1").getAttribute("aria-label")).toBe(
+      "Aksi Tim Aplikasi",
+    );
+  });
+
+  it("Detail menavigasi via menu; baris tanpa tombol terpisah lagi", async () => {
+    renderPage();
+    await screen.findByTestId("team-report-row-2");
+
+    await chooseRowAction(2, /detail/i);
+
+    expect(await screen.findByText("team-detail-stub")).toBeTruthy();
+    expect(detailPath).toBe("/team-reports/2");
+  });
+
+  it("pending + approve/reject → Setujui memanggil API via menu", async () => {
+    mockedApprove.mockResolvedValue({ ...reportA, status: "approved" });
+    renderPageAs(approver);
+    await screen.findByTestId("team-report-row-1");
+
+    await chooseRowAction(1, /setujui/i);
+
+    await waitFor(() => expect(mockedApprove).toHaveBeenCalledWith(1));
+  });
+
+  it("Tolak membuka dialog alasan via menu", async () => {
+    renderPageAs(approver);
+    await screen.findByTestId("team-report-row-1");
+
+    await chooseRowAction(1, /tolak/i);
+
+    expect(await screen.findByRole("dialog")).toBeTruthy();
+  });
+
+  it("Unduh PDF di menu untuk pemegang export_pdf", async () => {
+    URL.createObjectURL = vi.fn(() => "blob:test");
+    URL.revokeObjectURL = vi.fn();
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
+    mockedPdf.mockResolvedValue(new Blob(["pdf"]));
+    renderPageAs(approver);
+    await screen.findByTestId("team-report-row-1");
+
+    await chooseRowAction(1, /unduh pdf/i);
+
+    await waitFor(() => {
+      expect(mockedPdf).toHaveBeenCalledWith(3, { date: "2026-08-10", team_report_id: 1 });
+    });
+    vi.restoreAllMocks();
+  });
+
+  it("baris non-pending tanpa permission approve/reject tidak menampilkan item itu", async () => {
+    renderPage();
+    await screen.findByTestId("team-report-row-2");
+
+    await userEvent.click(screen.getByTestId("team-report-actions-2"));
+
+    expect(await screen.findByRole("menuitem", { name: /detail/i })).toBeTruthy();
+    expect(screen.queryByRole("menuitem", { name: /setujui/i })).toBeNull();
+    expect(screen.queryByRole("menuitem", { name: /tolak/i })).toBeNull();
+    expect(screen.queryByRole("menuitem", { name: /unduh pdf/i })).toBeNull();
   });
 });

@@ -10,9 +10,9 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Mock } from "vitest";
-import { userEvent } from "@/test/portal";
-import { act, render, screen, waitFor } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import { userEvent, settlePortal } from "@/test/portal";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { Provider } from "react-redux";
 import type { TeamListResource } from "@/api/types";
 
@@ -58,6 +58,30 @@ const adminUser = {
   roles: ["admin"],
   permissions: ["organization.manage"],
 };
+
+/** Probe lokasi: merekam URL rute tujuan saat baris/menu diklik. */
+let teamDetailPath: string | null = null;
+
+function TeamDetailProbe() {
+  const location = useLocation();
+  teamDetailPath = location.pathname;
+  return <div>team-detail-stub</div>;
+}
+
+function renderPageWithRoutes() {
+  const store = makeStore();
+  store.dispatch(setUser(adminUser));
+  render(
+    <Provider store={store}>
+      <MemoryRouter initialEntries={["/organization/teams"]}>
+        <Routes>
+          <Route path="/organization/teams" element={<TeamsPage />} />
+          <Route path="/organization/teams/:teamId" element={<TeamDetailProbe />} />
+        </Routes>
+      </MemoryRouter>
+    </Provider>,
+  );
+}
 
 function renderPage() {
   const store = makeStore();
@@ -172,7 +196,9 @@ describe("TeamsPage — hapus tim", () => {
     renderPage();
     await waitFor(() => expect(screen.getByTestId("team-row-3")).toBeTruthy());
 
-    await userEvent.click(screen.getByTestId("delete-team-3"));
+    await userEvent.click(screen.getByTestId("team-actions-3"));
+    await userEvent.click(await screen.findByRole("menuitem", { name: /hapus/i }));
+    await settlePortal();
 
     expect(screen.getByText(/arsip laporan WFH tim tetap ada/i)).toBeTruthy();
 
@@ -201,5 +227,60 @@ describe("TeamsPage — read-only", () => {
     expect(screen.queryByTestId("create-team-button")).toBeNull();
     expect(screen.queryByTestId("delete-team-3")).toBeNull();
     expect(screen.getByText("Tim Aplikasi")).toBeTruthy();
+  });
+});
+
+describe("TeamsPage — akses detail & aksi baris", () => {
+  beforeEach(() => {
+    teamDetailPath = null;
+  });
+
+  it("klik di mana saja pada baris membuka detail tim", async () => {
+    renderPageWithRoutes();
+    await waitFor(() => expect(screen.getByTestId("team-row-3")).toBeTruthy());
+
+    await userEvent.click(within(screen.getByTestId("team-row-3")).getByText("Sari Dewi"));
+
+    expect(await screen.findByText("team-detail-stub")).toBeTruthy();
+    expect(teamDetailPath).toBe("/organization/teams/3");
+  });
+
+  it("kolom aksi memakai satu menu dropdown berisi Detail dan Hapus", async () => {
+    renderPageWithRoutes();
+    await waitFor(() => expect(screen.getByTestId("team-row-3")).toBeTruthy());
+
+    const trigger = screen.getByTestId("team-actions-3");
+    expect(trigger.getAttribute("aria-label")).toBe("Aksi Tim Aplikasi");
+    await userEvent.click(trigger);
+
+    const detail = await screen.findByRole("menuitem", { name: /detail/i });
+    expect(screen.getByRole("menuitem", { name: /hapus/i })).toBeTruthy();
+    await userEvent.click(detail);
+
+    expect(await screen.findByText("team-detail-stub")).toBeTruthy();
+    expect(teamDetailPath).toBe("/organization/teams/3");
+  });
+
+  it("menu Hapus tetap membuka dialog konfirmasi", async () => {
+    renderPageWithRoutes();
+    await waitFor(() => expect(screen.getByTestId("team-row-3")).toBeTruthy());
+
+    await userEvent.click(screen.getByTestId("team-actions-3"));
+    await userEvent.click(await screen.findByRole("menuitem", { name: /hapus/i }));
+    await settlePortal();
+
+    expect(screen.getByText(/arsip laporan WFH tim tetap ada/i)).toBeTruthy();
+    expect(screen.getByTestId("confirm-delete-team")).toBeTruthy();
+  });
+
+  it("tombol Buat Tim berada di header halaman, sejajar dengan judul", async () => {
+    renderPageWithRoutes();
+    await waitFor(() => expect(screen.getByTestId("team-row-3")).toBeTruthy());
+
+    const button = screen.getByTestId("create-team-button");
+    const header = screen.getByRole("heading", { name: "Tim" }).parentElement;
+
+    expect(header?.contains(button)).toBe(true);
+    expect(screen.getByText("Daftar Tim").closest("div")?.contains(button)).toBe(false);
   });
 });

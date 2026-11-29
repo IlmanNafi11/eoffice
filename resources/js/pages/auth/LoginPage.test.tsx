@@ -82,7 +82,7 @@ function renderLogin(initialPath = "/login"): AppStore {
 async function submitLogin(email: string, password: string) {
   const user = userEvent.setup();
   await user.type(screen.getByLabelText(/email/i), email);
-  await user.type(screen.getByLabelText(/password/i), password);
+  await user.type(screen.getByLabelText("Password"), password);
   await user.click(screen.getByTestId("login-submit"));
 }
 
@@ -96,7 +96,7 @@ describe("LoginPage — render & struktur form", () => {
     renderLogin();
 
     expect(screen.getByLabelText(/email/i)).toBeTruthy();
-    expect(screen.getByLabelText(/password/i)).toBeTruthy();
+    expect(screen.getByLabelText("Password")).toBeTruthy();
     expect(screen.getByTestId("login-submit")).toBeTruthy();
     expect(screen.getByRole("link", { name: /lupa password/i })).toBeTruthy();
   });
@@ -105,6 +105,24 @@ describe("LoginPage — render & struktur form", () => {
     renderLogin();
 
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+});
+
+describe("LoginPage — toggle visibilitas password", () => {
+  it("tombol toggle mengubah tipe input password dan label aksesibelnya", async () => {
+    renderLogin();
+
+    const password = screen.getByLabelText("Password");
+    expect(password.getAttribute("type")).toBe("password");
+
+    const toggle = screen.getByRole("button", { name: /tampilkan password/i });
+    await userEvent.click(toggle);
+
+    expect(password.getAttribute("type")).toBe("text");
+    expect(screen.getByRole("button", { name: /sembunyikan password/i })).toBeTruthy();
+
+    await userEvent.click(screen.getByRole("button", { name: /sembunyikan password/i }));
+    expect(password.getAttribute("type")).toBe("password");
   });
 });
 

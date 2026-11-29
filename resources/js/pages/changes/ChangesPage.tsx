@@ -22,7 +22,8 @@
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
-import { GitBranch, ListFilter } from "lucide-react";
+import { Check, EllipsisVertical, Eye, FileDown, GitBranch, ListFilter, X } from "lucide-react";
+import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -36,6 +37,7 @@ import {
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Field, FieldLabel } from "@/components/ui/field";
@@ -48,8 +50,10 @@ import {
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Pagination } from "@/components/wfh/pagination";
+import { downloadBlob } from "@/components/wfh/pdf-download";
 import { WfhStatusBadge } from "@/components/wfh/status-badge";
 import {
+  decidePackageThunk,
   fetchPackages,
   selectChangePackageList,
   selectChangePackageListItems,
@@ -57,8 +61,10 @@ import {
 } from "@/store/changePackageSlice";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import { can } from "@/lib/permissions";
+import { exportImplementationPdf, exportInitiationPdf } from "@/api/change-package";
 import { selectUser } from "@/store/authSlice";
-import type { ChangePackageStatus } from "@/api/types";
+import { toUiError } from "@/lib/ui-errors";
+import type { ChangePackage, ChangePackageStatus } from "@/api/types";
 
 export function ChangesPage() {
   const dispatch = useAppDispatch();
@@ -125,6 +131,41 @@ export function ChangesPage() {
   // Resolved #2: gate create = permission + tim/bidang terisi (sumber field_id
   // pada form). Tanpa itu tombol disembunyikan — admin punya jalur view/decide.
   const canCreate = can(user, "change.initiation.create") && Boolean(user?.team?.field);
+
+  /** Gate aksi baris — kontrak sama dengan halaman detail (ownership × status × permission). */
+  function rowActions(pkg: ChangePackage) {
+    const isOwner = pkg.initiation.initiator_id === user?.id;
+    const isPending = pkg.initiation.status === "pending";
+    return {
+      canApprove: isPending && !isOwner && can(user, "change.initiation.approve"),
+      canReject: isPending && !isOwner && can(user, "change.initiation.reject"),
+      canInitiationPdf:
+        pkg.initiation.status === "approved" && can(user, "change.initiation.export_pdf"),
+      canImplementationPdf:
+        pkg.implementation?.status === "completed" && can(user, "change.implementation.export_pdf"),
+    };
+  }
+
+  function decide(packageId: number, approve: boolean) {
+    void dispatch(decidePackageThunk({ packageId, approve }))
+      .unwrap()
+      .then((res) => toast.success(res.message ?? ""))
+      .catch((err: unknown) => {
+        toast.error(typeof err === "string" && err ? err : toUiError(err).message);
+      });
+  }
+
+  function downloadInitiationPdf(packageId: number) {
+    void exportInitiationPdf(packageId)
+      .then((blob) => downloadBlob(blob, `Initiation-${packageId}.pdf`))
+      .catch((e) => toast.error(toUiError(e).message));
+  }
+
+  function downloadImplementationPdf(packageId: number) {
+    void exportImplementationPdf(packageId)
+      .then((blob) => downloadBlob(blob, `Implementation-${packageId}.pdf`))
+      .catch((e) => toast.error(toUiError(e).message));
+  }
 
   const perPageSelect = (
     <Select
@@ -260,6 +301,7 @@ export function ChangesPage() {
                       <th className="py-2 pr-4 font-medium">Inisiator</th>
                       <th className="py-2 pr-4 font-medium">Bidang</th>
                       <th className="py-2 font-medium">Status</th>
+                      <th className="py-2 text-right font-medium">Aksi</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -276,6 +318,61 @@ export function ChangesPage() {
                         <td className="py-2 pr-4">{p.initiation.field?.name ?? "-"}</td>
                         <td className="py-2">
                           <WfhStatusBadge status={p.initiation.status} />
+                        </td>
+                        <td
+                          className="py-2 text-right"
+                          onClick={(event) => event.stopPropagation()}
+                        >
+                          <DropdownMenu modal={false}>
+                            <DropdownMenuTrigger asChild>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon-sm"
+                                aria-label={`Aksi ${p.initiation.doc_number}`}
+                                data-testid={`change-actions-${p.initiation.id}`}
+                              >
+                                <EllipsisVertical aria-hidden="true" className="size-4" />
+                              </Button>
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="end" className="min-w-44">
+                              <DropdownMenuItem onSelect={() => navigate(`/changes/${p.initiation.id}`)}>
+                                <Eye aria-hidden="true" />
+                                Detail
+                              </DropdownMenuItem>
+                              {rowActions(p).canApprove ? (
+                                <DropdownMenuItem onSelect={() => decide(p.initiation.id, true)}>
+                                  <Check aria-hidden="true" />
+                                  Setujui
+                                </DropdownMenuItem>
+                              ) : null}
+                              {rowActions(p).canReject ? (
+                                <DropdownMenuItem
+                                  variant="destructive"
+                                  onSelect={() => decide(p.initiation.id, false)}
+                                >
+                                  <X aria-hidden="true" />
+                                  Tolak
+                                </DropdownMenuItem>
+                              ) : null}
+                              {rowActions(p).canInitiationPdf ? (
+                                <DropdownMenuItem
+                                  onSelect={() => downloadInitiationPdf(p.initiation.id)}
+                                >
+                                  <FileDown aria-hidden="true" />
+                                  Unduh PDF Inisiasi
+                                </DropdownMenuItem>
+                              ) : null}
+                              {rowActions(p).canImplementationPdf ? (
+                                <DropdownMenuItem
+                                  onSelect={() => downloadImplementationPdf(p.initiation.id)}
+                                >
+                                  <FileDown aria-hidden="true" />
+                                  Unduh PDF Implementasi
+                                </DropdownMenuItem>
+                              ) : null}
+                            </DropdownMenuContent>
+                          </DropdownMenu>
                         </td>
                       </tr>
                     ))}

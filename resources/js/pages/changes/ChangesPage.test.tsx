@@ -14,8 +14,7 @@
  * - klik baris → navigasi `/changes/:packageId`;
  * - list kosong → empty state bahasa Indonesia; fetch gagal → pesan error.
  */
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { Mock } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import { userEvent, settlePortal } from "@/test/portal";
 import { Provider } from "react-redux";
@@ -44,6 +43,9 @@ import { makeStore } from "@/store";
 import { setUser } from "@/store/authSlice";
 
 const mockedList = changePackageApi.listPackages as unknown as Mock;
+const mockedApprove = changePackageApi.approvePackage as unknown as Mock;
+const mockedInitiationPdf = changePackageApi.exportInitiationPdf as unknown as Mock;
+const mockedImplementationPdf = changePackageApi.exportImplementationPdf as unknown as Mock;
 
 const meta: PaginationMeta = { current_page: 1, last_page: 3, per_page: 15, total: 25 };
 
@@ -315,5 +317,112 @@ describe("ChangesPage — filter & paginate", () => {
     await waitFor(() => {
       expect(mockedList).toHaveBeenLastCalledWith({ per_page: 25, page: 1 });
     });
+  });
+});
+
+/** Approver beda orang dari inisiator — kontrak server menolak self-decision. */
+const approver = {
+  ...staf,
+  id: 4,
+  name: "Siti Aminah",
+  permissions: [
+    "change.initiation.view",
+    "change.initiation.approve",
+    "change.initiation.reject",
+    "change.initiation.export_pdf",
+    "change.implementation.export_pdf",
+  ],
+};
+
+const approvedPkg: ChangePackage = {
+  initiation: { ...pkgA.initiation, id: 14, status: "approved" },
+  implementation: {
+    id: 40,
+    change_initiation_id: 14,
+    status: "completed",
+  },
+};
+
+/** helper: buka menu aksi baris lalu klik satu item. */
+async function chooseRowAction(packageId: number, name: RegExp) {
+  await userEvent.click(screen.getByTestId(`change-actions-${packageId}`));
+  await userEvent.click(await screen.findByRole("menuitem", { name }));
+  await settlePortal();
+}
+
+describe("ChangesPage — kolom aksi dinamis", () => {
+  beforeEach(() => {
+    URL.createObjectURL = vi.fn(() => "blob:test");
+    URL.revokeObjectURL = vi.fn();
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("setiap baris punya trigger aksi dengan label nama dokumen", async () => {
+    renderPage();
+    await screen.findByText("001/9/1.1/114/2025");
+
+    expect(screen.getByTestId("change-actions-12").getAttribute("aria-label")).toBe(
+      "Aksi 001/9/1.1/114/2025",
+    );
+  });
+
+  it("Detail menavigasi ke halaman detail paket yang bersangkutan", async () => {
+    renderPage();
+    await screen.findByText("001/9/1.1/114/2025");
+
+    await chooseRowAction(12, /detail/i);
+
+    expect(await screen.findByText("changes-detail-stub")).toBeTruthy();
+  });
+
+  it("pending + approver → Setujui/Tolak tersedia dan memanggil API", async () => {
+    mockedApprove.mockResolvedValue({ message: "Disetujui" });
+    mockedList.mockResolvedValue({
+      packages: [pkgB],
+      meta: { ...meta, total: 1 },
+    });
+    renderPageAs(approver);
+    await screen.findByText("002/9/1.1/114/2025");
+
+    await chooseRowAction(13, /setujui/i);
+
+    await waitFor(() => expect(mockedApprove).toHaveBeenCalledWith(13));
+  });
+
+  it("non-pending tidak menawarkan Setujui/Tolak", async () => {
+    mockedList.mockResolvedValue({ packages: [approvedPkg], meta: { ...meta, total: 1 } });
+    renderPageAs(approver);
+    await screen.findByTestId("change-actions-14");
+
+    await userEvent.click(screen.getByTestId("change-actions-14"));
+
+    expect(await screen.findByRole("menuitem", { name: /detail/i })).toBeTruthy();
+    expect(screen.queryByRole("menuitem", { name: /setujui/i })).toBeNull();
+    expect(screen.queryByRole("menuitem", { name: /tolak/i })).toBeNull();
+  });
+
+  it("approved + export_pdf → Unduh PDF Inisiasi memanggil exportInitiationPdf", async () => {
+    mockedInitiationPdf.mockResolvedValue(new Blob(["pdf"]));
+    mockedList.mockResolvedValue({ packages: [approvedPkg], meta: { ...meta, total: 1 } });
+    renderPageAs(approver);
+    await screen.findByTestId("change-actions-14");
+
+    await chooseRowAction(14, /unduh pdf inisiasi/i);
+
+    await waitFor(() => expect(mockedInitiationPdf).toHaveBeenCalledWith(14));
+  });
+
+  it("implementasi completed + export_pdf → Unduh PDF Implementasi", async () => {
+    mockedImplementationPdf.mockResolvedValue(new Blob(["pdf"]));
+    mockedList.mockResolvedValue({ packages: [approvedPkg], meta: { ...meta, total: 1 } });
+    renderPageAs(approver);
+    await screen.findByTestId("change-actions-14");
+
+    await chooseRowAction(14, /unduh pdf implementasi/i);
+
+    await waitFor(() => expect(mockedImplementationPdf).toHaveBeenCalledWith(14));
   });
 });
