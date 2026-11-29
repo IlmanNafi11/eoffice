@@ -222,10 +222,11 @@ class UserController extends Controller
 
             $user->delete();
 
-            // Private media must not outlive the account (ship review #28
-            // F-03). Deletion destroys bytes, so a tampered row pointing at
-            // a sibling directory must not be actionable. Storage failures
-            // are logged but never roll back an already-committed delete.
+            // Private media must not outlive the account. Clear the pointer
+            // on the soft-deleted row after erasure so prune cannot keep an
+            // undeletable file referenced forever (ship review #30 M1).
+            // Tampered paths pointing into sibling directories are kept as
+            // evidence and logged, never erased.
             $this->erasePrivateMedia($user, 'photo_path', 'profile-photos');
             $this->erasePrivateMedia($user, 'signature_path', 'signatures');
         });
@@ -254,13 +255,18 @@ class UserController extends Controller
             return;
         }
 
-        if (! Storage::disk('local')->delete($path)) {
+        $deleted = Storage::disk('local')->delete($path);
+        if (! $deleted) {
             Log::warning('user.delete.unremovable_file', [
                 'user_id' => $user->id,
                 'field' => $attribute,
                 'path' => addcslashes($path, "\0..\37\\"),
             ]);
         }
+
+        // Clear the pointer even when unlink failed so prune can reclaim the
+        // now-orphaned bytes (ship review #30 M1).
+        User::withoutGlobalScopes()->whereKey($user->id)->update([$attribute => null]);
     }
 
     public function import(Request $request): JsonResponse

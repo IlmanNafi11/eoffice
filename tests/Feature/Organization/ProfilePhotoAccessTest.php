@@ -152,17 +152,24 @@ class ProfilePhotoAccessTest extends TestCase
             ->assertJsonPath('data.photo_url', route('profile-photos.show', ['user' => $owner->id]));
     }
 
-    public function test_stream_pins_content_type_from_the_stored_extension(): void
+    public function test_stream_declares_mime_from_bytes_and_fails_closed_for_non_images(): void
     {
         $owner = $this->userInTeam('staf');
-        $path = 'profile-photos/'.$owner->id.'-abc.png';
-        Storage::disk('local')->put($path, 'not-an-image');
-        $owner->update(['photo_path' => $path]);
+        $bytes = base64_decode(
+            'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg=='
+        );
+        Storage::disk('local')->put('profile-photos/'.$owner->id.'-abc.jpg', $bytes);
+        $owner->update(['photo_path' => 'profile-photos/'.$owner->id.'-abc.jpg']);
         Sanctum::actingAs($owner);
 
-        $response = $this->get($this->photoUrl($owner));
+        $this->get($this->photoUrl($owner))
+            ->assertOk()
+            ->assertHeader('Content-Type', 'image/png');
 
-        $response->assertOk();
-        $this->assertSame('image/png', $response->headers->get('Content-Type'));
+        Storage::disk('local')->put('profile-photos/'.$owner->id.'-abc.jpg', 'not-an-image');
+
+        $this->get($this->photoUrl($owner))
+            ->assertOk()
+            ->assertHeader('Content-Type', 'application/octet-stream');
     }
 }

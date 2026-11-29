@@ -64,16 +64,16 @@ class ProfileController extends Controller
         $user = $request->user();
         $oldPath = $user->photo_path;
 
-        $existing = collect(Storage::disk('local')->files('profile-photos'))
-            ->filter(fn (string $path): bool => str_starts_with(
-                basename($path),
-                $user->id.'-',
-            ));
-
-        if ($existing->count() >= ProfilePhotoStore::MAX_FILES_PER_USER) {
-            throw ValidationException::withMessages([
-                'photo' => ['Batas foto profil per pengguna telah tercapai.'],
-            ]);
+        // Count only this user's files, stopping at the cap. The early exit
+        // keeps the scan bounded as the shared directory grows (ship #30 L).
+        $count = 0;
+        $prefix = $user->id.'-';
+        foreach (Storage::disk('local')->files('profile-photos') as $file) {
+            if (str_starts_with(basename($file), $prefix) && ++$count >= ProfilePhotoStore::MAX_FILES_PER_USER) {
+                throw ValidationException::withMessages([
+                    'photo' => ['Batas foto profil per pengguna telah tercapai.'],
+                ]);
+            }
         }
 
         $path = ProfilePhotoStore::store($request->file('photo'), $user->id);
@@ -91,7 +91,7 @@ class ProfileController extends Controller
             throw $e;
         }
 
-        if (ProfilePhotoPath::contained($oldPath) && str_starts_with($oldPath, 'profile-photos/')) {
+        if (ProfilePhotoPath::scoped($oldPath, 'profile-photos')) {
             Storage::disk('local')->delete($oldPath);
         }
 
@@ -105,14 +105,12 @@ class ProfileController extends Controller
         $user = $request->user();
         $path = $user->photo_path;
 
-        if (ProfilePhotoPath::contained($path) && str_starts_with($path, 'profile-photos/')) {
-            Storage::disk('local')->delete($path);
-        }
-
+        // Commit the pointer change first: a DB failure must leave the file
+        // intact, otherwise a restored pointer references deleted bytes
+        // (ship review #30 B2). The file is removed only after the commit.
         try {
             DB::transaction(fn () => $user->update(['photo_path' => null]));
         } catch (\Throwable $e) {
-            $user->update(['photo_path' => $path]);
             Log::warning('profile_photos.delete.failed', [
                 'user_id' => $user->id,
                 'path' => $path,
@@ -120,6 +118,13 @@ class ProfileController extends Controller
             ]);
 
             throw $e;
+        }
+
+        if (ProfilePhotoPath::scoped($path, 'profile-photos') && ! Storage::disk('local')->delete($path)) {
+            Log::warning('profile_photos.delete.unremovable_file', [
+                'user_id' => $user->id,
+                'path' => $path,
+            ]);
         }
 
         return ApiResponse::ok(['photo_url' => null], 'Foto profil berhasil dihapus.');

@@ -210,6 +210,18 @@ class ProfilePhotoUploadTest extends TestCase
         $this->assertSame([], Storage::disk('local')->files('profile-photos'));
     }
 
+    public function test_polyglot_png_payload_is_stripped_by_reencoding(): void
+    {
+        $png = UploadedFile::fake()->image('foto.png', 32, 32);
+        $bytes = file_get_contents($png->getRealPath())."\n<?php echo 'payload'; ?>";
+        $response = $this->upload($this->realUpload($bytes, 'polyglot.png', 'image/png'));
+
+        $response->assertOk();
+        $stored = Storage::disk('local')->get($this->user->fresh()->photo_path);
+        $this->assertStringNotContainsString('<?php', (string) $stored);
+        $this->assertSame('image/png', getimagesizefromstring((string) $stored)['mime']);
+    }
+
     public function test_delete_does_not_remove_a_tampered_path_outside_the_photo_directory(): void
     {
         Storage::disk('local')->put('signatures/keep.png', 'SIGNATURE');

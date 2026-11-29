@@ -18,7 +18,11 @@ final class ProfilePhotoPath
         return SignaturePath::contained($relative);
     }
 
-    /** True only for contained paths inside the requested photo directory. */
+    /**
+     * True only for a contained path that resolves inside the requested
+     * directory. Realpath prevents a symlink inside the directory from
+     * pointing at an unrelated private file (ship review #30).
+     */
     public static function scoped(?string $relative, string $directory): bool
     {
         if ($relative === null || ! SignaturePath::contained($relative)) {
@@ -30,7 +34,9 @@ final class ProfilePhotoPath
             return false;
         }
 
-        return true;
+        $absolute = self::realPath($relative);
+
+        return $absolute !== '' && is_file($absolute);
     }
 
     /**

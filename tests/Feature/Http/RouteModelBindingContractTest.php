@@ -382,6 +382,15 @@ class RouteModelBindingContractTest extends TestCase
             ->assertForbidden();
     }
 
+    public function test_profile_photo_non_numeric_user_returns_404(): void
+    {
+        $this->staf();
+
+        $this->getJson('/api/profile-photos/not-a-number')
+            ->assertNotFound()
+            ->assertJsonPath('success', false);
+    }
+
     // ─── helpers ─────────────────────────────────────────────────
 
     private function admin(): User

@@ -48,7 +48,11 @@ function fakeAdapter(config: InternalAxiosRequestConfig) {
   if (next !== "network" && next.status >= 200 && next.status < 300) {
     return Promise.resolve(response);
   }
-  return Promise.reject(new Error("fakeAdapter: request failed"));
+  // Mirror axios: non-2xx rejections carry response.status so consumers can
+  // distinguish auth failures (suppressed) from real errors (warned).
+  const error = new Error("fakeAdapter: request failed") as Error & { response?: unknown };
+  error.response = next === "network" ? undefined : response;
+  return Promise.reject(error);
 }
 
 beforeEach(() => {
@@ -129,6 +133,20 @@ describe("useAuthorizedImageObjectUrl (profile-photo T7)", () => {
     await waitFor(() => expect(requests).toHaveLength(1));
     expect(result.current).toBeNull();
     expect(URL.createObjectURL).not.toHaveBeenCalled();
+  });
+});
+
+describe("useAuthorizedImageObjectUrl — auth errors (ship#30)", () => {
+  it.each([401, 403])("suppresses console.warn on %i", async (status) => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    queue.push({ status, body: { success: false } });
+
+    const { result } = renderHook(() => useAuthorizedImageObjectUrl("/profile-photos/1"));
+
+    await waitFor(() => expect(requests).toHaveLength(1));
+    expect(result.current).toBeNull();
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
   });
 });
 

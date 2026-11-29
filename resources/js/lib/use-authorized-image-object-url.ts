@@ -7,7 +7,7 @@
  * atau komponen unmount. Kegagalan fetch dianggap "tidak ada foto" (null).
  */
 import { useEffect, useState } from "react";
-import { httpClient } from "@/api/client";
+import { ApiError, httpClient } from "@/api/client";
 
 export function useAuthorizedImageObjectUrl(
   url: string | null | undefined,
@@ -38,12 +38,15 @@ export function useAuthorizedImageObjectUrl(
       } catch (err) {
         // 401/403 sudah ditangani interceptor (token/redirect) — jangan
         // menggandakan noise. Kegagalan lain dicatat tanpa body/header URL
-        // yang mungkin memuat data sensitif.
+        // yang mungkin memuat data sensitif (ship review #30).
         if (!active) return;
         const status = errorStatus(err);
         setObjectUrl(null);
         if (status !== 401 && status !== 403) {
-          console.warn("Gagal memuat foto profil ber-otorisasi.", err instanceof Error ? err.message : "unknown error");
+          console.warn(
+            "Gagal memuat foto profil ber-otorisasi.",
+            status === undefined ? "unknown error" : `HTTP ${status}`,
+          );
         }
       }
     };
@@ -56,11 +59,13 @@ export function useAuthorizedImageObjectUrl(
       if (created !== null) URL.revokeObjectURL(created);
     };
   }, [url]);
+
   return objectUrl;
 }
 
-/** Status HTTP dari error axios tanpa mengasumsi bentuk objek secara buta. */
+/** Status HTTP dari ApiError (interceptor) atau axios error mentah. */
 function errorStatus(err: unknown): number | undefined {
+  if (err instanceof ApiError) return err.status ?? undefined;
   if (typeof err !== "object" || err === null || !("response" in err)) return undefined;
   const response: unknown = err.response;
   if (typeof response !== "object" || response === null || !("status" in response)) return undefined;

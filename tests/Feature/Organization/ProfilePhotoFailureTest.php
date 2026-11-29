@@ -46,4 +46,27 @@ class ProfilePhotoFailureTest extends TestCase
         $this->assertTrue(Storage::disk('local')->exists($oldPath));
         $this->assertSame([$oldPath], Storage::disk('local')->files('profile-photos'));
     }
+
+    public function test_failed_delete_keeps_the_file_and_restores_the_pointer(): void
+    {
+        $field = Field::create(['name' => 'Bidang Gagal Hapus']);
+        $team = Team::create(['field_id' => $field->id, 'name' => 'Tim Gagal Hapus']);
+        $user = User::factory()->create(['team_id' => $team->id]);
+        Sanctum::actingAs($user);
+
+        $path = 'profile-photos/'.$user->id.'-kept.png';
+        $user->update(['photo_path' => $path]);
+        Storage::disk('local')->put($path, 'photo-bytes');
+
+        DB::shouldReceive('transaction')->once()->andThrow(new \RuntimeException('db unavailable'));
+
+        try {
+            $this->deleteJson('/api/profile/photo');
+        } catch (\RuntimeException) {
+            // Expected: the injected failure surfaces as a 500.
+        }
+
+        $this->assertSame($path, $user->fresh()->photo_path);
+        $this->assertSame('photo-bytes', Storage::disk('local')->get($path));
+    }
 }

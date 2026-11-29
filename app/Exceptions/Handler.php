@@ -87,9 +87,9 @@ class Handler extends ExceptionHandler
             $e instanceof ThrottleRequestsException => 429,
             $e instanceof MethodNotAllowedHttpException => 405,
             $e instanceof HttpExceptionInterface => $e->getStatusCode(),
-            // Malformed upload bytes can fail GD decoding after validation;
-            // this is a client input error, never a server fault.
-            $e instanceof \InvalidArgumentException => 422,
+            // InvalidArgumentException is a programmer/server error. Domain
+            // input failures use ValidationException (field-scoped) instead;
+            // never echo an arbitrary exception message to the client.
             default => 500,
         };
     }
@@ -107,7 +107,6 @@ class Handler extends ExceptionHandler
             $e instanceof ThrottleRequestsException => 'Terlalu banyak permintaan. Coba lagi nanti.',
             $e instanceof MethodNotAllowedHttpException => 'Metode tidak diizinkan.',
             $e instanceof HttpExceptionInterface => 'Permintaan tidak dapat diproses.',
-            $e instanceof \InvalidArgumentException => $e->getMessage(),
             default => 'Terjadi kesalahan pada server.',
         };
     }

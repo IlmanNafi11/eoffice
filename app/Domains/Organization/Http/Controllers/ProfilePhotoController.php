@@ -25,18 +25,21 @@ class ProfilePhotoController extends Controller
             return ApiResponse::fail('Anda tidak memiliki akses ke foto profil ini.', 403);
         }
 
-        if (! ProfilePhotoPath::exists($user->photo_path)) {
+        if (! ProfilePhotoPath::scoped($user->photo_path, 'profile-photos')) {
             return ApiResponse::fail('Foto profil tidak ditemukan.', 404);
         }
 
         $path = ProfilePhotoPath::resolve($user->photo_path);
 
-        $mime = match (strtolower(pathinfo($path, PATHINFO_EXTENSION))) {
-            'jpg', 'jpeg' => 'image/jpeg',
-            'png' => 'image/png',
-            'webp' => 'image/webp',
-            default => 'application/octet-stream',
-        };
+        // Declare the MIME from the bytes, not the (tamperable) extension.
+        // An extension mismatch must fail closed rather than mislabel bytes.
+        $info = @getimagesize($path);
+        $mime = is_array($info) && isset($info['mime'])
+            ? match ($info['mime']) {
+                'image/jpeg', 'image/png', 'image/webp' => $info['mime'],
+                default => 'application/octet-stream',
+            }
+        : 'application/octet-stream';
 
         return response()
             ->file($path, [

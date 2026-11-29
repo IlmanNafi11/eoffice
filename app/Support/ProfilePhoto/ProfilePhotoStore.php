@@ -6,6 +6,7 @@ use App\Support\Pdf\PdfImage;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Stores profile photos on the private `local` disk at ≤256 px, re-encoding in
@@ -29,14 +30,14 @@ final class ProfilePhotoStore
             || ! is_int($info[0]) || ! is_int($info[1])
             || $info[0] < 1 || $info[1] < 1
         ) {
-            throw new \InvalidArgumentException('Format foto profil tidak didukung.');
+            self::reject('Format foto profil tidak didukung.');
         }
 
         if (($info[0] * $info[1]) > PdfImage::maxDecodedPixels()) {
-            throw new \InvalidArgumentException('Gambar terlalu besar untuk diproses.');
+            self::reject('Gambar terlalu besar untuk diproses.');
         }
 
-        $mime = is_array($info) ? ($info['mime'] ?? null) : null;
+        $mime = $info['mime'];
         $decoder = match ($mime) {
             'image/jpeg' => 'imagecreatefromjpeg',
             'image/png' => 'imagecreatefrompng',
@@ -45,12 +46,12 @@ final class ProfilePhotoStore
         };
 
         if ($decoder === null || ! function_exists($decoder)) {
-            throw new \InvalidArgumentException('Format foto profil tidak didukung.');
+            self::reject('Format foto profil tidak didukung.');
         }
 
         $source = @$decoder($photo->getRealPath());
         if ($source === false) {
-            throw new \InvalidArgumentException('Format foto profil tidak didukung.');
+            self::reject('Format foto profil tidak didukung.');
         }
 
         $width = imagesx($source);
@@ -70,7 +71,7 @@ final class ProfilePhotoStore
 
         if ($scaled === false) {
             imagedestroy($source);
-            throw new \InvalidArgumentException('Gambar terlalu besar untuk diproses.');
+            self::reject('Gambar terlalu besar untuk diproses.');
         }
 
         if ($mime === 'image/png' || $mime === 'image/webp') {
@@ -78,7 +79,7 @@ final class ProfilePhotoStore
             imagesavealpha($scaled, true);
         }
 
-        $encoded = self::encode($scaled, (string) $mime);
+        $encoded = self::encode($scaled, $mime);
 
         if ($scaled !== $source) {
             imagedestroy($scaled);
@@ -86,7 +87,7 @@ final class ProfilePhotoStore
         imagedestroy($source);
 
         if ($encoded === null) {
-            throw new \InvalidArgumentException('Format foto profil tidak didukung.');
+            self::reject('Format foto profil tidak didukung.');
         }
 
         $extension = match ($mime) {
@@ -97,12 +98,18 @@ final class ProfilePhotoStore
         $path = 'profile-photos/'.$userId.'-'.Str::random(12).'.'.$extension;
 
         if (! ProfilePhotoPath::contained($path)) {
-            throw new \InvalidArgumentException('Path foto profil tidak valid.');
+            self::reject('Path foto profil tidak valid.');
         }
 
         Storage::disk('local')->put($path, $encoded);
 
         return $path;
+    }
+
+    /** All client-owned failures are field-scoped so the UI can show FieldError. */
+    private static function reject(string $message): never
+    {
+        throw ValidationException::withMessages(['photo' => [$message]]);
     }
 
     private static function encode(\GdImage $image, string $mime): ?string

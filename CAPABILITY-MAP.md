@@ -126,7 +126,7 @@ terpisah. Spec: `SPEC-qr-spa-redirect.md`, `SPEC-field-user-picker.md`.
 
 | Module id | Responsibility | Depends on | Status |
 |---|---|---|---|
-| `profile-photo` | Foto profil opsional: unggah/ganti/hapus, penyimpanan privat, streaming ber-otorisasi, `photo_url` di `UserResource`, kartu profil dan avatar header dengan fallback inisial | — | **CLOSED 2026-11-29** (T1–T9 + T11, `671963c`…`d74f62c`; OpenAPI v6.15.0; PHP 1109 tests/3531 assertions OK + Pint clean, typecheck/build hijau; smoke browser unggah/hapus: blob 256 px → fallback inisial; Vitest 2 flake pre-existing ChangePackageFormPage, lolos 42/42 isolasi; review human final DISETUJUI 2026-11-29) |
+| `profile-photo` | Foto profil opsional: unggah/ganti/hapus, penyimpanan privat, streaming ber-otorisasi, `photo_url` di `UserResource`, kartu profil dan avatar header dengan fallback inisial | — | **CLOSED 2026-11-29** (T1–T9 + T11 + closeout ship #29/#30; OpenAPI v6.15.2; PHPUnit + Pint + typecheck + build hijau; review human final DISETUJUI 2026-11-29) |
 | `webp-evaluation` | Riset terukur WebP vs format sumber pada empat fixture sintetis; rekomendasi APLIKASIKAN/JANGAN tanpa mengubah jalur produksi | — | **CLOSED 2026-11-29** (T10 `8679437`; `WEBP-RESEARCH.md` + `PERF-LEDGER.md`, verdict JANGAN; probe dihapus; review human rekomendasi DISETUJUI 2026-11-29) |
 
 ## Closure log (Foto Profil + Evaluasi WebP)
@@ -134,3 +134,4 @@ terpisah. Spec: `SPEC-qr-spa-redirect.md`, `SPEC-field-user-picker.md`.
 | Date | Module | Findings closed | Evidence |
 |---|---|---|---|
 | 2026-11-29 | `profile-photo`, `webp-evaluation` | T1–T11; review human final dan rekomendasi WebP DISETUJUI 2026-11-29 | `PHPUnit` 1109 tests/3531 assertions OK (2 deprecations) + `pint --test` clean, `npm test` 957/959 (2 pre-existing flake, 42/42 isolate) + `npm run typecheck` + `npm run build`, smoke browser unggah 256 px → hapus → fallback inisial; `d74f62c` |
+| 2026-11-29 | `profile-photo` (ship review #29/#30) | 3 blocker PR #4 + 8 temuan baru: global `InvalidArgumentException`→422 bocor internals, 422 tanpa `errors.photo`, throttle memakai bucket `api`, `deletePhoto` dangling pointer, stream sibling-directory, MIME dari ekstensi, pointer media soft-deleted tidak dikosongkan, prune tanpa `--dry-run`/grace/filter | `Ship30RegressionTest`, `Ship30ReadPathTest`, `Ship30RetentionTest`, `ErrorContractTest`, `ProfilePhotoFailureTest`, `ProfilePhotoUploadTest`, `ProfilePhotoAccessTest`, `ProfilePhotoPruneCommandTest`, `RouteModelBindingContractTest`, `use-authorized-image-object-url.test.ts`, `ProfilePage.test.tsx`; OpenAPI v6.15.2 |

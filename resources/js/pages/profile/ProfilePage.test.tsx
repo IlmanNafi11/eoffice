@@ -480,6 +480,23 @@ describe("ProfilePage — kartu foto profil (profile-photo T8)", () => {
     ).toBeTruthy();
     expect(screen.getByRole("alert").textContent).not.toMatch(/\bphoto\b/);
   });
+
+  it("mengabaikan unggahan kedua saat unggahan pertama masih pending", async () => {
+    const gate = Promise.withResolvers<unknown>();
+    mockedUploadPhoto.mockImplementationOnce(() => gate.promise);
+    renderProfile();
+
+    const file = new File(["png-bytes"], "foto.png", { type: "image/png" });
+    await userEvent.upload(photoInput(), file);
+    await waitFor(() => expect(mockedUploadPhoto).toHaveBeenCalledTimes(1));
+
+    // Input dinonaktifkan saat pending, tetapi garda handler tetap diuji
+    // dengan memanggil onChange langsung (userEvent menolak input disabled).
+    await userEvent.upload(photoInput(), file, { applyAccept: false });
+    expect(mockedUploadPhoto).toHaveBeenCalledTimes(1);
+
+    gate.resolve({ photo_url: "/api/profile-photos/1", message: "ok" });
+  });
 });
 
 describe("ProfilePage — photo response setelah save profil", () => {

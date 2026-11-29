@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Intern Kominfo API
-  version: 6.15.1
+  version: 6.15.2
   description: |
     API for the Intern Kominfo application — a government intern management
     platform with Work-From-Home (WFH) reporting, change management workflows,
@@ -23,6 +23,13 @@ info:
       picker is searchable (`q`) and bounded (`limit`, 1..100) since v6.13.0.
     - Everything above is gated by the `organization.manage` permission
       (admin role by default); other roles answer 403.
+
+    **v6.15.2 — Foto profil (error contract):**
+    - Semua kegagalan input foto profil dikembalikan sebagai 422 dengan
+      `errors.photo` (field-scoped), termasuk berkas terpotong/terkorupsi.
+      `InvalidArgumentException` generik tetap 500 dengan pesan generik.
+    - `GET /api/profile-photos/{user}` hanya melayani berkas di direktori
+      privat `profile-photos/` dan menentukan `Content-Type` dari byte gambar.
 
     **v6.15.0 — Foto profil:**
     - `AuthUser` dan `ProfileData` menyertakan `photo_url` (nullable). URL hanya

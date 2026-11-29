@@ -10,20 +10,24 @@ use Illuminate\Support\Facades\Storage;
 /**
  * Removes private profile-photo files that no user row references.
  *
- * A soft delete or a storage failure can leave bytes behind (ship review #28
- * F-03). Only files under the private `profile-photos/` tree are considered,
- * and any path still present in `users.photo_path` survives — including rows
- * that were soft-deleted, so an operator can still restore an account.
+ * Only files matching the upload naming scheme are considered, and files
+ * written in the last minute are skipped: uploads write bytes before the DB
+ * transaction commits, so a concurrent prune must not delete a pending photo
+ * (ship review #30 M2).
  */
 class PruneOrphanProfilePhotos extends Command
 {
-    protected $signature = 'profile-photos:prune';
+    protected $signature = 'profile-photos:prune {--dry-run : Laporan berkas yatim tanpa menghapus}';
 
     protected $description = 'Delete unreferenced private profile photos';
+
+    private const GRACE_SECONDS = 60;
 
     public function handle(): int
     {
         $disk = Storage::disk('local');
+        $dryRun = (bool) $this->option('dry-run');
+        $cutoff = time() - self::GRACE_SECONDS;
 
         $referenced = User::query()
             ->withTrashed()
@@ -31,10 +35,28 @@ class PruneOrphanProfilePhotos extends Command
             ->pluck('photo_path')
             ->flip();
 
-        $deleted = 0;
-
+        $candidates = [];
         foreach ($disk->allFiles('profile-photos') as $path) {
             if ($referenced->has($path)) {
+                continue;
+            }
+
+            if (! preg_match('#^profile-photos/\d+-[A-Za-z0-9]+\.(jpg|jpeg|png|webp)$#', $path)) {
+                continue;
+            }
+
+            if ($disk->lastModified($path) > $cutoff) {
+                continue;
+            }
+
+            $candidates[] = $path;
+        }
+
+        $deleted = 0;
+        foreach ($candidates as $path) {
+            if ($dryRun) {
+                $deleted++;
+
                 continue;
             }
 
@@ -49,8 +71,9 @@ class PruneOrphanProfilePhotos extends Command
             $deleted++;
         }
 
-        Log::info('profile_photos.prune.completed', ['deleted' => $deleted]);
-        $this->info("{$deleted} berkas foto profil yatim dihapus.");
+        Log::info('profile_photos.prune.completed', ['deleted' => $deleted, 'dry_run' => $dryRun]);
+        $verb = $dryRun ? 'akan dihapus' : 'dihapus';
+        $this->info("{$deleted} berkas foto profil yatim {$verb}.");
 
         return Command::SUCCESS;
     }

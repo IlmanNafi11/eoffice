@@ -5,6 +5,7 @@ namespace Tests\Unit\Support;
 use App\Support\ProfilePhoto\ProfilePhotoStore;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\ValidationException;
 use Tests\TestCase;
 
 class ProfilePhotoStoreTest extends TestCase
@@ -73,8 +74,8 @@ class ProfilePhotoStoreTest extends TestCase
         try {
             ProfilePhotoStore::store($file, 9);
             $this->fail('Forged 5000x5000 header was accepted.');
-        } catch (\InvalidArgumentException $exception) {
-            $this->assertSame('Gambar terlalu besar untuk diproses.', $exception->getMessage());
+        } catch (ValidationException $exception) {
+            $this->assertSame('Gambar terlalu besar untuk diproses.', $exception->errors()['photo'][0]);
         }
 
         $this->assertSame([], Storage::disk('local')->allFiles('profile-photos'));
@@ -84,10 +85,14 @@ class ProfilePhotoStoreTest extends TestCase
     {
         $file = UploadedFile::fake()->createWithContent('foto.jpg', 'not an image');
 
-        $this->expectException(\InvalidArgumentException::class);
-        $this->expectExceptionMessage('Format foto profil tidak didukung.');
+        $this->expectException(ValidationException::class);
 
-        ProfilePhotoStore::store($file, 9);
+        try {
+            ProfilePhotoStore::store($file, 9);
+        } catch (ValidationException $e) {
+            $this->assertSame('Format foto profil tidak didukung.', $e->errors()['photo'][0]);
+            throw $e;
+        }
     }
 
     public function test_store_rejects_truncated_header_before_gd_decode(): void
@@ -102,8 +107,8 @@ class ProfilePhotoStoreTest extends TestCase
         try {
             ProfilePhotoStore::store($file, 7);
             $this->fail('Truncated PNG must be rejected.');
-        } catch (\InvalidArgumentException $e) {
-            $this->assertSame('Format foto profil tidak didukung.', $e->getMessage());
+        } catch (ValidationException $e) {
+            $this->assertSame('Format foto profil tidak didukung.', $e->errors()['photo'][0]);
         }
 
         $this->assertSame([], Storage::disk('local')->files('profile-photos'));

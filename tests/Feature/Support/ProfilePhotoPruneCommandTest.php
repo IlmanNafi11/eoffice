@@ -20,21 +20,23 @@ class ProfilePhotoPruneCommandTest extends TestCase
     {
         $referenced = 'profile-photos/1-referenced.jpg';
         $orphan = 'profile-photos/2-orphan.png';
-        $nested = 'profile-photos/archive/3-orphan.webp';
+        $unexpected = 'profile-photos/archive/unexpected.txt';
 
         Storage::disk('local')->put($referenced, 'referenced-photo');
         Storage::disk('local')->put($orphan, 'orphan-photo');
-        Storage::disk('local')->put($nested, 'nested-orphan');
+        Storage::disk('local')->put($unexpected, 'unexpected');
+        touch(Storage::disk('local')->path($referenced), time() - 120);
+        touch(Storage::disk('local')->path($orphan), time() - 120);
 
         User::factory()->create(['photo_path' => $referenced]);
 
         $this->artisan('profile-photos:prune')
-            ->expectsOutputToContain('2 berkas foto profil yatim dihapus')
+            ->expectsOutputToContain('1 berkas foto profil yatim dihapus')
             ->assertSuccessful();
 
         $this->assertTrue(Storage::disk('local')->exists($referenced));
         $this->assertFalse(Storage::disk('local')->exists($orphan));
-        $this->assertFalse(Storage::disk('local')->exists($nested));
+        $this->assertTrue(Storage::disk('local')->exists($unexpected));
     }
 
     public function test_it_leaves_files_outside_the_photo_tree_untouched(): void

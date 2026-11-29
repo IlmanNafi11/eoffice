@@ -64,8 +64,12 @@ class ProfilePhotoPathTest extends TestCase
         }
     }
 
-    public function test_scoped_only_accepts_paths_inside_the_photo_directory(): void
+    public function test_scoped_only_accepts_existing_files_inside_the_photo_directory(): void
     {
+        $this->assertFalse(ProfilePhotoPath::scoped('profile-photos/1-abc.png', 'profile-photos'));
+
+        Storage::disk('local')->put('profile-photos/1-abc.png', 'x');
+
         $this->assertTrue(ProfilePhotoPath::scoped('profile-photos/1-abc.png', 'profile-photos'));
         $this->assertFalse(ProfilePhotoPath::scoped('signatures/1-abc.png', 'profile-photos'));
         $this->assertFalse(ProfilePhotoPath::scoped('profile-photos/../../.env', 'profile-photos'));

@@ -5,10 +5,35 @@ Rilis internal dibatasi oleh modul; lihat `SPEC-*.md` untuk kontrak tiap modul.
 
 ## [Unreleased]
 
+
+### Fixed (full-stack, 2026-11-29 — tuntas temuan ship review #29/#30)
+- `InvalidArgumentException` generik kembali dipetakan 500 dengan pesan
+  generik; tidak ada class/path internal yang bocor ke klien. Semua kegagalan
+  input foto profil memakai `ValidationException` ber-`errors.photo`, sehingga
+  UI menampilkan `FieldError` per field. Kontrak OpenAPI naik ke v6.15.2.
+- Gambar terpotong/rusak ditolak lebih awal oleh pemeriksaan struktur byte
+  (PNG/JPEG/WebP lengkap) sebelum GD decoding; pixel bomb tetap ditolak lebih
+  dulu berdasarkan dimensi yang dideklarasikan.
+- Penghapusan foto mengubah pointer DB lebih dulu, baru menghapus berkas:
+  kegagalan DB tidak lagi meninggalkan pointer ke berkas yang sudah hilang.
+- Upload foto profil memakai bucket limiter khusus 10/menit tanpa ikut
+  memakai bucket `api` 60/menit; kuota per-user berhenti lebih awal saat batas
+  tercapai.
+- Streaming foto hanya melayani path berskema `profile-photos/` dan
+  menentukan `Content-Type` dari byte gambar (fail-closed ke
+  `application/octet-stream` untuk data bukan gambar).
+- Penghapusan akun menghapus pointer media privat pada baris soft-deleted,
+  sehingga `profile-photos:prune` dapat mengambil berkas yatim. Perintah prune
+  kini punya `--dry-run`, filter nama berkas milik pengguna, grace window 60
+  detik, dan dijadwalkan harian.
+- Bukti: test REGRED baru untuk 500 generik, 422 per-field, bucket terpisah,
+  delete gagal, sibling path, MIME dari byte, erasure soft-delete, dry-run,
+  polyglot, route-param, double-submit FE, dan 401/403 tanpa console.warn.
+
 ### Fixed (full-stack, 2026-11-29 — tuntas temuan ship review #28)
 - Unggah dengan header gambar terpotong/rusak kini ditolak 422 dengan pesan
-  domain, bukan 500: validasi dan `ProfilePhotoStore` memeriksa dimensi lengkap
-  sebelum GD decoding, dan `InvalidArgumentException` dipetakan ke 422.
+  domain, bukan 500: validasi dan `ProfilePhotoStore` memeriksa struktur byte
+  gambar sebelum GD decoding (lihat entri #29/#30 untuk pemetaan exception).
 - `ProfilePhotoPath` kini memverifikasi `realpath()` di bawah disk privat dan
   menolak symlink yang keluar dari root; hapus foto hanya menerima path
   berskema `profile-photos/`, sehingga baris yang dimanipulasi tidak bisa
