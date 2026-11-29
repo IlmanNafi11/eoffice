@@ -6,7 +6,7 @@
 > 12 task, commit `73cba54`). **Status: CLOSED 2026-11-29** — Task 1–16
 > selesai, gate penuh hijau (backend suite + Pint + typecheck + build), smoke
 > browser per halaman tereksekusi; verifikasi tercatat di `CAPABILITY-MAP.md`
-> + `CHANGELOG.md`. Kontrak: OpenAPI v6.15.0.
+>+ `CHANGELOG.md`. Kontrak: OpenAPI v6.16.0.
 >
 > Catatan penamaan root: root `SPEC.md` ini kini bebas — initiative
 > `sort-by` sudah CLOSED 2026-11-29; initiative berikutnya mengambil alih root

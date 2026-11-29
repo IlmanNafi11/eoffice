@@ -12,7 +12,7 @@ Rilis internal dibatasi oleh modul; lihat `SPEC-*.md` untuk kontrak tiap modul.
 - Memilih "Per halaman" lalu paginate atau sort tidak lagi diam-diam kembali
   ke default 15 di halaman Monitoring dan Laporan Tim; nilai terpilih kini
   terbawa (desinkronisasi kelas #22/#23).
-- `?sort[]=x` / `?direction[]=asc` pada empat endpoint (WFH pribadi,
+- `?sort[]=x` / `?direction[]=asc` pada lima endpoint yang tervalidasi (WFH pribadi,
   monitoring, laporan tim, paket perubahan, users) kini jatuh diam ke default
   endpoint dengan 200, bukan 422 — konsisten dengan spesifikasi "invalid
   input never 4xx" di semua endpoint sort.
@@ -29,8 +29,10 @@ Rilis internal dibatasi oleh modul; lihat `SPEC-*.md` untuk kontrak tiap modul.
   tidak berubah bagi pemakai yang tidak menyentuh sort.
 - Tujuh halaman mendapat header kolom sortable (`aria-sort` + indikator arah);
   mengubah sort mereset halaman ke 1 dan filter aktif tetap terbawa.
-- Kontrak diperbarui ke OpenAPI v6.15.0 dengan param baru pada kedelapan
-  operasi list/detail; `SortByContractTest` menjaga drift kontrak.
+- Kontrak diperbarui ke OpenAPI v6.16.0 dengan param baru pada kedelapan
+  operasi list/detail plus enum `sort` per endpoint; setiap repository
+  me-recheck pair `sort`/`direction` lewat `safeOrder` di boundary SQL, dan
+  `SortByContractTest` menjaga drift kontrak (enum OpenAPI = whitelist).
 
 ### Fixed (full-stack, 2026-11-28 — tuntas temuan ship review #27)
 - `is_leader` pada `/api/admin/organization/teams/{id}` kini benar: resource
