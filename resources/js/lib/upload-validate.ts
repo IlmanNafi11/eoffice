@@ -35,6 +35,13 @@ export const ATTENDANCE_RULE: UploadRule = {
   label: "Foto absensi",
 };
 
+/** Foto profil: JPG/JPEG/PNG/WebP, maksimal 2MB. */
+export const PROFILE_PHOTO_RULE: UploadRule = {
+  maxBytes: 2 * 1024 * 1024,
+  mimeTypes: ["image/jpeg", "image/png", "image/webp"],
+  label: "Foto profil",
+};
+
 /** Lampiran paket perubahan: JPG/JPEG/PNG, maksimal 10MB, maksimal 10 berkas. */
 export const ATTACHMENT_RULE: UploadRule = {
   maxBytes: 10 * 1024 * 1024,
@@ -43,9 +50,15 @@ export const ATTACHMENT_RULE: UploadRule = {
   label: "Lampiran",
 };
 
-const ACCEPTED_EXTENSIONS = new Set(
-  ["png", "jpg", "jpeg"].map((ext) => ext.toLowerCase()),
-);
+const ACCEPTED_EXTENSIONS: Record<string, true> = {
+  png: true,
+  jpg: true,
+  jpeg: true,
+};
+const PROFILE_PHOTO_EXTENSIONS: Record<string, true> = {
+  ...ACCEPTED_EXTENSIONS,
+  webp: true,
+};
 
 /** MB untuk pesan (`maxBytes` selalu kelipatan MB di rule yang ada). */
 function maxMb(maxBytes: number): number {
@@ -75,7 +88,8 @@ export function validateUploads(files: File[], rule: UploadRule): string | null 
       return `Ukuran ${rule.label.toLowerCase()} maksimal ${maxMb(rule.maxBytes)}MB.`;
     }
     const ext = extensionOf(file.name);
-    const extOk = ext !== "" && ACCEPTED_EXTENSIONS.has(ext);
+    const allowed = rule === PROFILE_PHOTO_RULE ? PROFILE_PHOTO_EXTENSIONS : ACCEPTED_EXTENSIONS;
+    const extOk = ext !== "" && allowed[ext] === true;
     // MIME hadir tapi di luar allowlist → tolak (bisa dibuat-buat klien,
     // `application/x-httpd-php` bernama .png tidak boleh lolos pre-check).
     // MIME kosong (beberapa browser/agent) → ekstensi jadi satu-satunya
@@ -83,9 +97,15 @@ export function validateUploads(files: File[], rule: UploadRule): string | null 
     const mimePresent = file.type !== "";
     const mimeOk = mimePresent && rule.mimeTypes.includes(file.type.toLowerCase());
     if (!extOk || (mimePresent && !mimeOk)) {
-      return `Format ${rule.label.toLowerCase()} harus JPG, JPEG, atau PNG.`;
+      return `Format ${rule.label.toLowerCase()} harus ${formatLabel(rule)}.`;
     }
   }
 
   return null;
+}
+
+/** Daftar format yang disebut dalam pesan error, sesuai allowlist rule. */
+function formatLabel(rule: UploadRule): string {
+  if (rule === PROFILE_PHOTO_RULE) return "JPG, JPEG, PNG, atau WebP";
+  return "JPG, JPEG, atau PNG";
 }

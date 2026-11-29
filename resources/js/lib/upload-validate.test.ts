@@ -14,6 +14,7 @@ import { describe, expect, it } from "vitest";
 import {
   ATTACHMENT_RULE,
   ATTENDANCE_RULE,
+  PROFILE_PHOTO_RULE,
   SIGNATURE_RULE,
   validateUploads,
   type UploadRule,
@@ -147,5 +148,30 @@ describe("validateUploads — kontrak", () => {
       fileOfSize(8, `f${i}.png`, "image/png"),
     );
     expect(validateUploads(files, rule)).toBeNull();
+  });
+});
+
+describe("validateUploads — foto profil (profile-photo T8)", () => {
+  it("menerima WebP dengan MIME dan ekstensi yang benar", () => {
+    expect(
+      validateUploads(
+        [fileOfSize(8, "foto.webp", "image/webp")],
+        PROFILE_PHOTO_RULE,
+      ),
+    ).toBeNull();
+  });
+
+  it("menolak GIF dengan pesan format yang menyebut WebP", () => {
+    const gif = fileOfSize(8, "foto.gif", "image/gif");
+    expect(validateUploads([gif], PROFILE_PHOTO_RULE)).toBe(
+      "Format foto profil harus JPG, JPEG, PNG, atau WebP.",
+    );
+  });
+
+  it("menolak foto profil > 2MB dengan labelnya", () => {
+    const big = fileOfSize(2 * 1024 * 1024 + 1, "foto.png", "image/png");
+    expect(validateUploads([big], PROFILE_PHOTO_RULE)).toBe(
+      "Ukuran foto profil maksimal 2MB.",
+    );
   });
 });

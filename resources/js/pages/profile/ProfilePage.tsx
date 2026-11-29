@@ -1,11 +1,11 @@
 /**
- * ProfilePage — lihat/edit profil + upload tanda tangan (frontend-phase1 Phase 4).
+ * ProfilePage — lihat/edit profil + unggah foto & tanda tangan (frontend-phase1 + profile-photo T8).
  *
  * - GET /profile sudah tercakup oleh `fetchMe` saat shell mount; halaman ini
  *   menampilkan `user` dari Redux dan mengirim PUT /profile untuk field
  *   phone/position/rank. Sukses → `setUser` agar sidebar/header ikut segar.
- * - Upload signature memakai `FormData` (multipart) via `uploadSignature`;
- *   preview `signature_url` diperbarui setelah sukses, dan state user disinkron.
+ * - Upload foto profil & signature memakai `FormData` (multipart) via API
+ *   profile; preview keduanya ber-otorisasi (bearer), bukan `<img src>` polos.
  * - Error 422 dari backend ditampilkan per-field via seam `toUiError` (T7b);
  *   sukses → toast, gagal non-validation → toast + banner inline tetap.
  */
@@ -14,7 +14,7 @@ import type { FormEvent } from "react";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { toUiError, fieldErrorsByKey } from "@/lib/ui-errors";
-import { SIGNATURE_RULE, validateUploads } from "@/lib/upload-validate";
+import { SIGNATURE_RULE, PROFILE_PHOTO_RULE, validateUploads } from "@/lib/upload-validate";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -27,7 +27,14 @@ import {
 import { Field, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { FileInput } from "@/components/ui/file-input";
-import { uploadSignature, updateProfile, fetchSignatureObjectUrl } from "@/api/profile";
+import {
+  uploadSignature,
+  updateProfile,
+  fetchSignatureObjectUrl,
+  uploadProfilePhoto,
+  deleteProfilePhoto,
+} from "@/api/profile";
+import { useAuthorizedImageObjectUrl } from "@/lib/use-authorized-image-object-url";
 import { setUser, selectUser } from "@/store/authSlice";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
 
@@ -41,13 +48,15 @@ export function ProfilePage() {
 
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [photoUploading, setPhotoUploading] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string[]>>({});
   // Preview berupa object URL dari bytes yang diambil lewat client
   // ber-otorisasi (bearer). `<img src="/api/...">` polos tidak membawa token
   // dan selalu 401 — lihat `fetchSignatureObjectUrl`.
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
-
+  // Foto profil memakai hook bersama (revoke saat URL berubah/unmount, T7).
+  const photoPreviewUrl = useAuthorizedImageObjectUrl(user?.photo_url);
 
   // Object URL preview disimpan di ref agar lifecycle-nya terpusat: setiap
   // URL baru me-revoke URL sebelumnya, dan cleanup unmount me-revoke URL
@@ -177,6 +186,59 @@ export function ProfilePage() {
     }
   }
 
+  async function handlePhotoChange(file: File | null) {
+    if (!file || !user || photoUploading) return;
+    const invalid = validateUploads([file], PROFILE_PHOTO_RULE);
+    if (invalid !== null) {
+      setFieldErrors({ photo: [invalid] });
+      return;
+    }
+    setPhotoUploading(true);
+    setFieldErrors({});
+    setMessage(null);
+
+    const form = new FormData();
+    form.append("photo", file);
+
+    try {
+      const result = await uploadProfilePhoto(form);
+      dispatch(setUser({ ...user, photo_url: result.photo_url }));
+      toast.success(result.message);
+    } catch (err) {
+      const ui = toUiError(err);
+      if (ui.fields && Object.keys(ui.fields).length > 0) {
+        setFieldErrors(
+          Object.fromEntries(
+            Object.entries(fieldErrorsByKey(ui.fields)).map(([field, m]) => [field, [m]]),
+          ),
+        );
+      } else {
+        setMessage(ui.message);
+      }
+      toast.error(ui.message);
+    } finally {
+      setPhotoUploading(false);
+    }
+  }
+
+  async function handlePhotoDelete() {
+    if (!user || photoUploading) return;
+    setPhotoUploading(true);
+    setFieldErrors({});
+    setMessage(null);
+    try {
+      const result = await deleteProfilePhoto();
+      dispatch(setUser({ ...user, photo_url: result.photo_url }));
+      toast.success(result.message);
+    } catch (err) {
+      const ui = toUiError(err);
+      setMessage(ui.message);
+      toast.error(ui.message);
+    } finally {
+      setPhotoUploading(false);
+    }
+  }
+
   if (!user) {
     return (
       <div className="flex items-center gap-2 text-muted-foreground">
@@ -187,6 +249,7 @@ export function ProfilePage() {
   }
 
   const signatureErrors = fieldErrors.signature;
+  const photoErrors = fieldErrors.photo;
 
   return (
     <div className="flex flex-col gap-6">
@@ -290,6 +353,57 @@ export function ProfilePage() {
               </Button>
             </div>
           </form>
+        </CardContent>
+      </Card>
+
+      <Card className="w-full max-w-2xl">
+        <CardHeader>
+          <CardTitle>Foto profil</CardTitle>
+          <CardDescription>
+            JPG/JPEG/PNG/WebP, maksimal 2MB. Tampil pada menu pengguna Anda.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <div className="flex flex-col gap-4">
+            {photoPreviewUrl ? (
+              <img
+                src={photoPreviewUrl}
+                alt="Pratinjau foto profil"
+                className="size-24 rounded-full border object-cover"
+              />
+            ) : (
+              <div className="flex size-24 items-center justify-center rounded-full border border-dashed text-sm text-muted-foreground">
+                Belum ada foto profil
+              </div>
+            )}
+
+            <Field>
+              <FieldLabel htmlFor="profile-photo-input">Unggah foto profil</FieldLabel>
+              <FileInput
+                id="profile-photo-input"
+                accept="image/jpeg,image/png,image/webp"
+                placeholder="Pilih foto profil…"
+                inputLabel="Unggah foto profil"
+                onFileChange={(f) => void handlePhotoChange(f)}
+                disabled={photoUploading}
+                data-testid="photo-input"
+              />
+              <FieldError errors={photoErrors?.map((m) => ({ message: m }))} />
+            </Field>
+
+            {user.photo_url ? (
+              <Button
+                type="button"
+                variant="outline"
+                className="w-full sm:w-auto"
+                pending={photoUploading}
+                onClick={() => void handlePhotoDelete()}
+                data-testid="profile-photo-delete"
+              >
+                Hapus foto profil
+              </Button>
+            ) : null}
+          </div>
         </CardContent>
       </Card>
 
