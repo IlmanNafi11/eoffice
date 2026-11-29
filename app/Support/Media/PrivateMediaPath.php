@@ -115,15 +115,39 @@ class PrivateMediaPath
         }
 
         // A symlink inside the directory can resolve to a sibling private
-        // file: deleting through it would destroy unrelated evidence (ship
-        // review #31). Verify the resolved target stays in the directory.
-        $root = realpath(Storage::disk('local')->path(rtrim($directory, '/')));
-        $absolute = realpath(Storage::disk('local')->path($relative));
+        // file: reading or deleting through it must not touch unrelated
+        // evidence (ship review #31). For a legacy row whose bytes still live
+        // on the public disk, the private-side path does not exist yet — the
+        // untrusted part of the path is already checked by contained(), so
+        // such a path is safe before it is copied into the private disk.
+        $rootPath = Storage::disk('local')->path(rtrim($directory, '/'));
+        if (! is_dir($rootPath)) {
+            mkdir($rootPath, 0777, true);
+        }
+        $root = realpath($rootPath);
 
-        if ($root === false || $absolute === false) {
-            return false;
+        $absolute = realpath(Storage::disk('local')->path($relative));
+        if ($absolute === false) {
+            return ! self::pathEscapesRoot($relative, $root, $directory);
         }
 
         return str_starts_with($absolute, rtrim($root, DIRECTORY_SEPARATOR).DIRECTORY_SEPARATOR);
+    }
+
+    private static function pathEscapesRoot(string $relative, string $root, string $directory): bool
+    {
+        $relativePrefix = rtrim($directory, '/').DIRECTORY_SEPARATOR;
+        $cursor = $root;
+        foreach (explode('/', substr($relative, strlen($relativePrefix))) as $segment) {
+            if ($segment === '' || $segment === '.' || $segment === '..') {
+                return true;
+            }
+            $cursor .= DIRECTORY_SEPARATOR.$segment;
+            if (is_link($cursor)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 }
