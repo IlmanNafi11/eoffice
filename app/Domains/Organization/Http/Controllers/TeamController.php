@@ -16,6 +16,7 @@ use App\Models\Team;
 use App\Models\User;
 use App\Support\Constants\Roles;
 use App\Support\Http\ApiResponse;
+use App\Support\Http\Concerns\SortsLists;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Http\JsonResponse;
@@ -28,6 +29,7 @@ use Symfony\Component\HttpFoundation\Response;
 class TeamController extends Controller
 {
     use AuthorizesRequests;
+    use SortsLists;
 
     public function __construct(
         private TeamRepositoryInterface $teamRepository,
@@ -64,14 +66,17 @@ class TeamController extends Controller
 
     // ----- Admin CRUD (permission:organization.manage) -----
 
-    public function adminIndex(): JsonResponse
+    public function adminIndex(Request $request): JsonResponse
     {
         $this->authorize('organization.manage');
+
+        ['sort' => $sort, 'direction' => $direction] = self::resolveSort($request, ['name'], 'name', 'asc');
 
         $teams = Team::query()
             ->with('leader')
             ->withCount('members')
-            ->orderBy('name')
+            ->orderBy($sort, $direction)
+            ->orderBy('id')
             ->get();
 
         return ApiResponse::ok(TeamResource::collection($teams));
@@ -115,11 +120,19 @@ class TeamController extends Controller
      * Detail view: leader, member count and the member list in one round
      * trip so the detail page needs a single fetch.
      */
-    public function adminShow(Team $team): JsonResponse
+    public function adminShow(Team $team, Request $request): JsonResponse
     {
         $this->authorize('organization.manage');
 
-        $team->load(['leader', 'members:id,name,nip,position,team_id']);
+        ['sort' => $sort, 'direction' => $direction] = self::resolveSort($request, ['name'], 'name', 'asc');
+
+        $team->load([
+            'leader',
+            'members' => fn ($query) => $query
+                ->select(['id', 'name', 'nip', 'position', 'team_id'])
+                ->orderBy($sort, $direction)
+                ->orderBy('id'),
+        ]);
         $team->loadCount('members');
 
         return ApiResponse::ok(new TeamDetailResource($team));
@@ -179,11 +192,13 @@ class TeamController extends Controller
 
     // ----- Membership (permission:organization.manage) -----
 
-    public function membersIndex(Team $team): JsonResponse
+    public function membersIndex(Request $request, Team $team): JsonResponse
     {
         $this->authorize('organization.manage');
 
-        return ApiResponse::ok($this->memberRows($team));
+        ['sort' => $sort, 'direction' => $direction] = self::resolveSort($request, ['name'], 'name', 'asc');
+
+        return ApiResponse::ok($this->memberRows($team, $sort, $direction));
     }
 
     /** Bulk add/move: overwrites each user's team_id from any prior team. */
@@ -206,7 +221,7 @@ class TeamController extends Controller
     }
 
     /** Member rows with the leadership flag resolved up front, not from the route. */
-    private function memberRows(Team $team): AnonymousResourceCollection
+    private function memberRows(Team $team, string $sort = 'name', string $direction = 'asc'): AnonymousResourceCollection
     {
         $leaderId = $team->leader_id;
 
@@ -214,7 +229,8 @@ class TeamController extends Controller
             User::query()
                 ->select(['id', 'name', 'nip', 'position', 'team_id'])
                 ->where('team_id', $team->id)
-                ->orderBy('name')
+                ->orderBy($sort, $direction)
+                ->orderBy('id')
                 ->get()
                 ->map(fn (User $user) => new TeamMemberResource($user, $leaderId)),
         );
