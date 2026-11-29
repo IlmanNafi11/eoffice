@@ -177,7 +177,7 @@ class WfhReminderCommandTest extends TestCase
 
         $mail = $notification->toMail($user);
 
-        $this->assertEquals('Pengingat WFH — Anda belum absen dan belum melaporkan kegiatan', $mail->subject);
+        $this->assertEquals('Pengingat WFH — Anda belum melaporkan kegiatan', $mail->subject);
         $this->assertStringContainsString('Budi', $mail->render());
         $this->assertStringContainsString('15:30', $mail->render());
         $this->assertStringContainsString('20-07-2026', $mail->render());

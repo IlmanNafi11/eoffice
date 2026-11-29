@@ -10,9 +10,9 @@
 
     <p>Halo <strong>{{ $nama }}</strong>,</p>
 
-    <p>Pada pukul {{ $jam }}, tanggal {{ $tanggal }}, tercatat Anda <strong>belum melakukan absensi WFH</strong> dan <strong>belum mengirimkan laporan kegiatan WFH</strong> hari ini.</p>
+    <p>Pada pukul {{ $jam }} tanggal {{ $tanggal }}, Anda <strong>belum mengirimkan laporan kegiatan WFH</strong>.</p>
 
-    <p>Mohon segera melakukan absensi dan pengisian laporan kegiatan di sistem e-office.</p>
+    <p>Mohon segera mengirimkan laporan kegiatan di sistem e-office.</p>
 
     <hr style="margin-top: 32px; border: none; border-top: 1px solid #eee;">
 

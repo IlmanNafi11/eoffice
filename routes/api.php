@@ -20,6 +20,7 @@ use App\Domains\Wfh\Http\Controllers\ReportController;
 use App\Domains\Wfh\Http\Controllers\ReportPdfController;
 use App\Domains\Wfh\Http\Controllers\TeamReportController;
 use App\Domains\Wfh\Http\Controllers\WfhMonitoringController;
+use App\Domains\Wfh\Http\Controllers\WfhReminderController;
 use App\Http\Controllers\SettingController;
 use App\Http\Controllers\SignatureController;
 
@@ -152,6 +153,8 @@ Route::middleware(['auth:sanctum', 'password.changed'])->group(function () {
         ->middleware('permission:wfh.report.reject');
 
     Route::get('/admin/wfh/monitoring', [WfhMonitoringController::class, 'index'])
+        ->middleware('permission:wfh.monitoring.view');
+    Route::post('/admin/wfh/remind', [WfhReminderController::class, 'store'])
         ->middleware('permission:wfh.monitoring.view');
 
     Route::get('/admin/wfh/reports', [ReportController::class, 'adminIndex'])

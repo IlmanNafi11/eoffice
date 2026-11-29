@@ -64,6 +64,7 @@ class SendWfhReminders extends Command
             Notification::send($users, new WfhReminderNotification(
                 currentTime: $now->format('H:i'),
                 currentDate: $now->format('d-m-Y'),
+                reportDate: $now->format('d-m-Y'),
             ));
             $this->info("Notifikasi dikirim ke {$count} user.");
         }
