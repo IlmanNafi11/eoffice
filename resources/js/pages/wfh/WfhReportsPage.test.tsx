@@ -287,6 +287,104 @@ describe("WfhReportsPage — filter & paginate", () => {
   });
 });
 
+describe("WfhReportsPage — sort kolom", () => {
+  it("klik header Tanggal → refetch report_date asc, aria-sort ascending", async () => {
+    renderPage();
+    await screen.findByText("2026-08-10");
+    mockedList.mockClear();
+
+    await userEvent.click(screen.getByRole("button", { name: /^tanggal$/i }));
+
+    await waitFor(() => {
+      expect(mockedList).toHaveBeenLastCalledWith({
+        sort: "report_date",
+        direction: "asc",
+        page: 1,
+      });
+    });
+    await waitFor(() => {
+      const header = screen.getByRole("columnheader", { name: /^tanggal/i });
+      expect(header.getAttribute("aria-sort")).toBe("ascending");
+    });
+  });
+
+  it("klik header aktif men-toggle arah ke desc", async () => {
+    renderPage();
+    await screen.findByText("2026-08-10");
+
+    await userEvent.click(screen.getByRole("button", { name: /^status$/i }));
+    await waitFor(() => {
+      expect(mockedList).toHaveBeenLastCalledWith({
+        sort: "status",
+        direction: "asc",
+        page: 1,
+      });
+    });
+
+    await userEvent.click(screen.getByRole("button", { name: /^status$/i }));
+    await waitFor(() => {
+      expect(mockedList).toHaveBeenLastCalledWith({
+        sort: "status",
+        direction: "desc",
+        page: 1,
+      });
+    });
+  });
+
+  it("pindah sort dari halaman 2 → reset ke halaman 1 dengan filter tetap", async () => {
+    renderPage();
+    await screen.findByText("2026-08-10");
+
+    await openFilter();
+    await pickDate(screen.getByLabelText("Dari tanggal"), "2026-08-01");
+    await userEvent.click(screen.getByRole("button", { name: /terapkan/i }));
+    await waitFor(() => {
+      expect(mockedList).toHaveBeenLastCalledWith({ date_from: "2026-08-01", page: 1 });
+    });
+
+    await userEvent.click(screen.getByRole("button", { name: /berikutnya/i }));
+    await waitFor(() => {
+      expect(mockedList).toHaveBeenLastCalledWith({
+        date_from: "2026-08-01",
+        page: 2,
+      });
+    });
+
+    await userEvent.click(screen.getByRole("button", { name: /^tanggal$/i }));
+    await waitFor(() => {
+      expect(mockedList).toHaveBeenLastCalledWith({
+        date_from: "2026-08-01",
+        sort: "report_date",
+        direction: "asc",
+        page: 1,
+      });
+    });
+  });
+
+  it("halaman berikutnya membawa sort + direction aktif", async () => {
+    renderPage();
+    await screen.findByText("2026-08-10");
+
+    await userEvent.click(screen.getByRole("button", { name: /^tanggal$/i }));
+    await waitFor(() => {
+      expect(mockedList).toHaveBeenLastCalledWith({
+        sort: "report_date",
+        direction: "asc",
+        page: 1,
+      });
+    });
+
+    await userEvent.click(screen.getByRole("button", { name: /berikutnya/i }));
+    await waitFor(() => {
+      expect(mockedList).toHaveBeenLastCalledWith({
+        sort: "report_date",
+        direction: "asc",
+        page: 2,
+      });
+    });
+  });
+});
+
 describe("WfhReportsPage — tombol Buat Laporan & dialog create", () => {
   it("menampilkan tombol Buat Laporan bila punya wfh.report.create", async () => {
     renderPage();

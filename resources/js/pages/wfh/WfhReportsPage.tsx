@@ -34,6 +34,7 @@ import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { ListFilter, Plus } from "lucide-react";
+import { SortableTh } from "@/components/ui/sortable-th";
 import { toast } from "sonner";
 import { toUiError } from "@/lib/ui-errors";
 
@@ -78,6 +79,7 @@ import {
   selectWfhList,
   selectWfhListItems,
   selectWfhListMeta,
+  setListSort,
 } from "@/store/wfhSlice";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import { can } from "@/lib/permissions";
@@ -161,6 +163,7 @@ export function WfhReportsPage() {
         ...(query.date_from ? { date_from: query.date_from } : {}),
         ...(query.date_to ? { date_to: query.date_to } : {}),
         ...(perPage != null ? { per_page: perPage } : {}),
+        ...(query.sort ? { sort: query.sort, direction: query.direction } : {}),
         page,
       }),
     );
@@ -180,6 +183,22 @@ export function WfhReportsPage() {
     setFilterOpen(false);
   }
 
+  /** Klik header kolom: kolom baru → asc; kolom aktif → toggle arah. Selalu halaman 1. */
+  function applySort(column: string) {
+    const direction = query.sort === column && query.direction === "asc" ? "desc" : "asc";
+    dispatch(setListSort({ sort: column, direction }));
+    dispatch(
+      fetchWfhReports({
+        ...(query.date_from ? { date_from: query.date_from } : {}),
+        ...(query.date_to ? { date_to: query.date_to } : {}),
+        ...(perPage != null ? { per_page: perPage } : {}),
+        sort: column,
+        direction,
+        page: 1,
+      }),
+    );
+  }
+
   /** Ganti per halaman → reset ke halaman 1, filter rentang tetap. */
   function applyPerPage(value: string) {
     const n = Number.parseInt(value, 10);
@@ -189,6 +208,7 @@ export function WfhReportsPage() {
         ...(query.date_from ? { date_from: query.date_from } : {}),
         ...(query.date_to ? { date_to: query.date_to } : {}),
         ...(Number.isFinite(n) ? { per_page: n } : {}),
+        ...(query.sort ? { sort: query.sort, direction: query.direction } : {}),
         page: 1,
       }),
     );
@@ -382,8 +402,22 @@ export function WfhReportsPage() {
                 <table className="w-full text-sm">
                   <thead>
                     <tr className="border-b border-border text-left text-muted-foreground">
-                      <th className="py-2 pr-4 font-medium">Tanggal</th>
-                      <th className="py-2 pr-4 font-medium">Status</th>
+                      <SortableTh
+                        label="Tanggal"
+                        column="report_date"
+                        sort={query.sort}
+                        direction={query.direction}
+                        onSort={applySort}
+                        className="py-2 pr-4 font-medium"
+                      />
+                      <SortableTh
+                        label="Status"
+                        column="status"
+                        sort={query.sort}
+                        direction={query.direction}
+                        onSort={applySort}
+                        className="py-2 pr-4 font-medium"
+                      />
                       <th className="py-2 pr-4 font-medium">Status WFH</th>
                       <th className="py-2 text-right font-medium">Kegiatan</th>
                       {hasActionsColumn ? (

@@ -36,6 +36,7 @@ import {
   updateWfhReportMetadata,
   deleteWfhReport,
   setListQuery,
+  setListSort,
   selectWfhList,
   selectWfhListItems,
   selectWfhListMeta,
@@ -91,6 +92,21 @@ describe("wfhSlice — reducers", () => {
     expect(state.list.query).toEqual({ month: "2025-07" });
     expect(state.list.items).toEqual([]);
     expect(state.list.status).toBe("idle");
+  });
+
+  it("setListSort menyimpan sort + direction dan mereset page ke 1", () => {
+    let state = seeded();
+    state = wfhReducer(state, setListQuery({ date_from: "2026-08-01", page: 3 }));
+
+    state = wfhReducer(state, setListSort({ sort: "status", direction: "desc" }));
+
+    expect(state.list.query).toEqual({
+      date_from: "2026-08-01",
+      sort: "status",
+      direction: "desc",
+      page: 1,
+    });
+    expect(state.list.items).toEqual([]);
   });
 });
 

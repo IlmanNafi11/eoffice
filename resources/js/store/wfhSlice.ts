@@ -287,6 +287,13 @@ const slice = createSlice({
     setListQuery(state, action: PayloadAction<ListWfhReportsQuery>) {
       state.list.query = action.payload;
     },
+    /** Ganti kolom/arah sort dari header tabel → selalu kembali ke halaman 1. */
+    setListSort(
+      state,
+      action: PayloadAction<{ sort: string; direction: "asc" | "desc" }>,
+    ) {
+      state.list.query = { ...state.list.query, ...action.payload, page: 1 };
+    },
   },
   extraReducers: (builder) => {
     // Semua addCase lebih dulu; addMatcher HARUS setelahnya (aturan RTK).
@@ -411,7 +418,7 @@ const slice = createSlice({
   },
 });
 
-export const { setListQuery } = slice.actions;
+export const { setListQuery, setListSort } = slice.actions;
 export const wfhReducer = slice.reducer;
 
 // ── Selectors ───────────────────────────────────────────────────────
