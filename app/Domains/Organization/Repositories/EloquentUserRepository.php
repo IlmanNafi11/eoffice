@@ -14,9 +14,16 @@ class EloquentUserRepository extends EloquentRepository implements UserRepositor
         parent::__construct($model);
     }
 
-    public function paginateWithRelations(int $perPage = 15, array $relations = ['team.field', 'team.leader']): LengthAwarePaginator
-    {
-        return $this->model->with($relations)->paginate($perPage);
+    public function paginateWithRelations(
+        int $perPage = 15,
+        array $relations = ['team.field', 'team.leader'],
+        string $sort = 'name',
+        string $direction = 'asc',
+    ): LengthAwarePaginator {
+        return $this->model->with($relations)
+            ->orderBy($sort, $direction)
+            ->orderBy('id')
+            ->paginate($perPage);
     }
 
     public function listActiveForField(

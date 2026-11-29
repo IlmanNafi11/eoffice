@@ -14,6 +14,7 @@ use App\Models\User;
 use App\Support\Constants\Roles;
 use App\Support\Http\ApiResponse;
 use App\Support\Http\Concerns\ClampsPerPage;
+use App\Support\Http\Concerns\SortsLists;
 use App\Support\Import\UserImport;
 use App\Support\Users\DefaultPassword;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
@@ -33,6 +34,7 @@ class UserController extends Controller
 {
     use AuthorizesRequests;
     use ClampsPerPage;
+    use SortsLists;
 
     public function __construct(
         private UserRepositoryInterface $userRepository,
@@ -43,9 +45,18 @@ class UserController extends Controller
     {
         $this->authorize('user.manage');
 
+        $request->validate([
+            'sort' => ['nullable', 'string'],
+            'direction' => ['nullable', 'string'],
+        ]);
+
+        ['sort' => $sort, 'direction' => $direction] = self::resolveSort($request, ['name'], 'name', 'asc');
+
         $users = $this->userRepository->paginateWithRelations(
             perPage: self::perPage($request),
             relations: ['team.field', 'team.leader', 'roles.permissions', 'permissions'],
+            sort: $sort,
+            direction: $direction,
         );
 
         return ApiResponse::paginated($users, UserResource::class);

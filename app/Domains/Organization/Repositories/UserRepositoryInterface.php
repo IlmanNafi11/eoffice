@@ -8,7 +8,12 @@ use Illuminate\Database\Eloquent\Collection;
 
 interface UserRepositoryInterface extends RepositoryInterface
 {
-    public function paginateWithRelations(int $perPage = 15, array $relations = ['team.field']): LengthAwarePaginator;
+    public function paginateWithRelations(
+        int $perPage = 15,
+        array $relations = ['team.field'],
+        string $sort = 'name',
+        string $direction = 'asc',
+    ): LengthAwarePaginator;
 
     /**
      * List active users for a dropdown picker, optionally scoped to one field.
