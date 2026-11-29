@@ -48,6 +48,10 @@ export interface AdminUsersListState {
   /** Query aktif (dispatch terakhir) — dipertahankan pagination. */
   page: number;
   perPage: number | null;
+  /** Kolom sort server-side aktif (null = default backend). */
+  sort: string | null;
+  /** Arah sort kolom aktif (null = arah default backend). */
+  direction: "asc" | "desc" | null;
   /** requestId dispatch list terakhir — untuk membuang respons basi (race). */
   latestRequestId: string | null;
 }
@@ -86,6 +90,8 @@ export function initialAdminState(): AdminState {
       error: null,
       page: 1,
       perPage: null,
+      sort: null,
+      direction: null,
       latestRequestId: null,
     },
     current: { data: null, status: "idle", error: null, latestRequestId: null },
@@ -256,6 +262,8 @@ const slice = createSlice({
         const q = action.meta.arg ?? {};
         state.users.page = q.page ?? 1;
         state.users.perPage = q.per_page ?? null;
+        state.users.sort = q.sort ?? null;
+        state.users.direction = q.direction ?? null;
         state.users.latestRequestId = action.meta.requestId;
       })
       .addCase(fetchUsers.fulfilled, (state, action) => {

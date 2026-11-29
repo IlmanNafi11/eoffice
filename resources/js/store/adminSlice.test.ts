@@ -232,6 +232,42 @@ describe("adminSlice — fetchUsers (list)", () => {
     expect(selectAdminUsersItems(store.getState())).toEqual([adminUser]);
   });
 });
+
+describe("adminSlice — sort state users list (Task 14)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("dispatch dengan sort/direction → state menyimpan keduanya", async () => {
+    mockedListUsers.mockResolvedValueOnce({ users: [], meta });
+    const store = makeStore();
+
+    await store.dispatch(fetchUsers({ sort: "name", direction: "desc" }));
+
+    const list = selectAdminUsersList(store.getState());
+    expect(list.sort).toBe("name");
+    expect(list.direction).toBe("desc");
+  });
+
+  it("dispatch berikutnya tanpa sort → state kembali null (replace, bukan merge)", async () => {
+    mockedListUsers.mockResolvedValue({ users: [], meta });
+    const store = makeStore();
+
+    await store.dispatch(fetchUsers({ sort: "name", direction: "asc" }));
+    await store.dispatch(fetchUsers({}));
+
+    const list = selectAdminUsersList(store.getState());
+    expect(list.sort).toBeNull();
+    expect(list.direction).toBeNull();
+  });
+
+  it("state awal sort/direction null (default backend name asc dipakai tanpa param)", () => {
+    const state = initialAdminState();
+    expect(state.users.sort).toBeNull();
+    expect(state.users.direction).toBeNull();
+  });
+});
+
 describe("adminSlice — fetchUser (prefill edit)", () => {
   beforeEach(() => {
     vi.clearAllMocks();

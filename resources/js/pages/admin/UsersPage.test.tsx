@@ -384,3 +384,110 @@ describe("UsersPage — navigasi edit", () => {
     expect(link.getAttribute("href")).toBe("/admin/users/12/edit");
   });
 });
+
+describe("UsersPage — sort kolom Nama (Task 14)", () => {
+  /** Header sortable kolom Nama (satu-satunya kolom di whitelist backend users). */
+  const nameHeader = () => screen.getByRole("button", { name: /^nama$/i });
+
+  it("klik header Nama → refetch sort=name asc page 1 + aria-sort ascending", async () => {
+    const u = userEvent.setup();
+    renderPageAs(["user.manage"]);
+    await waitFor(() => expect(screen.getByText("Dewi Lestari")).toBeTruthy());
+    mockedListUsers.mockClear();
+
+    await u.click(nameHeader());
+
+    await waitFor(() => {
+      expect(mockedListUsers).toHaveBeenLastCalledWith({
+        sort: "name",
+        direction: "asc",
+        page: 1,
+      });
+    });
+    expect(
+      screen.getByRole("columnheader", { name: /^nama$/i }).getAttribute("aria-sort"),
+    ).toBe("ascending");
+  });
+
+  it("klik header Nama aktif men-toggle arah ke desc", async () => {
+    const u = userEvent.setup();
+    renderPageAs(["user.manage"]);
+    await waitFor(() => expect(screen.getByText("Dewi Lestari")).toBeTruthy());
+
+    await u.click(nameHeader());
+    await waitFor(() =>
+      expect(mockedListUsers).toHaveBeenLastCalledWith({
+        sort: "name",
+        direction: "asc",
+        page: 1,
+      }),
+    );
+
+    await u.click(nameHeader());
+    await waitFor(() =>
+      expect(mockedListUsers).toHaveBeenLastCalledWith({
+        sort: "name",
+        direction: "desc",
+        page: 1,
+      }),
+    );
+    expect(
+      screen.getByRole("columnheader", { name: /^nama$/i }).getAttribute("aria-sort"),
+    ).toBe("descending");
+  });
+
+  it("pagination membawa sort aktif dan kembali ke halaman tujuan", async () => {
+    const u = userEvent.setup();
+    renderPageAs(["user.manage"]);
+    await waitFor(() => expect(screen.getByText("Dewi Lestari")).toBeTruthy());
+
+    await u.click(nameHeader());
+    await waitFor(() =>
+      expect(mockedListUsers).toHaveBeenLastCalledWith({
+        sort: "name",
+        direction: "asc",
+        page: 1,
+      }),
+    );
+
+    await u.click(screen.getByRole("button", { name: "Berikutnya" }));
+    await waitFor(() =>
+      expect(mockedListUsers).toHaveBeenLastCalledWith({
+        sort: "name",
+        direction: "asc",
+        page: 2,
+        per_page: 15,
+      }),
+    );
+  });
+
+  it("import sukses me-refresh list dengan sort aktif", async () => {
+    const u = userEvent.setup();
+    renderPageAs(["user.manage", "user.import"]);
+    await waitFor(() => expect(screen.getByText("Dewi Lestari")).toBeTruthy());
+
+    await u.click(nameHeader());
+    await waitFor(() =>
+      expect(mockedListUsers).toHaveBeenLastCalledWith({
+        sort: "name",
+        direction: "asc",
+        page: 1,
+      }),
+    );
+
+    mockedImport.mockResolvedValueOnce({ imported: 1, skipped: 0, errors: [] });
+    const file = new File(["x"], "users.xlsx", {
+      type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    });
+    fireEvent.change(importInput(), { target: { files: [file] } });
+
+    await waitFor(() =>
+      expect(mockedListUsers).toHaveBeenLastCalledWith({
+        sort: "name",
+        direction: "asc",
+        page: 1,
+        per_page: 15,
+      }),
+    );
+  });
+});

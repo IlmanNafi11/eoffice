@@ -40,6 +40,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
+import { SortableTh } from "@/components/ui/sortable-th";
 import { Pagination } from "@/components/wfh/pagination";
 import {
   deleteUserThunk,
@@ -61,7 +62,7 @@ export function UsersPage() {
   const navigate = useNavigate();
 
   const user = useAppSelector(selectUser);
-  const { status, error, page, perPage } = useAppSelector(selectAdminUsersList);
+  const { status, error, page, perPage, sort, direction } = useAppSelector(selectAdminUsersList);
   const items = useAppSelector(selectAdminUsersItems);
   const meta = useAppSelector(selectAdminUsersMeta);
   const importResult = useAppSelector(selectAdminImport);
@@ -77,11 +78,17 @@ export function UsersPage() {
     dispatch(fetchUsers({}));
   }, [dispatch]);
 
-  /** Query aktif (halaman saat ini + per_page bila diterapkan) — refetch pasca-mutasi. */
+  /** Arah baru: toggle asc/desc bila kolom sama, mulai asc untuk kolom lain. */
+  function applySort(column: string) {
+    const nextDirection = sort === column && direction === "asc" ? "desc" : "asc";
+    dispatch(fetchUsers({ sort: column, direction: nextDirection, page: 1 }));
+  }
+  /** Query aktif (halaman + per_page + sort aktif) — refetch pasca-mutasi. */
   function activeQuery(): ListUsersQuery {
     return {
       page,
       ...(perPage !== null ? { per_page: perPage } : {}),
+      ...(sort !== null && direction !== null ? { sort, direction } : {}),
     };
   }
 
@@ -222,7 +229,14 @@ export function UsersPage() {
                 <table className="w-full text-sm">
                   <thead>
                     <tr className="border-b border-border text-left text-muted-foreground">
-                      <th className="py-2 pr-4 font-medium">Nama</th>
+                      <SortableTh
+                        label="Nama"
+                        column="name"
+                        sort={sort ?? undefined}
+                        direction={direction ?? undefined}
+                        onSort={applySort}
+                        className="py-2 pr-4 font-medium"
+                      />
                       <th className="py-2 pr-4 font-medium">NIP</th>
                       <th className="py-2 pr-4 font-medium">Email</th>
                       <th className="py-2 pr-4 font-medium">Tim</th>
@@ -274,7 +288,15 @@ export function UsersPage() {
               <div className="mt-4">
                 <Pagination
                   meta={meta}
-                  onPageChange={(p) => dispatch(fetchUsers({ page: p, ...(perPage !== null ? { per_page: perPage } : {}) }))}
+                  onPageChange={(p) =>
+                    dispatch(
+                      fetchUsers({
+                        page: p,
+                        ...(perPage !== null ? { per_page: perPage } : {}),
+                        ...(sort !== null && direction !== null ? { sort, direction } : {}),
+                      }),
+                    )
+                  }
                 />
               </div>
             </>
