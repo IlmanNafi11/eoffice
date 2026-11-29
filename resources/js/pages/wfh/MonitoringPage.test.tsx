@@ -502,6 +502,36 @@ describe("MonitoringPage — Semua Laporan", () => {
     });
   });
 
+  /** Regresi wiring sort (commit e5e1cdd): spread `date_to` di applyPerPage
+   *  tertimpa spread sort — ganti per halaman tidak boleh menghapus filter
+   *  rentang atas. */
+  it("Per halaman tetap membawa rentang tanggal aktif (date_to tidak hilang)", async () => {
+    renderPageAs();
+    await openReportsTab();
+    await openFilter();
+
+    await pickDate(screen.getByLabelText("Dari tanggal"), "2026-07-01");
+    await pickDate(screen.getByLabelText("Sampai tanggal"), "2026-07-31");
+    await userEvent.click(screen.getByRole("button", { name: /terapkan/i }));
+    await waitFor(() => {
+      expect(mockedList).toHaveBeenLastCalledWith({
+        date_from: "2026-07-01",
+        date_to: "2026-07-31",
+        page: 1,
+      });
+    });
+
+    await pickSelect("Per halaman", "25");
+    await waitFor(() => {
+      expect(mockedList).toHaveBeenLastCalledWith({
+        date_from: "2026-07-01",
+        date_to: "2026-07-31",
+        per_page: 25,
+        page: 1,
+      });
+    });
+  });
+
 });
 
 describe("MonitoringPage — sort kolom", () => {

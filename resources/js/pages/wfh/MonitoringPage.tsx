@@ -258,6 +258,7 @@ export function MonitoringPage() {
         ...(list.query.status !== undefined ? { status: list.query.status } : {}),
         ...(list.query.team_id !== undefined ? { team_id: list.query.team_id } : {}),
         ...(list.query.date_from !== undefined ? { date_from: list.query.date_from } : {}),
+        ...(list.query.date_to !== undefined ? { date_to: list.query.date_to } : {}),
         ...(list.query.sort !== undefined ? { sort: list.query.sort, direction: list.query.direction } : {}),
         ...(Number.isFinite(n) ? { per_page: n } : {}),
         page: 1,
