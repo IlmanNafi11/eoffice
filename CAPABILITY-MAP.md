@@ -103,7 +103,8 @@ terpisah. Spec: `SPEC-qr-spa-redirect.md`, `SPEC-field-user-picker.md`.
 | `organization-management` | Admin self-service Organisasi: rename bidang + kepala bidang (`GET/PUT /api/admin/organization/field`), CRUD tim soft delete (`/api/admin/organization/teams*`), keanggotaan tim bulk move (`.../members*`), super menu sidebar + halaman Bidang/Tim/Detail Tim, picker admin melihat user tanpa tim | — | **CLOSED 2026-11-28** (T1–T14, `18b7036`…`f2aabd8`; backend 1006 passed + Pint + typecheck + build + OpenAPI v6.12.0 hijau; smoke browser alur tim end-to-end dengan arsip WFH utuh; `npm test` penuh merah dari pre-existing Change Package red + flake load/timezone — triage rerun solo + baseline worktree, bukan regresi modul; review human closeout pending) |
 ## Capability Map: PDF Image Performance (2026-11-28)
 
-> Spec: `SPEC.md` root (approved + CLOSED 2026-11-28). Plan: `tasks/plan.md`
+> Spec: `SPEC-pdf-image-performance.md` (approved + CLOSED 2026-11-28; dipindah
+> dari `SPEC.md` saat spec sort-by mengambil alih root). Plan: `tasks/plan.md`
 > (T1–T6, sengaja tidak diarsipkan). Design:
 > `docs/superpowers/specs/2026-11-28-pdf-image-performance-design.md`.
 
@@ -116,3 +117,15 @@ terpisah. Spec: `SPEC-qr-spa-redirect.md`, `SPEC-field-user-picker.md`.
 | Date | Module | Findings closed | Evidence |
 |---|---|---|---|
 | 2026-11-28 | `pdf-image-performance` | Temuan ship review #26: trim grid scan kehilangan stroke off-grid, alpha PNG hilang saat resize, command menimpa path di luar `attendances/`, pixel bomb menggagalkan batch, dua test vacuous, klaim ledger tidak akurat | `ImageSignatureServiceTest` (off-grid dot RED→GREEN), `AttendancePhotoResizeTest` (alpha/corrupt/no-op/boundary), `ResizeAttendancePhotosTest` (scope/isolasi/dry-run), `ReportStoreUpdateTest` + `ReportAttendanceSubResourceTest` (422 pixel bomb, multi-sesi, orphan), `AdminUserListQueryCountTest` (non-vacuous), `DashboardPage.test.tsx` (lazy boundary); lockfile tak berubah, tanpa migration/env baru |
+
+## Capability Map: Sort By (2026-11-29)
+
+> Spec: `SPEC.md` root (approved 2026-11-29). Plan:
+> `docs/superpowers/plans/2026-11-29-sort-by.md` (T1–T12). Design:
+> `docs/superpowers/specs/2026-11-29-sort-by-design.md`.
+
+| Module id | Responsibility | Depends on | Status |
+|---|---|---|---|
+| `sort-by` | Sort server-side lintas tujuh endpoint daftar (WFH pribadi, monitoring admin, laporan tim, paket perubahan, admin users, admin teams, anggota tim) via param `sort`/`direction` dengan whitelist per endpoint, fallback diam ke default, tie-breaker `id`; UI header sortable dengan reset halaman 1 | — | **IN PROGRESS** |
+
+**Build order:** satu modul, urutan T1–T12 di plan (trait → backend per endpoint → API client → komponen header → wiring halaman → kontrak).
