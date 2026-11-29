@@ -20,8 +20,9 @@ final class ProfilePhotoPath
 
     /**
      * True only for a contained path that resolves inside the requested
-     * directory. Realpath prevents a symlink inside the directory from
-     * pointing at an unrelated private file (ship review #30).
+     * directory. Realpath prevents a symlink from pointing at an unrelated
+     * private file, including a sibling directory under the same disk root
+     * (ship reviews #30 and #31).
      */
     public static function scoped(?string $relative, string $directory): bool
     {
@@ -34,15 +35,13 @@ final class ProfilePhotoPath
             return false;
         }
 
-        $absolute = self::realPath($relative);
-
-        return $absolute !== '' && is_file($absolute);
+        return self::resolveInDirectory($relative, $directory) !== '';
     }
 
     /**
      * Absolute path on the private disk, or '' for a missing/unsafe path.
-     * Lexical containment is not enough: a symlink inside the photo directory
-     * can resolve outside storage/app, so the real target is verified too.
+     * Use resolveInDirectory() when the target must stay in a subdirectory;
+     * this only enforces the disk root.
      */
     public static function resolve(?string $relative): string
     {
@@ -72,6 +71,27 @@ final class ProfilePhotoPath
         $root = rtrim($root, DIRECTORY_SEPARATOR).DIRECTORY_SEPARATOR;
 
         return str_starts_with($absolute, $root) ? $absolute : '';
+    }
+
+    /**
+     * Absolute path resolved inside the requested directory, or '' when the
+     * target escapes it (including an in-root symlink to a sibling directory).
+     */
+    public static function resolveInDirectory(?string $relative, string $directory): string
+    {
+        $absolute = self::realPath($relative);
+        if ($absolute === '') {
+            return '';
+        }
+
+        $directoryRoot = realpath(Storage::disk('local')->path(rtrim($directory, '/')));
+        if ($directoryRoot === false) {
+            return '';
+        }
+
+        $directoryRoot = rtrim($directoryRoot, DIRECTORY_SEPARATOR).DIRECTORY_SEPARATOR;
+
+        return str_starts_with($absolute, $directoryRoot) ? $absolute : '';
     }
 
     /**

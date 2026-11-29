@@ -26,7 +26,7 @@ final class ImageStructure
         return false;
     }
 
-    /** PNG: full IHDR + at least one IDAT + IEND with valid CRCs. */
+    /** PNG: full IHDR + at least one IDAT + IEND; GD verifies CRCs and pixels. */
     private static function pngComplete(string $bytes): bool
     {
         $offset = 8;
@@ -86,7 +86,15 @@ final class ImageStructure
             }
 
             if (in_array($marker, [0xC0, 0xC1, 0xC2, 0xC3, 0xC5, 0xC6, 0xC7, 0xC9, 0xCA, 0xCB], true)) {
-                return true;
+                if ($offset + 4 > $length) {
+                    return false;
+                }
+                $segmentLength = unpack('n', substr($bytes, $offset + 2, 2))[1];
+
+                // SOF length includes its own 2 bytes; require the declared
+                // segment to fit inside the buffer before accepting it.
+                return $segmentLength >= 8
+                    && $offset + 2 + $segmentLength <= $length;
             }
 
             if ($marker === 0xD8 || ($marker >= 0xD0 && $marker <= 0xD7) || $marker === 0x01) {

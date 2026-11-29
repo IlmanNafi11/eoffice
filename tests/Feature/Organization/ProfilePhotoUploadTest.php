@@ -72,6 +72,25 @@ class ProfilePhotoUploadTest extends TestCase
         return $this->realUpload($bytes, 'bom.png', 'image/png');
     }
 
+    /** A structurally complete PNG whose declared pixels exceed the limit. */
+    private function completePixelBomb(): UploadedFile
+    {
+        $width = 5000;
+        $height = 5000;
+        $header = pack('N', 13).'IHDR'
+            .pack('NNCCCCC', $width, $height, 8, 6, 0, 0, 0).pack('N', 0);
+        $scanlines = '';
+        for ($y = 0; $y < $height; $y++) {
+            $scanlines .= "\x00".str_repeat("\x00", $width * 4);
+        }
+        $data = gzcompress($scanlines);
+        $bytes = "\x89PNG\r\n\x1a\n".$header
+            .pack('N', strlen($data)).'IDAT'.$data.pack('N', 0)
+            .pack('N', 0).'IEND'.pack('N', 0);
+
+        return $this->realUpload($bytes, 'lengkap-bom.png', 'image/png');
+    }
+
     public function test_valid_png_is_downscaled_and_persisted_on_private_disk(): void
     {
         $res = $this->upload(UploadedFile::fake()->image('foto.png', 800, 400));
@@ -176,6 +195,16 @@ class ProfilePhotoUploadTest extends TestCase
             ->assertJsonValidationErrors('photo')
             ->assertJsonPath('errors.photo.0', 'Gambar terlalu besar untuk diproses.');
         $this->assertCount(0, Storage::disk('local')->allFiles('profile-photos'));
+    }
+
+    public function test_complete_pixel_bomb_is_rejected_before_gd_decode(): void
+    {
+        $res = $this->upload($this->completePixelBomb());
+
+        $res->assertStatus(422)
+            ->assertJsonValidationErrors('photo')
+            ->assertJsonPath('errors.photo.0', 'Gambar terlalu besar untuk diproses.');
+        $this->assertSame([], Storage::disk('local')->files('profile-photos'));
     }
 
     public function test_malformed_png_with_valid_header_is_rejected_with_422_and_writes_nothing(): void

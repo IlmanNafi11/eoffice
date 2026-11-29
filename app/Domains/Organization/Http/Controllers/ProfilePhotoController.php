@@ -29,7 +29,7 @@ class ProfilePhotoController extends Controller
             return ApiResponse::fail('Foto profil tidak ditemukan.', 404);
         }
 
-        $path = ProfilePhotoPath::resolve($user->photo_path);
+        $path = ProfilePhotoPath::resolveInDirectory($user->photo_path, 'profile-photos');
 
         // Declare the MIME from the bytes, not the (tamperable) extension.
         // An extension mismatch must fail closed rather than mislabel bytes.

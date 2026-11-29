@@ -81,4 +81,19 @@ class Ship30RegressionTest extends TestCase
             ->assertStatus(422)
             ->assertJsonValidationErrors('photo');
     }
+
+    public function test_non_post_photo_requests_still_count_toward_the_shared_bucket(): void
+    {
+        $field = Field::create(['name' => 'Bidang Bucket']);
+        $team = Team::create(['field_id' => $field->id, 'name' => 'Tim Bucket']);
+        $user = User::factory()->create(['team_id' => $team->id]);
+        Sanctum::actingAs($user);
+
+        RateLimiter::clear('api|'.$user->id);
+        foreach (range(1, 60) as $i) {
+            $this->getJson('/api/profile')->assertOk();
+        }
+
+        $this->deleteJson('/api/profile/photo')->assertStatus(429);
+    }
 }

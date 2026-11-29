@@ -15,7 +15,7 @@
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Mock } from "vitest";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Provider } from "react-redux";
 import { MemoryRouter } from "react-router-dom";
@@ -490,12 +490,17 @@ describe("ProfilePage — kartu foto profil (profile-photo T8)", () => {
     await userEvent.upload(photoInput(), file);
     await waitFor(() => expect(mockedUploadPhoto).toHaveBeenCalledTimes(1));
 
-    // Input dinonaktifkan saat pending, tetapi garda handler tetap diuji
-    // dengan memanggil onChange langsung (userEvent menolak input disabled).
-    await userEvent.upload(photoInput(), file, { applyAccept: false });
+    // Input dinonaktifkan selama request pertama berjalan.
+    expect(photoInput().disabled).toBe(true);
+
+    // userEvent.upload() berhenti lebih awal pada input disabled, jadi
+    // fireEvent.change mengirim change event langsung ke handler untuk
+    // benar-benar menguji guard `photoUploading` (ship review #31).
+    fireEvent.change(photoInput(), { target: { files: [file] } });
     expect(mockedUploadPhoto).toHaveBeenCalledTimes(1);
 
     gate.resolve({ photo_url: "/api/profile-photos/1", message: "ok" });
+    await waitFor(() => expect(photoInput().disabled).toBe(false));
   });
 });
 

@@ -67,4 +67,33 @@ class UserPhotoErasureTest extends TestCase
         $this->assertTrue(Storage::disk('local')->exists($photo));
         $this->assertTrue(Storage::disk('local')->exists($signature));
     }
+
+    public function test_admin_delete_does_not_follow_a_sibling_directory_symlink(): void
+    {
+        $admin = User::factory()->create();
+        $admin->assignRole('admin');
+        Sanctum::actingAs($admin);
+
+        $signature = 'signatures/other-secret.png';
+        Storage::disk('local')->put($signature, 'someone-elses-signature');
+        $photo = 'profile-photos/88-sibling.png';
+        $absolute = Storage::disk('local')->path($photo);
+        if (! is_dir(dirname($absolute))) {
+            mkdir(dirname($absolute), 0777, true);
+        }
+        @unlink($absolute);
+        symlink('../signatures/other-secret.png', $absolute);
+
+        $target = User::factory()->create([
+            'photo_path' => $photo,
+            'signature_path' => null,
+        ]);
+
+        try {
+            $this->deleteJson("/api/admin/users/{$target->id}")->assertNoContent();
+            $this->assertSame('someone-elses-signature', Storage::disk('local')->get($signature));
+        } finally {
+            @unlink($absolute);
+        }
+    }
 }

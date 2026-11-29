@@ -69,4 +69,29 @@ class ProfilePhotoFailureTest extends TestCase
         $this->assertSame($path, $user->fresh()->photo_path);
         $this->assertSame('photo-bytes', Storage::disk('local')->get($path));
     }
+
+    public function test_delete_photo_does_not_unlink_a_sibling_directory_symlink_target(): void
+    {
+        $field = Field::create(['name' => 'Bidang Hapus Tautan']);
+        $team = Team::create(['field_id' => $field->id, 'name' => 'Tim Hapus Tautan']);
+        $user = User::factory()->create(['team_id' => $team->id]);
+        Sanctum::actingAs($user);
+
+        $path = 'profile-photos/'.$user->id.'-sibling.png';
+        $absolute = Storage::disk('local')->path($path);
+        if (! is_dir(dirname($absolute))) {
+            mkdir(dirname($absolute), 0777, true);
+        }
+        Storage::disk('local')->put('signatures/secret.png', 'signature-bytes');
+        @unlink($absolute);
+        symlink('../signatures/secret.png', $absolute);
+        $user->update(['photo_path' => $path]);
+
+        try {
+            $this->deleteJson('/api/profile/photo')->assertOk();
+            $this->assertSame('signature-bytes', Storage::disk('local')->get('signatures/secret.png'));
+        } finally {
+            @unlink($absolute);
+        }
+    }
 }

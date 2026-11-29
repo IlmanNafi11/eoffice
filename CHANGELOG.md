@@ -5,6 +5,26 @@ Rilis internal dibatasi oleh modul; lihat `SPEC-*.md` untuk kontrak tiap modul.
 
 ## [Unreleased]
 
+### Fixed (full-stack, 2026-11-29 — tuntas temuan ship review #31)
+- `ProfilePhotoPath::scoped()` kini memverifikasi `realpath()` terhadap direktori
+  yang diminta, bukan hanya root disk. Tautan simbolik di `profile-photos/`
+  yang mengarah ke `signatures/` tidak lagi bisa dibaca, dihapus, atau dihapus
+  saat akun dihapus. `PrivateMediaPath::scoped()` mendapat pemeriksaan yang
+  sama untuk penghapusan media privat.
+- Pemeriksaan struktur JPEG kini memvalidasi panjang segmen SOF sebelum
+  menerimanya; berkas dengan SOF terpotong ditolak 422 sebelum GD decode.
+  Komentar validasi PNG tidak lagi mengklaim pemeriksaan CRC yang tidak ada.
+- Test REGRED baru: symlink sibling (unit + stream + delete + erasure), SOF
+  terpotong, pixel bomb ber-byte lengkap, grace window prune, jadwal harian,
+  pengecualian bucket limiter hanya untuk POST, dan fallback MIME GIF. Test
+  double-submit `ProfilePage` kini memanggil handler secara langsung dan
+  dibuktikan gagal saat guard dihapus (mutasi RED).
+- Bukti: Pint + tsc hijau; test backend terfokus hijau (semua file yang diubah);
+  PHPUnit penuh 1 gagal pre-existing di `ResizeAttendancePhotosTest.php:109`
+  (`getimagesize` pada fixture yang tidak dibuat), gagal sama di base `a0db5a1`;
+  Vitest Profil 27/27, Dashboard 19/19 isolasi; dua file FE (ChangePackageFormPage,
+  DashboardPage) tetap flake saat suite penuh dan terverifikasi sama di base.
+
 
 ### Fixed (full-stack, 2026-11-29 — tuntas temuan ship review #29/#30)
 - `InvalidArgumentException` generik kembali dipetakan 500 dengan pesan

@@ -64,6 +64,29 @@ class ProfilePhotoPathTest extends TestCase
         }
     }
 
+    public function test_scoped_rejects_symlink_inside_photo_dir_pointing_to_sibling_private_file(): void
+    {
+        $relative = 'profile-photos/1-sibling.png';
+        $absolute = Storage::disk('local')->path($relative);
+        if (! is_dir(dirname($absolute))) {
+            mkdir(dirname($absolute), 0777, true);
+        }
+        $sibling = Storage::disk('local')->path('signatures/1-secret.png');
+        if (! is_dir(dirname($sibling))) {
+            mkdir(dirname($sibling), 0777, true);
+        }
+        file_put_contents($sibling, 'RAHASIA');
+        @unlink($absolute);
+        symlink('../signatures/1-secret.png', $absolute);
+
+        try {
+            $this->assertFalse(ProfilePhotoPath::scoped($relative, 'profile-photos'));
+        } finally {
+            @unlink($absolute);
+            @unlink($sibling);
+        }
+    }
+
     public function test_scoped_only_accepts_existing_files_inside_the_photo_directory(): void
     {
         $this->assertFalse(ProfilePhotoPath::scoped('profile-photos/1-abc.png', 'profile-photos'));

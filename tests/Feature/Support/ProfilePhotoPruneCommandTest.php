@@ -50,4 +50,22 @@ class ProfilePhotoPruneCommandTest extends TestCase
 
         $this->assertSame($bytes, Storage::disk('local')->get('signatures/1-signature.png'));
     }
+
+    public function test_it_skips_orphans_written_inside_the_grace_window(): void
+    {
+        $fresh = 'profile-photos/3-fresh.png';
+        Storage::disk('local')->put($fresh, 'fresh-upload');
+
+        $this->artisan('profile-photos:prune')
+            ->expectsOutputToContain('0 berkas foto profil yatim dihapus')
+            ->assertSuccessful();
+
+        $this->assertTrue(Storage::disk('local')->exists($fresh));
+
+        touch(Storage::disk('local')->path($fresh), time() - 120);
+        $this->artisan('profile-photos:prune')
+            ->expectsOutputToContain('1 berkas foto profil yatim dihapus')
+            ->assertSuccessful();
+        $this->assertFalse(Storage::disk('local')->exists($fresh));
+    }
 }

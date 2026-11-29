@@ -103,14 +103,27 @@ class PrivateMediaPath
 
     /**
      * True when the relative path is contained AND scoped to the given
-     * directory prefix. Deleting uses this, not bare containment: a delete
-     * DESTROYS bytes, so a tampered row value pointing at a sibling directory
-     * (e.g. `signatures/...`) must not be actionable. Write paths store under
-     * their own prefix, so every legitimate row passes.
+     * directory, after realpath resolution. Deleting uses this, not bare
+     * containment: a delete DESTROYS bytes, so a tampered row value or a
+     * symlink pointing at a sibling directory must not be actionable.
      */
     public static function scoped(string $relative, string $directory): bool
     {
-        return SignaturePath::contained($relative)
-            && str_starts_with($relative, rtrim($directory, '/').'/');
+        if (! SignaturePath::contained($relative)
+            || ! str_starts_with($relative, rtrim($directory, '/').'/')) {
+            return false;
+        }
+
+        // A symlink inside the directory can resolve to a sibling private
+        // file: deleting through it would destroy unrelated evidence (ship
+        // review #31). Verify the resolved target stays in the directory.
+        $root = realpath(Storage::disk('local')->path(rtrim($directory, '/')));
+        $absolute = realpath(Storage::disk('local')->path($relative));
+
+        if ($root === false || $absolute === false) {
+            return false;
+        }
+
+        return str_starts_with($absolute, rtrim($root, DIRECTORY_SEPARATOR).DIRECTORY_SEPARATOR);
     }
 }
