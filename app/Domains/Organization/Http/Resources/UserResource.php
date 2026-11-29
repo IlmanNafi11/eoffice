@@ -2,6 +2,7 @@
 
 namespace App\Domains\Organization\Http\Resources;
 
+use App\Support\ProfilePhoto\ProfilePhotoPath;
 use App\Support\Signature\SignaturePath;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -17,6 +18,9 @@ class UserResource extends JsonResource
             'rank' => $this->rank,
             'position' => $this->position,
             'phone' => $this->phone,
+            'photo_url' => $request->user() && ($request->user()->id === $this->id || $request->user()->can('user.manage'))
+                ? ProfilePhotoPath::urlFor($this->id, $this->photo_path)
+                : null,
             'signature_url' => SignaturePath::urlFor($this->id, $this->signature_path),
             'must_change_password' => $this->must_change_password,
             'is_active' => $this->is_active,

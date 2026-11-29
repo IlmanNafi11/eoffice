@@ -8,6 +8,7 @@ use App\Domains\Dashboard\Http\Controllers\DashboardController;
 use App\Domains\Organization\Http\Controllers\FieldController;
 use App\Domains\Organization\Http\Controllers\PermissionController;
 use App\Domains\Organization\Http\Controllers\ProfileController;
+use App\Domains\Organization\Http\Controllers\ProfilePhotoController;
 use App\Domains\Organization\Http\Controllers\RoleController;
 use App\Domains\Organization\Http\Controllers\TeamController;
 use App\Domains\Organization\Http\Controllers\UserController;
@@ -50,7 +51,7 @@ Route::middleware(['auth:sanctum', 'password.changed'])->group(function () {
     Route::get('/signatures/{user}', [SignatureController::class, 'show'])->name('signatures.show');
 
     // Profile photos (private disk; access re-checked per request)
-    Route::get('/profile-photos/{user}', [ProfileController::class, 'showPhoto'])->name('profile-photos.show');
+    Route::get('/profile-photos/{user}', [ProfilePhotoController::class, 'show'])->name('profile-photos.show');
 
     // Teams (dropdown options)
     Route::get('/teams', [TeamController::class, 'index']);
