@@ -16,6 +16,7 @@ use App\Domains\ChangeManagement\Services\ChangePackageDecision;
 use App\Domains\ChangeManagement\Services\DocNumberGenerator;
 use App\Support\Http\ApiResponse;
 use App\Support\Http\Concerns\ClampsPerPage;
+use App\Support\Http\Concerns\SortsLists;
 use App\Support\Media\PrivateMediaPath;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Http\JsonResponse;
@@ -34,6 +35,7 @@ class ChangePackageController extends Controller
 
     use AuthorizesRequests;
     use ClampsPerPage;
+    use SortsLists;
 
     public function index(Request $request): JsonResponse
     {
@@ -42,11 +44,17 @@ class ChangePackageController extends Controller
         $validated = $request->validate([
             'status' => ['nullable', 'string', 'in:draft,pending,approved,rejected'],
             'field_id' => ['nullable', 'integer', 'exists:fields,id'],
+            // Silent-fallback sort (SPEC sort-by): whitelist in the resolver.
+            'sort' => ['nullable', 'string'],
+            'direction' => ['nullable', 'string'],
         ]);
 
         $page = $this->repo->paginatePackages(
             perPage: self::perPage($request),
-            filters: $validated,
+            // resolveSort() wins over the raw validated params: unknown
+            // columns/directions must fall back silently, never reach SQL.
+            filters: self::resolveSort($request, ['status'], 'created_at', 'desc')
+                + $validated,
             actor: $request->user(),
         );
 
@@ -257,11 +265,7 @@ class ChangePackageController extends Controller
 
     /**
      * Stream a change-package attachment through an authorized endpoint.
-     *
-     * Evidence files carry internal operational detail, so they are no longer
-     * web-served as static /storage URLs (ship review S2): the client receives
-     * a signed-in-only URL from AttachmentResource and this action re-checks
-     * the same package visibility as the read APIs.
+     * Evidence is internal (ship review S2): re-check package visibility here.
      */
     public function downloadAttachment(Request $request, int $id, int $attachmentId): Response|JsonResponse
     {

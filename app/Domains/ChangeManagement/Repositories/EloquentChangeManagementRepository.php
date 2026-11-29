@@ -152,7 +152,13 @@ class EloquentChangeManagementRepository extends EloquentRepository implements C
 
         $this->applyVisibilityScope($query, $actor);
 
-        return $query->orderByDesc('created_at')->paginate($perPage);
+        // Resolved ordering only — sort/direction come from the controller's
+        // whitelist, so they cannot inject an arbitrary column here. The id
+        // tie-breaker keeps equal values stable across pages.
+        $query->orderBy($filters['sort'] ?? 'created_at', $filters['direction'] ?? 'desc')
+            ->orderBy('id');
+
+        return $query->paginate($perPage);
     }
 
     public function packageVisibleTo(int $id, User $actor): ?ChangeInitiation
