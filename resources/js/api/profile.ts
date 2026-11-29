@@ -13,6 +13,23 @@ export interface SignatureUploadResponse {
   signature_url: string;
 }
 
+/** `#/components/schemas/ProfilePhotoUploadResponse` (data). */
+export interface ProfilePhotoUploadResponse {
+  photo_url: string;
+}
+
+/** POST /profile/photo — FormData multipart opsional; backend memvalidasi foto. */
+export async function uploadProfilePhoto(photo: FormData): Promise<Messaged<ProfilePhotoUploadResponse>> {
+  const res = await api.postForm<ProfilePhotoUploadResponse>("/profile/photo", photo);
+  return { ...requireData(res.data, "profile/photo"), message: res.message ?? "" };
+}
+
+/** DELETE /profile/photo — idempoten; `data.photo_url` kembali null. */
+export async function deleteProfilePhoto(): Promise<Messaged<{ photo_url: null }>> {
+  const res = await api.del<{ photo_url: null }>("/profile/photo");
+  return { ...requireData(res.data, "profile/photo"), message: res.message ?? "" };
+}
+
 /** PUT /profile — field opsional; `null` untuk mengosongkan. */
 export async function updateProfile(input: UpdateProfileRequest): Promise<Messaged<ProfileData>> {
   const res = await api.put<ProfileData>("/profile", input);

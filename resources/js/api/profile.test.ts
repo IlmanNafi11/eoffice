@@ -5,7 +5,7 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { AxiosError, AxiosHeaders } from "axios";
 import type { AxiosResponse, InternalAxiosRequestConfig } from "axios";
-import { updateProfile, uploadSignature, fetchSignatureObjectUrl } from "@/api/profile";
+import { updateProfile, uploadSignature, fetchSignatureObjectUrl, uploadProfilePhoto, deleteProfilePhoto } from "@/api/profile";
 import { httpClient, setAuthToken } from "@/api/client";
 import type { AuthUser } from "@/api/types";
 
@@ -52,6 +52,7 @@ const profile: AuthUser = {
   permissions: ["wfh.report.create"],
   team: null,
   must_change_password: false,
+  photo_url: null,
 };
 
 beforeEach(() => {
@@ -176,5 +177,36 @@ describe("api/profile — mutasi meneruskan message envelope (T4)", () => {
 
     expect(result.signature_url).toBe("http://localhost/storage/signatures/1-signature.png");
     expect(result.message).toBe("Tanda tangan berhasil diunggah.");
+  });
+});
+
+describe("api/profile — foto profil (T7)", () => {
+  it("uploads and deletes profile photo with multipart/auth endpoints", async () => {
+    setAuthToken("tok-photo");
+    ok({
+      success: true,
+      data: { photo_url: "http://localhost/api/profile-photos/1" },
+      message: "Foto profil berhasil diunggah.",
+    });
+    ok({ success: true, data: { photo_url: null }, message: "Foto profil berhasil dihapus." });
+
+    const form = new FormData();
+    form.append("photo", new File(["png-bytes"], "foto.png", { type: "image/png" }));
+
+    const uploaded = await uploadProfilePhoto(form);
+    const deleted = await deleteProfilePhoto();
+
+    expect(requests[0]?.method).toBe("post");
+    expect(requests[0]?.url).toBe("/profile/photo");
+    expect(requests[0]?.body).toBe(form);
+    expect(requests[0]?.headers.get("content-type")).toContain("multipart/form-data");
+    expect(requests[0]?.headers.get("authorization")).toBe("Bearer tok-photo");
+    expect(uploaded).toEqual({
+      photo_url: "http://localhost/api/profile-photos/1",
+      message: "Foto profil berhasil diunggah.",
+    });
+    expect(requests[1]?.method).toBe("delete");
+    expect(requests[1]?.url).toBe("/profile/photo");
+    expect(deleted).toEqual({ photo_url: null, message: "Foto profil berhasil dihapus." });
   });
 });

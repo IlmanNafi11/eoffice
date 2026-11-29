@@ -53,6 +53,7 @@ export interface AuthUser {
   position?: string | null;
   phone?: string | null;
   signature_url?: string | null;
+  photo_url?: string | null;
   must_change_password: boolean;
   is_active: boolean;
   roles: string[];
