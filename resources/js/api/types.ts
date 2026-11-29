@@ -200,6 +200,14 @@ export interface ListWfhReportsQuery {
    * tidak dideklarasikan di openapi.yaml (meta `current_page` membuktikannya).
    */
   page?: number;
+
+  /**
+   * Kolom whitelist sort server-side (lihat `SortsLists`). Di luar whitelist
+   * backend jatuh diam ke default endpoint; tidak pernah 422.
+   */
+  sort?: string;
+  /** Arah sort; hanya `asc`/`desc` yang dihormati. */
+  direction?: "asc" | "desc";
 }
 
 /** `#/components/schemas/ReportActivityInput` — aktivitas pada create (link = URI string[]). */
@@ -305,6 +313,13 @@ export interface ListTeamReportsQuery {
   /** Inclusive upper bound of `report_date` (YYYY-MM-DD). */
   date_to?: string;
   team_id?: number;
+  /**
+   * Kolom whitelist sort server-side (lihat `SortsLists`). Kolom di luar
+   * whitelist jatuh diam ke default endpoint; tidak pernah 422.
+   */
+  sort?: string;
+  /** Arah sort; hanya `asc`/`desc` yang dihormati. */
+  direction?: "asc" | "desc";
 }
 
 /**
@@ -409,6 +424,13 @@ export interface ListAdminReportsQuery {
   date?: string;
   month?: string;
   page?: number;
+  /**
+   * Kolom whitelist sort server-side (lihat `SortsLists`). Kolom di luar
+   * whitelist jatuh diam ke default endpoint; tidak pernah 422.
+   */
+  sort?: string;
+  /** Arah sort; hanya `asc`/`desc` yang dihormati. */
+  direction?: "asc" | "desc";
 }
 
 // ── Change Package ─────────────────────────────────────────────────

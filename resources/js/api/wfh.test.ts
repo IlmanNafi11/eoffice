@@ -135,6 +135,14 @@ describe("api/wfh — list & read", () => {
     expect(result.meta?.total).toBe(0);
   });
 
+  it("listWfhReports meneruskan sort/direction bila terisi", async () => {
+    ok({ success: true, data: [report], message: null, meta: { current_page: 1, last_page: 1, per_page: 15, total: 1 } });
+
+    await listWfhReports({ sort: "report_date", direction: "asc" });
+
+    expect(requests[0]?.params).toEqual({ sort: "report_date", direction: "asc" });
+  });
+
   it("getWfhReport GET /wfh/reports/{id} → requireData resource", async () => {
     ok({ success: true, data: report, message: null });
 

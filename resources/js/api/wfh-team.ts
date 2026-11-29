@@ -37,6 +37,8 @@ export async function listWfhTeamReports(
   if (query.date_from !== undefined) params.date_from = query.date_from;
   if (query.date_to !== undefined) params.date_to = query.date_to;
   if (query.team_id !== undefined) params.team_id = query.team_id;
+  if (query.sort !== undefined) params.sort = query.sort;
+  if (query.direction !== undefined) params.direction = query.direction;
   const res = await api.get<WfhTeamReport[]>(
     "/admin/wfh/team-reports",
     Object.keys(params).length > 0 ? { params } : {},

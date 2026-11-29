@@ -207,6 +207,17 @@ describe("api/wfh-monitoring — adminListWfhReports (envelope paginated)", () =
     expect(requests[0]?.params).toBeUndefined();
   });
 
+  it("meneruskan sort/direction bila terisi dan tidak mengirim saat undefined", async () => {
+    ok({ success: true, data: [], message: null, meta: null });
+    ok({ success: true, data: [], message: null, meta: null });
+
+    await adminListWfhReports({ sort: "status", direction: "desc" });
+    expect(requests[0]?.params).toEqual({ sort: "status", direction: "desc" });
+
+    await adminListWfhReports({ sort: undefined, direction: undefined });
+    expect(requests[1]?.params).toBeUndefined();
+  });
+
   it("query dengan properti undefined tidak menyertakan key kosong", async () => {
     ok({ success: true, data: [], message: null, meta: null });
 

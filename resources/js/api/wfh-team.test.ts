@@ -143,6 +143,19 @@ describe("api/wfh-team — list (envelope paginated)", () => {
     });
   });
 
+  it("listWfhTeamReports meneruskan sort/direction bila terisi", async () => {
+    ok({
+      success: true,
+      data: [],
+      message: null,
+      meta: { current_page: 1, last_page: 1, per_page: 15, total: 0 },
+    });
+
+    await listWfhTeamReports({ sort: "report_date", direction: "asc" });
+
+    expect(requests[0]?.params).toEqual({ sort: "report_date", direction: "asc" });
+  });
+
   it("getWfhTeamReport melepas envelope {data} → WfhTeamReportDetail dengan members[]", async () => {
     ok({ success: true, data: teamReportDetail, message: null, meta: null });
 
@@ -229,4 +242,5 @@ describe("api/wfh-team — listTeams (borrowed)", () => {
 
     expect(requests[0]?.params).toEqual({ field_id: 1 });
   });
+
 });

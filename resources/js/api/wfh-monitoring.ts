@@ -62,6 +62,8 @@ export async function adminListWfhReports(
   if (query.date !== undefined) params.date = query.date;
   if (query.month !== undefined) params.month = query.month;
 
+  if (query.sort !== undefined) params.sort = query.sort;
+  if (query.direction !== undefined) params.direction = query.direction;
   const res = await api.get<WfhReport[]>(
     "/admin/wfh/reports",
     Object.keys(params).length > 0 ? { params } : {},
