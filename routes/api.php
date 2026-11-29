@@ -47,6 +47,9 @@ Route::middleware(['auth:sanctum', 'password.changed'])->group(function () {
     // Signatures (private disk; access re-checked per request)
     Route::get('/signatures/{user}', [SignatureController::class, 'show'])->name('signatures.show');
 
+    // Profile photos (private disk; access re-checked per request)
+    Route::get('/profile-photos/{user}', [ProfileController::class, 'showPhoto'])->name('profile-photos.show');
+
     // Teams (dropdown options)
     Route::get('/teams', [TeamController::class, 'index']);
     // Users (dropdown picker: evaluator etc.) — read-only, field-scoped in
