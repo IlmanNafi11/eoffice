@@ -149,6 +149,17 @@ describe("api/admin — listUsers (envelope paginated)", () => {
     await listUsers({ per_page: 25 });
     expect(requests[1]?.params).toEqual({ per_page: 25 });
   });
+
+  it("meneruskan sort/direction bila terisi dan tidak mengirim saat undefined", async () => {
+    ok({ success: true, data: [], message: null, meta: null });
+    ok({ success: true, data: [], message: null, meta: null });
+
+    await listUsers({ sort: "name", direction: "desc" });
+    expect(requests[0]?.params).toEqual({ sort: "name", direction: "desc" });
+
+    await listUsers({ sort: undefined, direction: undefined });
+    expect(requests[1]?.params).toBeUndefined();
+  });
 });
 
 // ── create / getUserById / update / delete ──────────────────────────

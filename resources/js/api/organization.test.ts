@@ -152,6 +152,17 @@ describe("api/organization — team CRUD", () => {
     expect(out).toHaveLength(1);
   });
 
+  it("listOrganizationTeams meneruskan sort/direction bila terisi dan tidak mengirim saat undefined", async () => {
+    ok({ success: true, data: [], message: null });
+    ok({ success: true, data: [], message: null });
+
+    await organizationApi.listOrganizationTeams({ sort: "name", direction: "desc" });
+    expect(requests[0]?.params).toEqual({ sort: "name", direction: "desc" });
+
+    await organizationApi.listOrganizationTeams({ sort: undefined, direction: undefined });
+    expect(requests[1]?.params).toBeUndefined();
+  });
+
   it("createTeam mengirim POST dengan body persis", async () => {
     ok({ success: true, data: { id: 4, name: "Tim Baru", leader_id: 12, field_id: 1 }, message: null });
 
@@ -196,6 +207,19 @@ describe("api/organization — keanggotaan tim", () => {
     expect(requests[0]?.method).toBe("get");
     expect(requests[0]?.url).toBe("/admin/organization/teams/3");
     expect(out.name).toBe("Tim Aplikasi");
+  });
+
+  it("getTeam dan listTeamMembers meneruskan sort/direction ke endpoint tim", async () => {
+    ok({ success: true, data: { id: 3, name: "Tim Aplikasi", field_id: 1, leader_id: 12, members_count: 2, members: [] }, message: null });
+    ok({ success: true, data: [], message: null });
+
+    await organizationApi.getTeam(3, { sort: "name", direction: "desc" });
+    expect(requests[0]?.url).toBe("/admin/organization/teams/3");
+    expect(requests[0]?.params).toEqual({ sort: "name", direction: "desc" });
+
+    await organizationApi.listTeamMembers(3, { sort: "name", direction: "asc" });
+    expect(requests[1]?.url).toBe("/admin/organization/teams/3/members");
+    expect(requests[1]?.params).toEqual({ sort: "name", direction: "asc" });
   });
 
   it("listTeamMembers membaca envelope {data}", async () => {

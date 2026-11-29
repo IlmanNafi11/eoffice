@@ -636,6 +636,14 @@ export interface ListPackagesQuery {
   page?: number;
   status?: ChangePackageStatus;
   field_id?: number;
+
+  /**
+   * Kolom whitelist sort server-side (lihat `SortsLists`). Di luar whitelist
+   * backend jatuh diam ke default endpoint; tidak pernah 422.
+   */
+  sort?: string;
+  /** Arah sort; hanya `asc`/`desc` yang dihormati. */
+  direction?: "asc" | "desc";
 }
 
 // ── Admin (RBAC User Management + Settings) ─────────────────────────
@@ -727,6 +735,14 @@ export interface UpdateUserInput {
 export interface ListUsersQuery {
   page?: number;
   per_page?: number;
+
+  /**
+   * Kolom whitelist sort server-side (lihat `SortsLists`). Di luar whitelist
+   * backend jatuh diam ke default endpoint; tidak pernah 422.
+   */
+  sort?: string;
+  /** Arah sort; hanya `asc`/`desc` yang dihormati. */
+  direction?: "asc" | "desc";
 }
 
 /**
@@ -878,4 +894,16 @@ export interface TeamDetailResource {
   leader_name?: string | null;
   members_count?: number;
   members: TeamMemberResource[];
+}
+
+/**
+ * Query sort untuk endpoint tim — dipakai `listOrganizationTeams`,
+ * `listTeamMembers`, dan `getTeam` (detail tim membaca `members[]` dari
+ * endpoint ini). Kolom whitelist backend: `name`.
+ */
+export interface TeamSortQuery {
+  /** Kolom whitelist sort server-side (lihat `SortsLists`). */
+  sort?: string;
+  /** Arah sort; hanya `asc`/`desc` yang dihormati. */
+  direction?: "asc" | "desc";
 }

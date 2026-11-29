@@ -33,6 +33,8 @@ export async function listUsers(
   const params: Record<string, unknown> = {};
   if (query.per_page !== undefined) params.per_page = query.per_page;
   if (query.page !== undefined) params.page = query.page;
+  if (query.sort !== undefined) params.sort = query.sort;
+  if (query.direction !== undefined) params.direction = query.direction;
 
   const res = await api.get<AdminUser[]>(
     "/admin/users",

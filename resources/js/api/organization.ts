@@ -22,6 +22,7 @@ import {
   TeamListResource,
   TeamMemberResource,
   UpdateFieldInput,
+  TeamSortQuery,
   UpdateTeamInput,
 } from "@/api/types";
 
@@ -65,8 +66,14 @@ export async function listAssignableUsers(
  * GET /admin/organization/teams — daftar tim hidup (soft-deleted tidak
  * muncul) dengan `leader_name` + `members_count`.
  */
-export async function listOrganizationTeams(): Promise<TeamListResource[]> {
-  const res = await api.get<TeamListResource[]>("/admin/organization/teams");
+export async function listOrganizationTeams(query: TeamSortQuery = {}): Promise<TeamListResource[]> {
+  const params: Record<string, unknown> = {};
+  if (query.sort !== undefined) params.sort = query.sort;
+  if (query.direction !== undefined) params.direction = query.direction;
+  const res = await api.get<TeamListResource[]>(
+    "/admin/organization/teams",
+    Object.keys(params).length > 0 ? { params } : {},
+  );
   return requireData(res.data, "listOrganizationTeams");
 }
 
@@ -94,14 +101,26 @@ export async function deleteTeam(id: number): Promise<void> {
 }
 
 /** GET /admin/organization/teams/{id} — header tim + `members[]` dalam satu fetch. */
-export async function getTeam(id: number): Promise<TeamDetailResource> {
-  const res = await api.get<TeamDetailResource>(`/admin/organization/teams/${id}`);
+export async function getTeam(id: number, query: TeamSortQuery = {}): Promise<TeamDetailResource> {
+  const params: Record<string, unknown> = {};
+  if (query.sort !== undefined) params.sort = query.sort;
+  if (query.direction !== undefined) params.direction = query.direction;
+  const res = await api.get<TeamDetailResource>(
+    `/admin/organization/teams/${id}`,
+    Object.keys(params).length > 0 ? { params } : {},
+  );
   return requireData(res.data, "getTeam");
 }
 
 /** GET /admin/organization/teams/{id}/members — baris anggota + `is_leader`. */
-export async function listTeamMembers(id: number): Promise<TeamMemberResource[]> {
-  const res = await api.get<TeamMemberResource[]>(`/admin/organization/teams/${id}/members`);
+export async function listTeamMembers(id: number, query: TeamSortQuery = {}): Promise<TeamMemberResource[]> {
+  const params: Record<string, unknown> = {};
+  if (query.sort !== undefined) params.sort = query.sort;
+  if (query.direction !== undefined) params.direction = query.direction;
+  const res = await api.get<TeamMemberResource[]>(
+    `/admin/organization/teams/${id}/members`,
+    Object.keys(params).length > 0 ? { params } : {},
+  );
   return requireData(res.data, "listTeamMembers");
 }
 

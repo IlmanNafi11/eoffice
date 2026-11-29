@@ -136,6 +136,17 @@ describe("api/change-package — list + change-types (envelope)", () => {
     expect(out.meta).toEqual({ current_page: 1, last_page: 1, per_page: 15, total: 0 });
   });
 
+  it("listPackages meneruskan sort/direction bila terisi dan tidak mengirim saat undefined", async () => {
+    ok({ success: true, data: [], message: null, meta: { current_page: 1, last_page: 1, per_page: 15, total: 0 } });
+    ok({ success: true, data: [], message: null, meta: { current_page: 1, last_page: 1, per_page: 15, total: 0 } });
+
+    await listPackages({ sort: "status", direction: "asc" });
+    expect(requests[0]?.params).toEqual({ sort: "status", direction: "asc" });
+
+    await listPackages({ sort: undefined, direction: undefined });
+    expect(requests[1]?.params).toBeUndefined();
+  });
+
   it("listChangeTypes melepas envelope {data: ChangeType[]} via requireData", async () => {
     ok({ success: true, data: [changeType], message: null });
 

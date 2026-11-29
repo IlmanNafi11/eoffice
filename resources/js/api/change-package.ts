@@ -37,6 +37,8 @@ export async function listPackages(
   if (query.page !== undefined) params.page = query.page;
   if (query.status !== undefined) params.status = query.status;
   if (query.field_id !== undefined) params.field_id = query.field_id;
+  if (query.sort !== undefined) params.sort = query.sort;
+  if (query.direction !== undefined) params.direction = query.direction;
 
   const res = await api.get<ChangePackage[]>(
     "/changes",
