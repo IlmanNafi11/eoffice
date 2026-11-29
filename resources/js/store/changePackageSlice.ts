@@ -40,7 +40,10 @@ export interface ChangePackageListState {
   statusFilter: ChangePackageStatus | null;
   page: number;
   perPage: number | null;
-  /** requestId dispatch list terakhir — untuk membuang respons basi (race). */
+  /** Kolom sort aktif (dari dispatch terakhir) — dipertahankan pagination. */
+  sort: string | null;
+  /** Arah sort aktif; null saat belum diurutkan (backend default `created_at desc`). */
+  direction: "asc" | "desc" | null;
   latestRequestId: string | null;
 }
 
@@ -74,6 +77,8 @@ export function initialChangePackageState(): ChangePackageState {
       page: 1,
       perPage: null,
       latestRequestId: null,
+      sort: null,
+      direction: null,
     },
     current: { data: null, status: "idle", error: null, latestRequestId: null },
     changeTypes: { items: [], status: "idle" },
@@ -289,6 +294,8 @@ const slice = createSlice({
         state.list.statusFilter = q.status ?? null;
         state.list.page = q.page ?? 1;
         state.list.perPage = q.per_page ?? null;
+        state.list.sort = q.sort ?? null;
+        state.list.direction = q.direction ?? null;
         state.list.latestRequestId = action.meta.requestId;
       })
       .addCase(fetchPackages.fulfilled, (state, action) => {

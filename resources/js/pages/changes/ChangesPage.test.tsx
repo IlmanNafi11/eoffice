@@ -426,3 +426,125 @@ describe("ChangesPage — kolom aksi dinamis", () => {
     await waitFor(() => expect(mockedImplementationPdf).toHaveBeenCalledWith(14));
   });
 });
+
+describe("ChangesPage — sort kolom (Task 13)", () => {
+  /** Header sortable kolom Status (satu-satunya kolom di whitelist backend). */
+  const statusHeader = () => screen.getByRole("button", { name: /^status$/i });
+
+  it("klik header Status → refetch server-side sort=status asc + aria-sort ascending", async () => {
+    renderPage();
+    await screen.findByText("001/9/1.1/114/2025");
+    mockedList.mockClear();
+
+    await userEvent.click(statusHeader());
+
+    await waitFor(() => {
+      expect(mockedList).toHaveBeenLastCalledWith({
+        sort: "status",
+        direction: "asc",
+        page: 1,
+      });
+    });
+    const header = screen.getByRole("columnheader", { name: /^status/i });
+    expect(header.getAttribute("aria-sort")).toBe("ascending");
+  });
+
+  it("klik header Status aktif men-toggle arah ke desc", async () => {
+    renderPage();
+    await screen.findByText("001/9/1.1/114/2025");
+
+    await userEvent.click(statusHeader());
+    await waitFor(() => {
+      expect(mockedList).toHaveBeenLastCalledWith({
+        sort: "status",
+        direction: "asc",
+        page: 1,
+      });
+    });
+
+    await userEvent.click(statusHeader());
+    await waitFor(() => {
+      expect(mockedList).toHaveBeenLastCalledWith({
+        sort: "status",
+        direction: "desc",
+        page: 1,
+      });
+    });
+    expect(
+      screen.getByRole("columnheader", { name: /^status/i }).getAttribute("aria-sort"),
+    ).toBe("descending");
+  });
+
+  it("sort dari halaman 2 → page 1 dengan filter aktif; Terapkan membawa sort", async () => {
+    renderPage();
+    await screen.findByText("001/9/1.1/114/2025");
+
+    await pickStatus("Menunggu persetujuan");
+    await userEvent.click(screen.getByRole("button", { name: /terapkan/i }));
+    await waitFor(() => {
+      expect(mockedList).toHaveBeenLastCalledWith({ status: "pending", page: 1 });
+    });
+
+    await userEvent.click(screen.getByRole("button", { name: "Berikutnya" }));
+    await waitFor(() => {
+      expect(mockedList).toHaveBeenLastCalledWith({ status: "pending", page: 2 });
+    });
+
+    await userEvent.click(statusHeader());
+    await waitFor(() => {
+      expect(mockedList).toHaveBeenLastCalledWith({
+        status: "pending",
+        sort: "status",
+        direction: "asc",
+        page: 1,
+      });
+    });
+
+    // Terapkan filter baru tetap membawa sort aktif (applyFilter me-REPLACE query).
+    await pickStatus("Disetujui");
+    await userEvent.click(screen.getByRole("button", { name: /terapkan/i }));
+    await waitFor(() => {
+      expect(mockedList).toHaveBeenLastCalledWith({
+        status: "approved",
+        sort: "status",
+        direction: "asc",
+        page: 1,
+      });
+    });
+  });
+
+  it("pagination dan per-page membawa sort aktif", async () => {
+    renderPage();
+    await screen.findByText("001/9/1.1/114/2025");
+
+    await userEvent.click(statusHeader());
+    await waitFor(() => {
+      expect(mockedList).toHaveBeenLastCalledWith({
+        sort: "status",
+        direction: "asc",
+        page: 1,
+      });
+    });
+
+    await userEvent.click(screen.getByRole("button", { name: "Berikutnya" }));
+    await waitFor(() => {
+      expect(mockedList).toHaveBeenLastCalledWith({
+        sort: "status",
+        direction: "asc",
+        page: 2,
+      });
+    });
+
+    await userEvent.click(screen.getByLabelText("Per halaman"));
+    await userEvent.click(await screen.findByRole("option", { name: "25" }));
+    await settlePortal();
+    await waitFor(() => {
+      expect(mockedList).toHaveBeenLastCalledWith({
+        sort: "status",
+        direction: "asc",
+        per_page: 25,
+        page: 1,
+      });
+    });
+  });
+});

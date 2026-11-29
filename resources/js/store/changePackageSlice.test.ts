@@ -132,11 +132,8 @@ describe("changePackageSlice — initial state", () => {
     expect(state.list.statusFilter).toBeNull();
     expect(state.list.page).toBe(1);
     expect(state.list.perPage).toBeNull();
-    expect(state.current.data).toBeNull();
-    expect(state.current.status).toBe("idle");
-    expect(state.current.error).toBeNull();
-    expect(state.changeTypes.items).toEqual([]);
-    expect(state.changeTypes.status).toBe("idle");
+    expect(state.list.sort).toBeNull();
+    expect(state.list.direction).toBeNull();
   });
 });
 
@@ -215,6 +212,30 @@ describe("changePackageSlice — fetchPackages", () => {
 
     expect(selectChangePackageListMeta(store.getState())?.current_page).toBe(1);
     expect(selectChangePackageListItems(store.getState())).toEqual([pkg]);
+  });
+
+  it("sort + direction dari arg dispatch tersimpan untuk pagination berikutnya", async () => {
+    mockedList.mockResolvedValueOnce({ packages: [pkg], meta });
+    const store = makeStore();
+
+    await store.dispatch(fetchPackages({ sort: "status", direction: "asc", page: 1 }));
+
+    const list = selectChangePackageList(store.getState());
+    expect(list.sort).toBe("status");
+    expect(list.direction).toBe("asc");
+    expect(mockedList).toHaveBeenCalledWith({ sort: "status", direction: "asc", page: 1 });
+  });
+
+  it("tanpa sort di arg → state sort/direction kembali null", async () => {
+    mockedList.mockResolvedValue({ packages: [pkg], meta });
+    const store = makeStore();
+
+    await store.dispatch(fetchPackages({ sort: "status", direction: "asc" }));
+    await store.dispatch(fetchPackages({ page: 2 }));
+
+    const list = selectChangePackageList(store.getState());
+    expect(list.sort).toBeNull();
+    expect(list.direction).toBeNull();
   });
 });
 

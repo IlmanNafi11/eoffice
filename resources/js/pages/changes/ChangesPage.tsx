@@ -60,6 +60,7 @@ import {
   selectChangePackageListMeta,
 } from "@/store/changePackageSlice";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
+import { SortableTh } from "@/components/ui/sortable-th";
 import { can } from "@/lib/permissions";
 import { exportImplementationPdf, exportInitiationPdf } from "@/api/change-package";
 import { selectUser } from "@/store/authSlice";
@@ -71,7 +72,7 @@ export function ChangesPage() {
   const navigate = useNavigate();
 
   const user = useAppSelector(selectUser);
-  const { statusFilter, perPage, status, error } =
+  const { statusFilter, perPage, status, error, sort, direction } =
     useAppSelector(selectChangePackageList);
   const items = useAppSelector(selectChangePackageListItems);
   const meta = useAppSelector(selectChangePackageListMeta);
@@ -90,13 +91,28 @@ export function ChangesPage() {
 
   const loading = status === "loading";
 
-  /** Halaman tujuan dari pagination — filter & per_page aktif dipertahankan. */
+  /** Halaman tujuan dari pagination — filter, per_page, dan sort aktif dipertahankan. */
   function fetchPage(target: number) {
     dispatch(
       fetchPackages({
         ...(statusFilter ? { status: statusFilter } : {}),
         ...(perPage !== null ? { per_page: perPage } : {}),
+        ...(sort !== null && direction !== null ? { sort, direction } : {}),
         page: target,
+      }),
+    );
+  }
+
+  /** Ganti kolom/arah sort dari header tabel → kembali ke halaman 1. */
+  function applySort(column: string) {
+    const nextDirection = sort === column && direction === "asc" ? "desc" : "asc";
+    dispatch(
+      fetchPackages({
+        ...(statusFilter ? { status: statusFilter } : {}),
+        ...(perPage !== null ? { per_page: perPage } : {}),
+        sort: column,
+        direction: nextDirection,
+        page: 1,
       }),
     );
   }
@@ -108,6 +124,7 @@ export function ChangesPage() {
     dispatch(
       fetchPackages({
         ...(statusSelect ? { status: statusSelect } : {}),
+        ...(sort !== null && direction !== null ? { sort, direction } : {}),
         page: 1,
       }),
     );
@@ -123,6 +140,7 @@ export function ChangesPage() {
       fetchPackages({
         ...(statusFilter ? { status: statusFilter } : {}),
         ...(next !== null ? { per_page: next } : {}),
+        ...(sort !== null && direction !== null ? { sort, direction } : {}),
         page: 1,
       }),
     );
@@ -300,7 +318,14 @@ export function ChangesPage() {
                       <th className="py-2 pr-4 font-medium">Deskripsi</th>
                       <th className="py-2 pr-4 font-medium">Inisiator</th>
                       <th className="py-2 pr-4 font-medium">Bidang</th>
-                      <th className="py-2 font-medium">Status</th>
+                      <SortableTh
+                        label="Status"
+                        column="status"
+                        sort={sort ?? undefined}
+                        direction={direction ?? undefined}
+                        onSort={applySort}
+                        className="py-2 font-medium"
+                      />
                       <th className="py-2 text-right font-medium">Aksi</th>
                     </tr>
                   </thead>
