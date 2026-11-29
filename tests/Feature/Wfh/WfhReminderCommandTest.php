@@ -36,7 +36,7 @@ class WfhReminderCommandTest extends TestCase
         Notification::fake();
 
         $userA = User::factory()->create(); // no attendance, no report
-        $userB = User::factory()->create(); // has attendance only
+        $userB = User::factory()->create(); // has attendance and a DRAFT only
         WfhAttendance::create([
             'user_id' => $userB->id,
             'date' => now()->toDateString(),
@@ -44,19 +44,25 @@ class WfhReminderCommandTest extends TestCase
             'photo_path' => 'test.jpg',
             'check_in_at' => now(),
         ]);
+        WfhReport::factory()->status('draft')->create([
+            'user_id' => $userB->id,
+            'report_date' => now()->toDateString(),
+        ]);
 
         $this->artisan('wfh:send-reminders');
 
+        // Audience = "belum lapor" (no submitted report), attendance is
+        // informational only — a draft never counts as a report.
         Notification::assertSentTo($userA, WfhReminderNotification::class);
-        Notification::assertNotSentTo($userB, WfhReminderNotification::class);
+        Notification::assertSentTo($userB, WfhReminderNotification::class);
     }
 
-    public function test_skips_user_who_has_report_but_no_attendance(): void
+    public function test_cron_skips_user_with_submitted_report(): void
     {
         Notification::fake();
 
         $user = User::factory()->create();
-        WfhReport::factory()->status('draft')->create([
+        WfhReport::factory()->pending()->create([
             'user_id' => $user->id,
             'report_date' => now()->toDateString(),
         ]);
@@ -66,7 +72,18 @@ class WfhReminderCommandTest extends TestCase
         Notification::assertNotSentTo($user, WfhReminderNotification::class);
     }
 
-    public function test_skips_user_who_has_both_attendance_and_report(): void
+    public function test_cron_skips_inactive_user(): void
+    {
+        Notification::fake();
+
+        $inactive = User::factory()->create(['is_active' => false]);
+
+        $this->artisan('wfh:send-reminders');
+
+        Notification::assertNotSentTo($inactive, WfhReminderNotification::class);
+    }
+
+    public function test_skips_user_who_has_both_attendance_and_submitted_report(): void
     {
         Notification::fake();
 
@@ -78,7 +95,7 @@ class WfhReminderCommandTest extends TestCase
             'photo_path' => 'test.jpg',
             'check_in_at' => now(),
         ]);
-        WfhReport::factory()->status('draft')->create([
+        WfhReport::factory()->pending()->create([
             'user_id' => $user->id,
             'report_date' => now()->toDateString(),
         ]);
@@ -139,7 +156,7 @@ class WfhReminderCommandTest extends TestCase
             'photo_path' => 'test.jpg',
             'check_in_at' => now(),
         ]);
-        WfhReport::factory()->status('draft')->create([
+        WfhReport::factory()->approved()->create([
             'user_id' => $user->id,
             'report_date' => now()->toDateString(),
         ]);

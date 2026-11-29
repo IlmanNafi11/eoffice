@@ -43,7 +43,24 @@ interface WfhRepositoryInterface extends RepositoryInterface
 
     public function getUsersWithoutAttendance(string $date, ?int $teamId = null, ?int $fieldId = null): array;
 
+    /**
+     * Users with no SUBMITTED report (pending/approved) for the date; active
+     * users in scope only. Draft/rejected/no report = belum lapor.
+     */
     public function getUsersWithoutReport(string $date, ?int $teamId = null, ?int $fieldId = null): array;
+
+    /**
+     * Per-team aggregates, compliance stats, 7-workday trend and its delta
+     * for the selected date, over active users in the given scope.
+     *
+     * @return array{
+     *     teams: list<array{id:int,name:string,member_count:int,submitted:int,not_submitted:int}>,
+     *     stats: array{total_members:int,compliant:int,non_compliant:int,not_checked_in:int},
+     *     trend: list<array{date:string,count:int}>,
+     *     trend_delta: float|null
+     * }
+     */
+    public function getMonitoringOverview(string $date, ?int $teamId = null, ?int $fieldId = null): array;
 
     // Per-row helpers
     public function addActivityToReport(WfhReport $report, array $data): WfhReportActivity;

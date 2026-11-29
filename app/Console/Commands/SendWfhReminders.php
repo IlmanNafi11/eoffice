@@ -49,15 +49,15 @@ class SendWfhReminders extends Command
             return Command::SUCCESS;
         }
 
-        // 4. Find users who have NEITHER attendance NOR report today
-        $noAttendanceIds = collect($this->wfhRepository->getUsersWithoutAttendance($today))->pluck('id');
+        // 4. Audience = "belum lapor" (no submitted report). Attendance is
+        // informational only — a user who checked in but never submitted is
+        // still reminded, matching the monitoring board's semantics.
         $noReportIds = collect($this->wfhRepository->getUsersWithoutReport($today))->pluck('id');
-        $bothMissingIds = $noAttendanceIds->intersect($noReportIds);
 
-        if ($bothMissingIds->isEmpty()) {
+        if ($noReportIds->isEmpty()) {
             $this->info('Tidak ada user yang perlu diingatkan.');
         } else {
-            $users = User::whereIn('id', $bothMissingIds)->get();
+            $users = User::whereIn('id', $noReportIds)->get();
             $count = $users->count();
 
             $now = now();

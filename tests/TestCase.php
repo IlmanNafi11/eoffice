@@ -2,6 +2,7 @@
 
 namespace Tests;
 
+use App\Models\Setting;
 use App\Models\User;
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
 use Illuminate\Support\Facades\Cache;
@@ -35,6 +36,15 @@ abstract class TestCase extends BaseTestCase
          * (RoutePermissionContractTest already did this locally).
          */
         Cache::flush();
+
+        /*
+         * Setting memoizes a static per-process cache that outlives a
+         * RefreshDatabase rollback: a test that set wfh_allowed_days = []
+         * (fail-closed workday windows) poisoned every later test reading the
+         * setting through the stale entry. Reset it with the rest of the
+         * per-test state so isolation never depends on file order.
+         */
+        Setting::flushCache();
     }
 
     /**

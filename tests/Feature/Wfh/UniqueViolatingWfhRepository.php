@@ -134,6 +134,11 @@ class UniqueViolatingWfhRepository implements RepositoryInterface, WfhRepository
         return $this->real->getUsersWithoutReport($date, $teamId, $fieldId);
     }
 
+    public function getMonitoringOverview(string $date, ?int $teamId = null, ?int $fieldId = null): array
+    {
+        return $this->real->getMonitoringOverview($date, $teamId, $fieldId);
+    }
+
     public function addActivityToReport(WfhReport $report, array $data): WfhReportActivity
     {
         return $this->real->addActivityToReport($report, $data);

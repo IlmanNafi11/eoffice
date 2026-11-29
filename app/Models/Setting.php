@@ -39,6 +39,12 @@ class Setting extends Model
         self::$cache[$key] = $value;
     }
 
+    /** Empty the per-process memo; used by the test base between tests. */
+    public static function flushCache(): void
+    {
+        self::$cache = [];
+    }
+
     /**
      * Warm the static cache with a single query and return the key/value map.
      *

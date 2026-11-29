@@ -3,6 +3,7 @@
 namespace App\Domains\Dashboard\Services;
 
 use App\Models\Setting;
+use Illuminate\Support\Carbon;
 
 /**
  * The single definition of "the last 14 workdays" used by both the trend
@@ -27,20 +28,35 @@ final class WorkdayWindow
      */
     public static function last(): array
     {
+        return self::endingAt(now()->toDateString(), self::DAYS);
+    }
+
+    /**
+     * The `$count` workdays ending on `$date` (inclusive) — or on the most
+     * recent workday before it when `$date` is not a workday. Ascending
+     * `Y-m-d` dates.
+     *
+     * An empty `wfh_allowed_days` setting is fail-closed (no workdays),
+     * matching `TodaySection::isWorkday()`.
+     *
+     * @return list<string>
+     */
+    public static function endingAt(string $date, int $count): array
+    {
         $allowed = array_map('intval', (array) Setting::get('wfh_allowed_days', self::DEFAULT_ALLOWED_DAYS));
 
-        if ($allowed === []) {
+        if ($allowed === [] || $count < 1) {
             return [];
         }
 
         $dates = [];
-        $cursor = now()->copy()->startOfDay();
+        $cursor = Carbon::parse($date)->startOfDay();
 
         // Hard bound so a misconfigured (or empty) setting can never loop
-        // forever: 14 workdays cannot span more than 14 weeks.
-        $limit = self::DAYS * 7 + 7;
+        // forever: N workdays cannot span more than N weeks.
+        $limit = $count * 7 + 7;
 
-        for ($i = 0; $i < $limit && count($dates) < self::DAYS; $i++) {
+        for ($i = 0; $i < $limit && count($dates) < $count; $i++) {
             if (in_array($cursor->dayOfWeekIso, $allowed, true)) {
                 $dates[] = $cursor->toDateString();
             }

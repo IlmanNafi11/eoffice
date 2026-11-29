@@ -2,10 +2,13 @@
 
 namespace Tests\Feature\Wfh;
 
+use App\Domains\Wfh\Models\WfhReport;
 use App\Models\Field;
+use App\Models\Setting;
 use App\Models\Team;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
@@ -17,6 +20,12 @@ class WfhMonitoringTest extends TestCase
     {
         parent::setUp();
         $this->artisan('db:seed', ['--class' => 'RolePermissionSeeder']);
+    }
+
+    protected function tearDown(): void
+    {
+        Carbon::setTestNow();
+        parent::tearDown();
     }
 
     public function test_admin_can_view_monitoring_for_all_teams(): void
@@ -155,5 +164,214 @@ class WfhMonitoringTest extends TestCase
 
         $this->getJson('/api/admin/wfh/monitoring')
             ->assertStatus(403);
+    }
+
+    // === Enriched overview: teams / stats / trend / attention ===
+
+    public function test_monitoring_response_contains_aggregate_sections(): void
+    {
+        $field = Field::factory()->create();
+        $team = Team::factory()->create(['field_id' => $field->id, 'name' => 'Tim A']);
+
+        $admin = User::factory()->create(['team_id' => $team->id]);
+        $admin->assignRole('admin');
+        $approvedUser = User::factory()->create(['team_id' => $team->id]);
+        User::factory()->create(['team_id' => $team->id]); // belum lapor
+
+        WfhReport::factory()->pending()->create([
+            'user_id' => $admin->id,
+            'report_date' => now()->toDateString(),
+        ]);
+        WfhReport::factory()->approved()->create([
+            'user_id' => $approvedUser->id,
+            'report_date' => now()->toDateString(),
+        ]);
+
+        Sanctum::actingAs($admin);
+
+        $response = $this->getJson('/api/admin/wfh/monitoring')->assertStatus(200);
+
+        $response->assertJsonPath('data.teams.0.name', 'Tim A');
+        $response->assertJsonPath('data.teams.0.member_count', 3);
+        $response->assertJsonPath('data.teams.0.submitted', 2);
+        $response->assertJsonPath('data.teams.0.not_submitted', 1);
+
+        $response->assertJsonPath('data.stats.total_members', 3);
+        $response->assertJsonPath('data.stats.compliant', 2);
+        $response->assertJsonPath('data.stats.non_compliant', 1);
+        $response->assertJsonPath('data.stats.not_checked_in', 3);
+
+        $response->assertJsonPath('data.attention_total', 1);
+    }
+
+    public function test_no_report_includes_draft_and_rejected_only_users(): void
+    {
+        $field = Field::factory()->create();
+        $team = Team::factory()->create(['field_id' => $field->id]);
+
+        $admin = User::factory()->create(['team_id' => $team->id]);
+        $admin->assignRole('admin');
+        $draftOnly = User::factory()->create(['team_id' => $team->id]);
+        $rejectedOnly = User::factory()->create(['team_id' => $team->id]);
+        $pendingUser = User::factory()->create(['team_id' => $team->id]);
+        $noReportAtAll = User::factory()->create(['team_id' => $team->id]);
+        $today = now()->toDateString();
+
+        WfhReport::factory()->status('draft')->create(['user_id' => $draftOnly->id, 'report_date' => $today]);
+        WfhReport::factory()->rejected()->create(['user_id' => $rejectedOnly->id, 'report_date' => $today]);
+        WfhReport::factory()->pending()->create(['user_id' => $pendingUser->id, 'report_date' => $today]);
+
+        Sanctum::actingAs($admin);
+
+        $ids = collect($this->getJson('/api/admin/wfh/monitoring')->assertOk()->json('data.no_report'))
+            ->pluck('id');
+
+        $this->assertTrue($ids->contains($draftOnly->id), 'Draft saja = belum lapor');
+        $this->assertTrue($ids->contains($rejectedOnly->id), 'Rejected saja = belum lapor');
+        $this->assertTrue($ids->contains($noReportAtAll->id), 'Tanpa laporan = belum lapor');
+        $this->assertFalse($ids->contains($pendingUser->id), 'Laporan submitted = sudah lapor');
+    }
+
+    public function test_inactive_users_excluded_from_all_sections(): void
+    {
+        $field = Field::factory()->create();
+        $team = Team::factory()->create(['field_id' => $field->id, 'name' => 'Tim A']);
+
+        $admin = User::factory()->create(['team_id' => $team->id]);
+        $admin->assignRole('admin');
+        $inactive = User::factory()->create(['team_id' => $team->id, 'is_active' => false]);
+
+        Sanctum::actingAs($admin);
+
+        $response = $this->getJson('/api/admin/wfh/monitoring')->assertOk();
+
+        $notCheckedIn = collect($response->json('data.not_checked_in'))->pluck('id');
+        $noReport = collect($response->json('data.no_report'))->pluck('id');
+
+        $this->assertFalse($notCheckedIn->contains($inactive->id));
+        $this->assertFalse($noReport->contains($inactive->id));
+        $this->assertSame(1, $response->json('data.teams.0.member_count'));
+        $this->assertSame(1, $response->json('data.stats.total_members'));
+    }
+
+    public function test_trend_counts_submitted_reports_over_seven_workdays(): void
+    {
+        Carbon::setTestNow(Carbon::parse('2026-07-20 10:00:00', 'Asia/Jakarta')); // Monday
+
+        $field = Field::factory()->create();
+        $team = Team::factory()->create(['field_id' => $field->id]);
+        $admin = User::factory()->create(['team_id' => $team->id]);
+        $admin->assignRole('admin');
+        $alice = User::factory()->create(['team_id' => $team->id]);
+        $bob = User::factory()->create(['team_id' => $team->id]);
+
+        WfhReport::factory()->approved()->create(['user_id' => $alice->id, 'report_date' => '2026-07-17']);
+        WfhReport::factory()->pending()->create(['user_id' => $bob->id, 'report_date' => '2026-07-17']);
+        WfhReport::factory()->approved()->create(['user_id' => $alice->id, 'report_date' => '2026-07-20']);
+        // Belum lapor contribution: must add 0.
+        WfhReport::factory()->status('draft')->create(['user_id' => $bob->id, 'report_date' => '2026-07-16']);
+
+        Sanctum::actingAs($admin);
+
+        $trend = $this->getJson('/api/admin/wfh/monitoring?date=2026-07-20')->assertOk()->json('data.trend');
+
+        $this->assertCount(7, $trend, 'Tren = 7 hari kerja');
+        $this->assertSame(
+            ['2026-07-10', '2026-07-13', '2026-07-14', '2026-07-15', '2026-07-16', '2026-07-17', '2026-07-20'],
+            array_column($trend, 'date'),
+        );
+        $this->assertSame(
+            [0, 0, 0, 0, 0, 2, 1],
+            array_column($trend, 'count'),
+        );
+    }
+
+    public function test_trend_respects_wfh_allowed_days_setting(): void
+    {
+        Carbon::setTestNow(Carbon::parse('2026-07-20 10:00:00', 'Asia/Jakarta'));
+        Setting::set('wfh_allowed_days', [1, 2, 3]); // Senin–Rabu
+
+        $field = Field::factory()->create();
+        $team = Team::factory()->create(['field_id' => $field->id]);
+        $admin = User::factory()->create(['team_id' => $team->id]);
+        $admin->assignRole('admin');
+
+        Sanctum::actingAs($admin);
+
+        $trend = $this->getJson('/api/admin/wfh/monitoring?date=2026-07-20')->assertOk()->json('data.trend');
+
+        $this->assertSame(
+            ['2026-07-06', '2026-07-07', '2026-07-08', '2026-07-13', '2026-07-14', '2026-07-15', '2026-07-20'],
+            array_column($trend, 'date'),
+        );
+    }
+
+    public function test_trend_delta_null_when_previous_window_empty(): void
+    {
+        Carbon::setTestNow(Carbon::parse('2026-07-20 10:00:00', 'Asia/Jakarta'));
+
+        $field = Field::factory()->create();
+        $team = Team::factory()->create(['field_id' => $field->id]);
+        $admin = User::factory()->create(['team_id' => $team->id]);
+        $admin->assignRole('admin');
+        $submitted = User::factory()->create(['team_id' => $team->id]);
+
+        WfhReport::factory()->approved()->create(['user_id' => $submitted->id, 'report_date' => '2026-07-20']);
+
+        Sanctum::actingAs($admin);
+
+        $this->assertNull(
+            $this->getJson('/api/admin/wfh/monitoring?date=2026-07-20')->assertOk()->json('data.trend_delta'),
+        );
+    }
+
+    public function test_trend_delta_computes_percent_change(): void
+    {
+        Carbon::setTestNow(Carbon::parse('2026-07-20 10:00:00', 'Asia/Jakarta'));
+
+        $field = Field::factory()->create();
+        $team = Team::factory()->create(['field_id' => $field->id]);
+        $admin = User::factory()->create(['team_id' => $team->id]);
+        $admin->assignRole('admin');
+        $users = User::factory()->count(5)->create(['team_id' => $team->id])->values();
+
+        // Jendela saat ini (07-10..07-20 kerja): 3 pada 07-20 + 2 pada 07-17 = 5
+        foreach ($users->take(3) as $user) {
+            WfhReport::factory()->approved()->create(['user_id' => $user->id, 'report_date' => '2026-07-20']);
+        }
+        foreach ($users->slice(3, 2) as $user) {
+            WfhReport::factory()->pending()->create(['user_id' => $user->id, 'report_date' => '2026-07-17']);
+        }
+        // Jendela sebelumnya: 2 pada 07-08 + 2 pada 07-09 = 4
+        foreach ($users->take(2) as $user) {
+            WfhReport::factory()->approved()->create(['user_id' => $user->id, 'report_date' => '2026-07-08']);
+        }
+        foreach ($users->slice(2, 2) as $user) {
+            WfhReport::factory()->approved()->create(['user_id' => $user->id, 'report_date' => '2026-07-09']);
+        }
+
+        Sanctum::actingAs($admin);
+
+        // JSON encodes 25.0 as 25; the contract is a number, so compare as float.
+        $this->assertSame(
+            25.0,
+            (float) $this->getJson('/api/admin/wfh/monitoring?date=2026-07-20')->assertOk()->json('data.trend_delta'),
+        );
+    }
+
+    public function test_teams_exclude_users_without_team_from_cards(): void
+    {
+        $field = Field::factory()->create();
+        $team = Team::factory()->create(['field_id' => $field->id, 'name' => 'Tim A']);
+        $admin = User::factory()->create(['team_id' => $team->id]);
+        $admin->assignRole('admin');
+        User::factory()->create(['team_id' => null]);
+
+        Sanctum::actingAs($admin);
+
+        $response = $this->getJson('/api/admin/wfh/monitoring')->assertOk();
+
+        $this->assertCount(1, $response->json('data.teams'), 'User tanpa tim tidak dapat kartu sintetis');
+        $this->assertSame(2, $response->json('data.stats.total_members'), 'Tetap terhitung di stats');
     }
 }

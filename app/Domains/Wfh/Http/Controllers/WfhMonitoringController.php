@@ -65,6 +65,7 @@ class WfhMonitoringController extends Controller
 
         $notCheckedIn = $this->wfhRepository->getUsersWithoutAttendance($date, $teamId, $fieldId);
         $noReport = $this->wfhRepository->getUsersWithoutReport($date, $teamId, $fieldId);
+        $overview = $this->wfhRepository->getMonitoringOverview($date, $teamId, $fieldId);
 
         return ApiResponse::ok([
             'date' => $date,
@@ -72,6 +73,12 @@ class WfhMonitoringController extends Controller
             'field_id' => $fieldId,
             'not_checked_in' => $notCheckedIn,
             'no_report' => $noReport,
+            'teams' => $overview['teams'],
+            'stats' => $overview['stats'],
+            'trend' => $overview['trend'],
+            'trend_delta' => $overview['trend_delta'],
+            // Single source of truth: the attention list IS no_report.
+            'attention_total' => count($noReport),
         ]);
     }
 }

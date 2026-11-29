@@ -2,16 +2,20 @@
 
 namespace App\Domains\Wfh\Repositories;
 
+use App\Domains\Dashboard\Services\WorkdayWindow;
 use App\Domains\Wfh\Models\WfhAttendance;
 use App\Domains\Wfh\Models\WfhReport;
 use App\Domains\Wfh\Models\WfhReportActivity;
 use App\Exceptions\ApiException;
+use App\Models\Team;
 use App\Models\User;
 use App\Repositories\EloquentRepository;
 use App\Support\Constants\WfhReportStatus;
 use App\Support\Http\Concerns\SortsLists;
 use App\Support\Media\PrivateMediaPath;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 
@@ -518,11 +522,161 @@ class EloquentWfhRepository extends EloquentRepository implements WfhRepositoryI
         }, $teamId, $fieldId);
     }
 
+    /**
+     * "Belum lapor" = no report in a submitted state (pending/approved) for
+     * the date. A draft-only or rejected-only user is still in this list;
+     * attendance never counts. Active users only (the caller's scope).
+     */
     public function getUsersWithoutReport(string $date, ?int $teamId = null, ?int $fieldId = null): array
     {
         return $this->monitoringUserQuery(function () use ($date) {
-            return User::whereDoesntHave('wfhReports', fn ($q) => $q->where('report_date', $date));
+            return User::whereDoesntHave('wfhReports', fn ($q) => $q
+                ->where('report_date', $date)
+                ->whereIn('status', WfhReportStatus::LIVE));
         }, $teamId, $fieldId);
+    }
+
+    public function getMonitoringOverview(string $date, ?int $teamId = null, ?int $fieldId = null): array
+    {
+        // One roster aggregate: active users in scope grouped by team. Teams
+        // with no active member simply do not appear here (no zero cards).
+        $rosterByTeam = $this->applyMonitoringScope(
+            User::query()->where('is_active', true),
+            $teamId,
+            $fieldId,
+        )->selectRaw('team_id, count(*) as total')->groupBy('team_id')->pluck('total', 'team_id');
+
+        $submittedByTeam = $this->submittedUsersBy([$date], $teamId, $fieldId)
+            ->selectRaw('users.team_id, count(distinct wfh_reports.user_id) as submitted')
+            ->groupBy('users.team_id')
+            ->pluck('submitted', 'team_id');
+
+        $teams = Team::query()
+            ->when($teamId, fn ($q) => $q->where('id', $teamId))
+            ->when($fieldId && ! $teamId, fn ($q) => $q->where('field_id', $fieldId))
+            ->orderBy('name')
+            ->get(['id', 'name'])
+            ->map(function (Team $team) use ($rosterByTeam, $submittedByTeam) {
+                $members = (int) ($rosterByTeam[$team->id] ?? 0);
+                $submitted = (int) ($submittedByTeam[$team->id] ?? 0);
+
+                return [
+                    'id' => $team->id,
+                    'name' => $team->name,
+                    'member_count' => $members,
+                    'submitted' => $submitted,
+                    'not_submitted' => max(0, $members - $submitted),
+                ];
+            })
+            ->filter(fn (array $team) => $team['member_count'] > 0)
+            ->values()
+            ->all();
+
+        $totalMembers = (int) $rosterByTeam->sum();
+
+        $compliant = (int) $this->submittedUsersBy([$date], $teamId, $fieldId)
+            ->selectRaw('count(distinct wfh_reports.user_id) as compliant')
+            ->value('compliant');
+
+        $notCheckedIn = (int) $this->applyMonitoringScope(
+            User::query()->where('is_active', true),
+            $teamId,
+            $fieldId,
+        )->whereDoesntHave('wfhAttendances', fn ($q) => $q->where('date', $date))->count();
+
+        [$trend, $delta] = $this->trendWindow($date, $teamId, $fieldId);
+
+        return [
+            'teams' => $teams,
+            'stats' => [
+                'total_members' => $totalMembers,
+                'compliant' => $compliant,
+                'non_compliant' => max(0, $totalMembers - $compliant),
+                'not_checked_in' => $notCheckedIn,
+            ],
+            'trend' => $trend,
+            'trend_delta' => $delta,
+        ];
+    }
+
+    /**
+     * The 7-workday trend ending on $date plus its percent delta against the
+     * previous 7 workdays. Both windows use the `wfh_allowed_days` setting;
+     * delta is null when the previous window has no submitted report.
+     *
+     * @return array{0: list<array{date: string, count: int}>, 1: float|null}
+     */
+    private function trendWindow(string $date, ?int $teamId, ?int $fieldId): array
+    {
+        $dates = WorkdayWindow::endingAt($date, 7);
+
+        if ($dates === []) {
+            return [[], null];
+        }
+
+        $counts = $this->submittedUsersBy($dates, $teamId, $fieldId)
+            ->selectRaw('wfh_reports.report_date::date as day, count(distinct wfh_reports.user_id) as total')
+            ->groupByRaw('wfh_reports.report_date::date')
+            ->pluck('total', 'day');
+
+        $trend = array_map(fn (string $day) => [
+            'date' => $day,
+            'count' => (int) ($counts[$day] ?? 0),
+        ], $dates);
+
+        $previousDates = WorkdayWindow::endingAt(
+            Carbon::parse($dates[0])->subDay()->toDateString(),
+            7,
+        );
+
+        $previous = $previousDates === [] ? 0 : (int) $this->submittedUsersBy($previousDates, $teamId, $fieldId)
+            ->selectRaw('count(distinct wfh_reports.user_id) as total')
+            ->value('total');
+
+        $current = array_sum(array_column($trend, 'count'));
+
+        return [$trend, $previous > 0 ? ($current - $previous) / $previous * 100 : null];
+    }
+
+    /**
+     * Submitted reports (pending/approved) for the given date(s), constrained
+     * to the requester's monitoring scope and to active, non-deleted users.
+     *
+     * @param  list<string>  $dates
+     * @return Builder<WfhReport>
+     */
+    private function submittedUsersBy(array $dates, ?int $teamId, ?int $fieldId)
+    {
+        return WfhReport::query()
+            ->join('users', 'users.id', '=', 'wfh_reports.user_id')
+            ->whereNull('wfh_reports.deleted_at')
+            ->where('users.is_active', true)
+            ->whereIn('wfh_reports.status', WfhReportStatus::LIVE)
+            ->whereIn('wfh_reports.report_date', $dates)
+            ->when($teamId, fn ($q) => $q->where('users.team_id', $teamId))
+            ->when(
+                $fieldId && ! $teamId,
+                fn ($q) => $q->whereIn('users.team_id', Team::query()->select('id')->where('field_id', $fieldId)),
+            );
+    }
+
+    /**
+     * Apply the (already resolved) monitoring scope to a users query. Admin
+     * passes both nulls and gets every active user.
+     *
+     * @param  Builder<User>  $query
+     */
+    private function applyMonitoringScope($query, ?int $teamId, ?int $fieldId)
+    {
+        if ($teamId) {
+            return $query->where('team_id', $teamId);
+        }
+
+        if ($fieldId) {
+            return $query->whereHas('team', fn ($q) => $q->where('field_id', $fieldId));
+        }
+
+        return $query;
     }
 
     /**
@@ -530,20 +684,14 @@ class EloquentWfhRepository extends EloquentRepository implements WfhRepositoryI
      * columns (avoiding PII/timestamps leakage like email_verified_at,
      * signature_path, must_change_password, created_at, updated_at, deleted_at)
      * and eager-loads team:id,name so the response matches MonitoringUser.
+     * Active users only: board numbers and the cron audience must agree, and
+     * an inactive account can neither report nor be reminded.
      * ponytail: column allowlist is hand-maintained; add fields here when the
      * MonitoringUser spec gains them — do not broaden to User::all().
      */
     private function monitoringUserQuery(callable $scope, ?int $teamId, ?int $fieldId): array
     {
-        $query = $scope();
-
-        if ($teamId) {
-            $query->where('team_id', $teamId);
-        }
-
-        if ($fieldId && ! $teamId) {
-            $query->whereHas('team', fn ($q) => $q->where('field_id', $fieldId));
-        }
+        $query = $this->applyMonitoringScope($scope()->where('is_active', true), $teamId, $fieldId);
 
         return $query
             ->select(['id', 'name', 'nip', 'email', 'rank', 'position', 'phone', 'is_active', 'team_id'])
