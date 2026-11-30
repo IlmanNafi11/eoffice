@@ -30,9 +30,12 @@ trait ResolvesMonitoringScope
     private function resolveMonitoringScope(Request $request, bool $withTeamFilter = true): array|JsonResponse
     {
         // Untrusted input: raw strings used to hit date/team columns produced
-        // 500s (22007/22P02) instead of a 422.
+        // 500s (22007/22P02) instead of a 422. `date_format:Y-m-d` (not the
+        // loose `date` rule) keeps non-Y-m-d strings out of the date columns:
+        // the remind endpoint inserts the raw string via `insert()`, which
+        // bypasses the column cast (ship closeout B1).
         $validated = $request->validate([
-            'date' => ['nullable', 'date'],
+            'date' => ['nullable', 'date_format:Y-m-d'],
             'team_id' => ['nullable', 'integer'],
         ]);
 

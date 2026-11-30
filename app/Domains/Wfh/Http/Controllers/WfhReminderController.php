@@ -31,7 +31,7 @@ class WfhReminderController extends Controller
         $validated = $request->validate([
             'user_ids' => ['required', 'array', 'min:1', 'max:100'],
             'user_ids.*' => ['integer'],
-            'date' => ['nullable', 'date'],
+            'date' => ['nullable', 'date_format:Y-m-d'],
         ]);
 
         // Same scope resolution as the monitoring board; no team filter —

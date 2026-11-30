@@ -574,9 +574,9 @@ class EloquentWfhRepository extends EloquentRepository implements WfhRepositoryI
 
         $totalMembers = (int) $rosterByTeam->sum();
 
-        $compliant = (int) $this->submittedUsersBy([$date], $teamId, $fieldId)
-            ->selectRaw('count(distinct wfh_reports.user_id) as compliant')
-            ->value('compliant');
+        // Reuse the aggregate already computed above: a second near-identical
+        // query could momentarily disagree with $teams (ship review minor).
+        $compliant = (int) $submittedByTeam->sum();
 
         $notCheckedIn = (int) $this->applyMonitoringScope(
             User::query()->where('is_active', true),
@@ -635,7 +635,9 @@ class EloquentWfhRepository extends EloquentRepository implements WfhRepositoryI
 
         $current = array_sum(array_column($trend, 'count'));
 
-        return [$trend, $previous > 0 ? ($current - $previous) / $previous * 100 : null];
+        // Rounded to one decimal: the raw float (e.g. 16.666666666666668)
+        // reached the UI unrounded (ship review minor).
+        return [$trend, $previous > 0 ? round(($current - $previous) / $previous * 100, 1) : null];
     }
 
     /**
@@ -650,6 +652,7 @@ class EloquentWfhRepository extends EloquentRepository implements WfhRepositoryI
         return WfhReport::query()
             ->join('users', 'users.id', '=', 'wfh_reports.user_id')
             ->whereNull('wfh_reports.deleted_at')
+            ->whereNull('users.deleted_at')
             ->where('users.is_active', true)
             ->whereIn('wfh_reports.status', WfhReportStatus::LIVE)
             ->whereIn('wfh_reports.report_date', $dates)

@@ -188,4 +188,22 @@ class WfhRemindEndpointTest extends TestCase
             'report_date' => '2026-11-29',
         ]);
     }
+
+    public function test_remind_rejects_non_ymd_date_with_validation_error(): void
+    {
+        // Regression (ship closeout B1): `date` used to pass the loose `date`
+        // rule, then the raw string hit a PostgreSQL date column via insert()
+        // (bypasses casts) and raised a 500 instead of a 422.
+        $this->actingAsAdmin();
+        $user = User::factory()->create();
+        Notification::fake();
+
+        $this->postJson('/api/admin/wfh/remind', [
+            'user_ids' => [$user->id],
+            'date' => '30-11-2026',
+        ])->assertStatus(422);
+
+        Notification::assertNothingSent();
+        $this->assertDatabaseCount('wfh_reminder_sends', 0);
+    }
 }

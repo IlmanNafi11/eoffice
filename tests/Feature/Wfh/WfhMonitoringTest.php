@@ -306,6 +306,119 @@ class WfhMonitoringTest extends TestCase
         );
     }
 
+    public function test_invalid_date_format_is_a_validation_error_not_a_500(): void
+    {
+        // Regression (ship closeout B1): `strtotime`-style dates used to
+        // reach the date columns unvalidated.
+        $field = Field::factory()->create();
+        $team = Team::factory()->create(['field_id' => $field->id]);
+        $admin = User::factory()->create(['team_id' => $team->id]);
+        $admin->assignRole('admin');
+
+        Sanctum::actingAs($admin);
+
+        $this->getJson('/api/admin/wfh/monitoring?date=20-07-2026')
+            ->assertStatus(422);
+    }
+
+    public function test_soft_deleted_user_with_report_is_not_compliant(): void
+    {
+        // Regression (ship closeout B2): submittedUsersBy skipped the
+        // SoftDeletes global scope, so a deleted-but-still-active user was
+        // counted compliant while absent from no_report — diverging
+        // stats.non_compliant from attention_total.
+        $field = Field::factory()->create();
+        $team = Team::factory()->create(['field_id' => $field->id, 'name' => 'Tim A']);
+        $admin = User::factory()->create(['team_id' => $team->id]);
+        $admin->assignRole('admin');
+        $gone = User::factory()->create(['team_id' => $team->id]);
+
+        WfhReport::factory()->approved()->create([
+            'user_id' => $gone->id,
+            'report_date' => now()->toDateString(),
+        ]);
+        $gone->delete();
+
+        Sanctum::actingAs($admin);
+
+        $response = $this->getJson('/api/admin/wfh/monitoring')->assertOk();
+
+        $this->assertSame(1, $response->json('data.stats.total_members'), 'Hanya admin yang hidup');
+        $this->assertSame(0, $response->json('data.stats.compliant'), 'User terhapus tidak dihitung patuh');
+        $this->assertSame(1, $response->json('data.stats.non_compliant'));
+        $this->assertSame(1, $response->json('data.attention_total'), 'non_compliant = attention_total');
+        $this->assertSame(1, $response->json('data.teams.0.member_count'));
+        $this->assertSame(0, $response->json('data.teams.0.submitted'));
+    }
+
+    public function test_trend_delta_is_rounded_to_one_decimal(): void
+    {
+        // Regression (ship closeout minor): 7/6 previously rendered as
+        // 16.666666666666668 in the UI.
+        Carbon::setTestNow(Carbon::parse('2026-07-20 10:00:00', 'Asia/Jakarta'));
+
+        $field = Field::factory()->create();
+        $team = Team::factory()->create(['field_id' => $field->id]);
+        $admin = User::factory()->create(['team_id' => $team->id]);
+        $admin->assignRole('admin');
+        $users = User::factory()->count(7)->create(['team_id' => $team->id])->values();
+
+        // Current window: 7 submissions (all on 2026-07-20).
+        foreach ($users as $user) {
+            WfhReport::factory()->approved()->create(['user_id' => $user->id, 'report_date' => '2026-07-20']);
+        }
+        // Previous window: 6 submissions (3 on 07-08, 3 on 07-09).
+        foreach ($users->take(3) as $user) {
+            WfhReport::factory()->approved()->create(['user_id' => $user->id, 'report_date' => '2026-07-08']);
+        }
+        foreach ($users->slice(3, 3) as $user) {
+            WfhReport::factory()->approved()->create(['user_id' => $user->id, 'report_date' => '2026-07-09']);
+        }
+
+        Sanctum::actingAs($admin);
+
+        $this->assertSame(
+            16.7,
+            (float) $this->getJson('/api/admin/wfh/monitoring?date=2026-07-20')->assertOk()->json('data.trend_delta'),
+        );
+    }
+
+    public function test_empty_wfh_allowed_days_fails_closed_with_empty_trend(): void
+    {
+        Carbon::setTestNow(Carbon::parse('2026-07-20 10:00:00', 'Asia/Jakarta'));
+        Setting::set('wfh_allowed_days', []);
+
+        $field = Field::factory()->create();
+        $team = Team::factory()->create(['field_id' => $field->id]);
+        $admin = User::factory()->create(['team_id' => $team->id]);
+        $admin->assignRole('admin');
+
+        Sanctum::actingAs($admin);
+
+        $response = $this->getJson('/api/admin/wfh/monitoring')->assertOk();
+
+        $this->assertSame([], $response->json('data.trend'));
+        $this->assertNull($response->json('data.trend_delta'));
+    }
+
+    public function test_field_id_is_reported_for_field_scoped_actor(): void
+    {
+        // Spec criterion 1: `field_id` is part of the response contract but
+        // was never asserted anywhere.
+        $field = Field::factory()->create();
+        $team = Team::factory()->create(['field_id' => $field->id]);
+        $kb = User::factory()->create(['team_id' => $team->id]);
+        $kb->assignRole('kepala_bidang');
+        $field->update(['head_id' => $kb->id]);
+
+        Sanctum::actingAs($kb);
+
+        $this->assertSame(
+            $field->id,
+            $this->getJson('/api/admin/wfh/monitoring')->assertOk()->json('data.field_id'),
+        );
+    }
+
     public function test_trend_delta_null_when_previous_window_empty(): void
     {
         Carbon::setTestNow(Carbon::parse('2026-07-20 10:00:00', 'Asia/Jakarta'));
