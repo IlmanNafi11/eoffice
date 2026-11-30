@@ -530,19 +530,27 @@ class EloquentWfhRepository extends EloquentRepository implements WfhRepositoryI
     public function getUsersWithoutReport(string $date, ?int $teamId = null, ?int $fieldId = null): array
     {
         return $this->monitoringUserQuery(function () use ($date) {
-            return User::whereDoesntHave('wfhReports', fn ($q) => $q
-                ->where('report_date', $date)
-                ->whereIn('status', WfhReportStatus::LIVE));
+            return User::whereDoesntHave('wfhReports', $this->submittedReportOn($date));
         }, $teamId, $fieldId);
     }
 
     public function getRemindableUsersByIds(string $date, array $ids, ?int $teamId = null, ?int $fieldId = null): array
     {
         return $this->monitoringUserQuery(function () use ($date, $ids) {
-            return User::whereIn('id', $ids)->whereDoesntHave('wfhReports', fn ($q) => $q
-                ->where('report_date', $date)
-                ->whereIn('status', WfhReportStatus::LIVE));
+            return User::whereIn('id', $ids)
+                ->whereDoesntHave('wfhReports', $this->submittedReportOn($date));
         }, $teamId, $fieldId);
+    }
+
+    /**
+     * Shared "has a submitted report on this date" predicate so the roster
+     * list and the remind selection can never drift apart (ship closeout R6).
+     */
+    private function submittedReportOn(string $date): \Closure
+    {
+        return fn ($q) => $q
+            ->where('report_date', $date)
+            ->whereIn('status', WfhReportStatus::LIVE);
     }
 
     public function getMonitoringOverview(string $date, ?int $teamId = null, ?int $fieldId = null): array

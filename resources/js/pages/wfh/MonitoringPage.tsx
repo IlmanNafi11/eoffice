@@ -33,7 +33,7 @@
  */
 import { useEffect, useState } from "react";
 import { nextSortDirection } from "@/lib/sort-direction";
-import { todayLocal } from "@/lib/utils";
+import { formatLocalYmd } from "@/lib/utils";
 import type { FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { ListFilter, Monitor } from "lucide-react";
@@ -106,7 +106,7 @@ interface RecentReportsState {
 /** Subtitle kartu Laporan Terbaru: "hari ini" bila tanggal board = hari ini. */
 function recentSubtitle(date: string, total: number): string {
   const label =
-    date === todayLocal()
+    date === formatLocalYmd()
       ? "hari ini"
       : new Intl.DateTimeFormat("id-ID", { dateStyle: "long" }).format(
           new Date(`${date}T00:00:00`),
@@ -141,7 +141,7 @@ export function MonitoringPage() {
   });
 
   useEffect(() => {
-    dispatch(fetchWfhBoard({ date: todayLocal() }));
+    dispatch(fetchWfhBoard({ date: formatLocalYmd() }));
   }, [dispatch]);
 
   function changeBoardDate(value: string) {
@@ -174,14 +174,17 @@ export function MonitoringPage() {
   }, [boardDate]);
 
   /** Hand-off tanggal: tab Semua Laporan dibuka dengan rentang = tanggal papan.
-   *  Filter status/tim lokal ikut direset agar "Terapkan" berikutnya tidak
-   *  menghidupkan kembali filter basi yang tak pernah dikirim (ship review
-   *  minor: replace, don't merge — disiplin yang sama dengan slice). */
+   *  Filter lokal (status/tim/per-page) ikut direset agar "Terapkan" dan select
+   *  footer tidak menghidupkan kembali filter basi yang tak pernah dikirim
+   *  (ship review minor: replace, don't merge — disiplin yang sama dengan
+   *  slice; per_page menyusul status/tim agar footer select tidak berbohong,
+   *  ship closeout R5). */
   function openReportsTabWithBoardDate() {
     setDateFrom(boardDate);
     setDateTo(boardDate);
     setStatus("");
     setTeamId("");
+    setPerPage(null);
     setTab("reports");
     if (!listOpened) setListOpened(true);
     dispatch(

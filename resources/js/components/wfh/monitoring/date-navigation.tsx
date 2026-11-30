@@ -9,11 +9,11 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { DateInput } from "@/components/ui/date-input";
-import { todayLocal } from "@/lib/utils";
+import { formatLocalYmd } from "@/lib/utils";
 
 /** "Hari ini" bila `date` = hari ini (lokal), selain itu format panjang id-ID. */
 function dateLabel(date: string): string {
-  if (date === todayLocal()) return "Hari ini";
+  if (date === formatLocalYmd()) return "Hari ini";
   return new Intl.DateTimeFormat("id-ID", { dateStyle: "long" }).format(
     parseISO(date),
   );
@@ -60,7 +60,7 @@ function DateNavigation({
           >
             <ChevronRight />
           </Button>
-          <Button variant="outline" onClick={() => onChange(todayLocal())}>
+          <Button variant="outline" onClick={() => onChange(formatLocalYmd())}>
             Hari ini
           </Button>
         </div>
