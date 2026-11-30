@@ -492,6 +492,7 @@ class WfhRemindEndpointTest extends TestCase
 
         Notification::assertSentTimes(WfhReminderNotification::class, 1);
     }
+
     public function test_teamless_permission_holder_is_denied_everywhere(): void
     {
         // Fail-closed (ship review #33 B1): a non-admin holder of

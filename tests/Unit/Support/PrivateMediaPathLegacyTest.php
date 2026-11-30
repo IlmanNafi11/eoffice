@@ -3,7 +3,6 @@
 namespace Tests\Unit\Support;
 
 use App\Support\Media\PrivateMediaPath;
-use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 

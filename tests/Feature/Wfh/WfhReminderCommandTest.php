@@ -4,7 +4,6 @@ namespace Tests\Feature\Wfh;
 
 use App\Domains\Wfh\Models\WfhAttendance;
 use App\Domains\Wfh\Models\WfhReport;
-use App\Domains\Wfh\Models\WfhReminderDispatch;
 use App\Models\Setting;
 use App\Models\User;
 use App\Notifications\WfhReminderNotification;

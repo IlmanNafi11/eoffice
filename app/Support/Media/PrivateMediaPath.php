@@ -141,6 +141,7 @@ class PrivateMediaPath
         if ($root === false || $absolute === false) {
             return false;
         }
+
         return str_starts_with($absolute, rtrim($root, DIRECTORY_SEPARATOR).DIRECTORY_SEPARATOR);
     }
 
