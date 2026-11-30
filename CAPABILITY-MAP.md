@@ -152,6 +152,7 @@ T9 komposisi board → T10 closeout.
 | Date | Module | Findings closed | Evidence |
 |---|---|---|---|
 | 2026-11-30 | `wfh-monitoring-dashboard` | Checkpoint A/B/C review human approved 2026-11-30; triase vitest penuh: 2 timezone activities-editor, 1 ResizeAttendancePhotos, 3 ChangePackageForm pre-existing (semua hijau solo) | `WfhMonitoringTest`, `WfhRemindEndpointTest`, `WfhReminderCommandTest`, `wfh-monitoring.test.ts`, `wfhMonitoringSlice.test.ts`, 6 test komponen monitoring, `MonitoringPage.test.tsx` (28); gate penuh + smoke di commit closeout |
+| 2026-11-30 | `wfh-monitoring-dashboard` | Ship review #35: `sent` dari `ON CONFLICT ... RETURNING` (cap per-penerima benar tertutup pada race parsial), test race mematerialisasi baris pemenang, docblock interface diperbaiki, klaim H2 dikoreksi, `team_id` `exists`, cron `Cache::lock`, delta satu query, payload monitoring tanpa PII (OpenAPI v6.17.5) | `WfhRemindEndpointTest` (+ pin repositori RETURNING), `WfhMonitoringTest`, `WfhReminderCommandTest`, `utils.test.ts`, `wfhMonitoringSlice.test.ts`, `MonitoringPage.test.tsx`; gate penuh + Pint + tsc + build hijau |
 
 ## Capability Map: Foto Profil + Evaluasi WebP (2026-11-29)
 

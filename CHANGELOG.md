@@ -5,6 +5,36 @@ Rilis internal dibatasi oleh modul; lihat `SPEC-*.md` untuk kontrak tiap modul.
 
 ## [Unreleased]
 
+### Fixed (full-stack, 2026-11-30 — closeout ship review #35)
+- `POST /admin/wfh/remind` kini membangun `sent` dari baris yang insert-nya
+  sendiri tulis (`ON CONFLICT DO NOTHING RETURNING user_id`), bukan dari
+  re-query existence: pada race parsial dua aktor, pihak yang kalah tidak
+  lagi mengirim ulang email ke penerima yang sudah dikirim pihak pemenang
+  (per-recipient cap kini benar-benar tertutup). Test race parsial kini
+  mematerialisasi baris pemenang sehingga implementasi lama gagal, dan
+  kontrak `insertOrIgnoreReminderSends` dipin di level repositori.
+- Deklarasi `getUsersWithoutReport` di `WfhRepositoryInterface` kembali
+  terikat kontrak — docblock yang tidak tertutup sebelumnya menelan
+  signature method secara diam-diam.
+- Klaim "eligibility dalam transaksi menutup race submit" dikoreksi: READ
+  COMMITTED hanya mengecilkan window, tidak menutupnya (didokumentasikan
+  di komentar produksi).
+- `team_id` pada monitoring/remind kini `exists:teams,id` + `min:1` —
+  tim tidak dikenal menjawab 422, bukan 403.
+- Cron `wfh:send-reminders` memakai `Cache::lock` single-flight sehingga
+  dua worker yang menyala bersamaan tidak lagi mengirim audiens penuh dua
+  kali (aktif penuh saat cache store bersama; saat ini per-proses).
+- Delta tren sisi window sebelumnya kini satu query grouped, bukan tujuh
+  query per hari.
+- Payload monitoring kini minimal: `MonitoringUser` hanya `id`, `name`,
+  `team_id`, `team` — email, telepon, NIP, pangkat, jabatan, dan
+  `is_active` tidak lagi dikirim karena daftar ini mengidentifikasi orang
+  sebagai belum patuh (data minimization, ship review #35 Medium). Kontrak
+  naik ke OpenAPI v6.17.5; field yang dihapus tidak pernah dirender UI.
+- Test: guard `formatLongDate`/`initials`, fallback "Laporan Terbaru"
+  gagal, subtitle non-hari-ini, guard respons board basi, dan header
+  kontrak dialog pengingat dikoreksi ke perilaku B4.
+
 ### Fixed (full-stack, 2026-11-30 — closeout ship review #34 wfh monitoring)
 - Insert baris audit pengingat kini `insertOrIgnore` terhadap unique
   `(user_id, report_date)`: pada race dua aktor konkuren, pihak yang kalah

@@ -72,9 +72,6 @@ const meta: PaginationMeta = { current_page: 1, last_page: 2, per_page: 15, tota
 const timA: MonitoringUser = {
   id: 1,
   name: "Andi Prasetyo",
-  nip: "199001012023011001",
-  email: "andi@kominfo.go.id",
-  is_active: true,
   team_id: 3,
   team: { id: 3, name: "Tim Aplikasi" },
 };
@@ -82,9 +79,6 @@ const timA: MonitoringUser = {
 const timAKedua: MonitoringUser = {
   id: 2,
   name: "Citra Dewi",
-  nip: "199203012023011002",
-  email: "citra@kominfo.go.id",
-  is_active: true,
   team_id: 3,
   team: { id: 3, name: "Tim Aplikasi" },
 };
@@ -92,9 +86,6 @@ const timAKedua: MonitoringUser = {
 const tanpaTim: MonitoringUser = {
   id: 3,
   name: "Budi Santoso",
-  nip: "198805012020011003",
-  email: "budi@kominfo.go.id",
-  is_active: true,
   team_id: null,
   team: null,
 };
@@ -102,9 +93,6 @@ const tanpaTim: MonitoringUser = {
 const belumLaporanTimA: MonitoringUser = {
   id: 4,
   name: "Eka Putri",
-  nip: "199504012024011004",
-  email: "eka@kominfo.go.id",
-  is_active: true,
   team_id: 3,
   team: { id: 3, name: "Tim Aplikasi" },
 };
@@ -506,6 +494,50 @@ describe("MonitoringPage — Laporan Terbaru", () => {
         page: 1,
       });
     });
+  });
+
+  it("fetch recent gagal → fallback UI, board tetap utuh", async () => {
+    // Ship review #35 (test-engineer Gap-5): jalur `recent.status === "failed"`
+    // belum pernah diuji — kartu harus menyajikan fallback, bukan kosong
+    // diam-diam, dan papan tidak boleh ikut gagal.
+    mockedList.mockImplementation((query: ListAdminReportsQuery = {}) =>
+      query.date !== undefined
+        ? Promise.reject(new ApiError("http", "boom", { status: 500 }))
+        : Promise.resolve({ reports: [reportA], meta }),
+    );
+    renderPageAs();
+
+    await screen.findByText("Laporan terbaru tidak dapat dimuat.");
+    // Papan tetap termuat — kegagalan recent tidak menelan board.
+    expect(screen.getByLabelText("Tanggal papan")).toBeTruthy();
+    expect(screen.queryByTestId("monitoring-board-error")).toBeNull();
+  });
+
+  it("subtitle recent menyebut tanggal papan saat bukan hari ini", async () => {
+    // Ship review #35 (test-engineer Gap-4): varian subtitle non-hari-ini
+    // (formatLongDate) belum pernah diassert.
+    renderPageAs();
+    await screen.findByTestId("wfh-report-row-20");
+
+    // Board refetch melaporkan tanggal terpilih → subtitle recent memakai
+    // formatLongDate, bukan label "hari ini". Pasang mock SEBELUM memilih
+    // tanggal agar refetch tidak menangkap boardData lama.
+    mockedBoard.mockResolvedValue({ ...boardData, date: "2026-07-11" });
+    await pickDate(screen.getByLabelText("Tanggal papan"), "2026-07-11");
+    await waitFor(() => {
+      expect(mockedBoard).toHaveBeenLastCalledWith({ date: "2026-07-11" });
+    });
+    await waitFor(() => {
+      expect(mockedList).toHaveBeenLastCalledWith({
+        per_page: 10,
+        sort: "report_date",
+        direction: "desc",
+        date: "2026-07-11",
+      });
+    });
+
+    const subtitle = await screen.findByText(/laporan masuk/);
+    expect(subtitle.textContent).toContain("11 Juli 2026");
   });
 });
 

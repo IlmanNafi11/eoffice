@@ -51,9 +51,6 @@ const meta: PaginationMeta = { current_page: 1, last_page: 3, per_page: 15, tota
 const userA: MonitoringUser = {
   id: 1,
   name: "Andi",
-  nip: "12345",
-  email: "andi@example.com",
-  is_active: true,
   team_id: 3,
   team: { id: 3, name: "Tim A" },
 };
@@ -61,9 +58,6 @@ const userA: MonitoringUser = {
 const userB: MonitoringUser = {
   id: 2,
   name: "Budi",
-  nip: "67890",
-  email: "budi@example.com",
-  is_active: true,
   team_id: null,
   team: null,
 };
@@ -168,6 +162,29 @@ describe("wfhMonitoringSlice — fetchWfhBoard", () => {
     expect(selectWfhMonitoringBoard(store.getState()).error).toBe(
       "Terjadi kesalahan pada server.",
     );
+  });
+
+  it("respons board basi (out-of-order) tidak menimpa hasil terbaru", async () => {
+    // Sisi board punya guard `latestRequestId` yang sama dengan sisi list
+    // (ship review #35 Gap-6): dispatch lambat yang resolve belakangan
+    // tidak boleh menimpa data dispatch terakhir.
+    let resolveSlow!: (value: WfhMonitoringData) => void;
+    const slow = new Promise<WfhMonitoringData>((res) => {
+      resolveSlow = res;
+    });
+    mockedBoard.mockReturnValueOnce(slow);
+    mockedBoard.mockResolvedValueOnce(boardData);
+    const store = makeStore();
+
+    const first = store.dispatch(fetchWfhBoard({ date: "2025-07-10" }));
+    const second = store.dispatch(fetchWfhBoard({ date: "2025-07-11" }));
+    await second;
+    resolveSlow({ ...boardData, date: "2025-07-10" });
+    await first;
+
+    const board = selectWfhMonitoringBoard(store.getState());
+    expect(board.status).toBe("succeeded");
+    expect(selectWfhMonitoringBoardData(store.getState())?.date).toBe("2025-07-11");
   });
 
 });
