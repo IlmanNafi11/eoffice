@@ -81,7 +81,13 @@ class AttendancePhotoResize
             }
         }
 
-        Storage::disk('local')->put($path, $bytes);
+        // `filesystems.disks.local.throw` is false, so `put()` returns false
+        // instead of throwing when the parent directory is missing or the
+        // disk rejects the write. Swallowing that would report a resize that
+        // never reached disk (ship review #33).
+        if (! Storage::disk('local')->put($path, $bytes)) {
+            throw new \InvalidArgumentException('Gagal menyimpan foto presensi.');
+        }
 
         return $path;
     }

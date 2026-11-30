@@ -178,6 +178,21 @@ class AttendancePhotoResizeTest extends TestCase
         AttendancePhotoResize::store($file, 'attendances', 'boundary.jpg');
     }
 
+    /**
+     * Ship review #33: `filesystems.disks.local.throw` is false, so a
+     * rejected write returned false instead of throwing and store() reported
+     * success for bytes that never reached disk.
+     */
+    public function test_store_throws_when_the_private_disk_rejects_the_write(): void
+    {
+        Storage::shouldReceive('disk')->with('local')->andReturnSelf();
+        Storage::shouldReceive('put')->andReturnFalse();
+
+        $this->expectException(\InvalidArgumentException::class);
+
+        AttendancePhotoResize::store($this->largePhoto('jpg'), 'attendances', 'foto.jpg');
+    }
+
     private function largePhoto(string $extension): UploadedFile
     {
         $gd = imagecreatetruecolor(2400, 1800);

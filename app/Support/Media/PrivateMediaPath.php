@@ -65,6 +65,24 @@ class PrivateMediaPath
     }
 
     /**
+     * Absolute path of an EXISTING file, private disk first, public disk as
+     * the legacy fallback. Unlike {@see self::resolveAny()} this guarantees
+     * the file actually exists at the returned location: use it whenever the
+     * caller reads or rewrites bytes in place, so a stale row that names a
+     * file only the public disk has never points the write at an empty
+     * private-disk path (ship review #33: `media:resize-attendance` read the
+     * legacy public bytes but resized into a private path that was never
+     * written, because `Storage::disk('local')->put()` under `throw => false`
+     * silently no-ops when the parent directory is missing).
+     */
+    public static function resolveExistingAny(?string $relative): string
+    {
+        $resolved = self::resolveAny($relative);
+
+        return $resolved !== '' && is_file($resolved) ? $resolved : '';
+    }
+
+    /**
      * True when the file exists on either disk (see {@see self::resolveAny()}).
      */
     public static function existsAny(?string $relative): bool
@@ -123,7 +141,38 @@ class PrivateMediaPath
         if ($root === false || $absolute === false) {
             return false;
         }
-
         return str_starts_with($absolute, rtrim($root, DIRECTORY_SEPARATOR).DIRECTORY_SEPARATOR);
+    }
+
+    /**
+     * True when the path is contained, names the directory by prefix, and —
+     * once resolved on the disk that actually holds it — still sits inside
+     * that directory. Use when REWRITING an existing file in place.
+     * {@see self::scoped()} additionally refuses anything not on the private
+     * disk; a legacy row whose bytes live only on the public disk fails that
+     * check and must still be readable and resizable (ship review #33).
+     */
+    public static function scopedExistingAny(string $relative, string $directory): bool
+    {
+        if (! SignaturePath::contained($relative)
+            || ! str_starts_with($relative, rtrim($directory, '/').'/')) {
+            return false;
+        }
+
+        $resolved = realpath(self::resolveExistingAny($relative));
+        if ($resolved === false) {
+            return false;
+        }
+
+        foreach (['local', 'public'] as $disk) {
+            $root = realpath(Storage::disk($disk)->path(rtrim($directory, '/')));
+
+            if ($root !== false
+                && str_starts_with($resolved, rtrim($root, DIRECTORY_SEPARATOR).DIRECTORY_SEPARATOR)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 }

@@ -13,5 +13,10 @@ export default defineConfig({
     environment: "jsdom",
     include: ["resources/js/**/*.test.{ts,tsx}"],
     setupFiles: ["resources/js/test/setup.ts"],
+    // Form/table tests drive real user-event interactions through Radix
+    // portals (date pickers navigate months, one click at a time); a single
+    // test takes 6-14s on a loaded machine, well past the 5s default. A real
+    // hang still fails, just later.
+    testTimeout: 20_000,
   },
 });

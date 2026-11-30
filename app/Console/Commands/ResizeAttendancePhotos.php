@@ -25,15 +25,33 @@ class ResizeAttendancePhotos extends Command
             ->whereNotNull('photo_path')
             ->chunkById(500, function ($attendances) use ($dryRun, &$resized, &$skipped, &$failed): void {
                 foreach ($attendances->pluck('photo_path') as $path) {
-                    if (! PrivateMediaPath::scoped((string) $path, 'attendances')) {
+                    // scopedExistingAny, not scoped: the latter refuses paths
+                    // whose realpath is absent on the private disk, which is
+                    // exactly the legacy public-only row this command exists
+                    // to migrate (ship review #33). The prefix check stays
+                    // separate so the warning names the real problem.
+                    if (! str_starts_with((string) $path, 'attendances/')) {
                         $this->warn("Melewati path di luar direktori attendances: {$path}");
                         $skipped++;
 
                         continue;
                     }
 
-                    $source = PrivateMediaPath::resolveAny($path);
-                    if ($source === '' || ! is_file($source)) {
+                    if (! PrivateMediaPath::scopedExistingAny((string) $path, 'attendances')) {
+                        $this->warn("Melewati path yang menunjuk keluar direktori attendances: {$path}");
+                        $skipped++;
+
+                        continue;
+                    }
+
+                    // resolveExistingAny, not resolveAny: a legacy public-only
+                    // file must be READ where it lives AND the resized copy
+                    // must land where the read happened. resolveAny can return
+                    // a private path that exists only as a name, and writing
+                    // there under `throw => false` silently no-ops (ship
+                    // review #33).
+                    $source = PrivateMediaPath::resolveExistingAny($path);
+                    if ($source === '') {
                         $skipped++;
 
                         continue;

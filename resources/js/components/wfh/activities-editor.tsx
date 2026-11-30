@@ -41,15 +41,19 @@ interface ActivityDraft {
 
 const EMPTY_DRAFT: ActivityDraft = { activity: "", start_time: "", end_time: "", link: "" };
 
-/** Tampilkan jam ramah user: terima `HH:mm` (kontrak) atau timestamp ISO
- *  warisan (respons lama), render `HH:mm`; teks lain dibiarkan apa adanya. */
+/**
+ * Tampilkan jam yang TERSIMPAN, bukan hasil konversi zona. Backend selalu
+ * menyerialisasi `start_time`/`end_time` sebagai `H:i` (`format('H:i')` dari
+ * kolom `time`), jadi kedua belas karakter pertama string adalah wall-clock
+ * yang benar. Timestamp ISO warisan juga tidak boleh dikonversi lewat `Date`:
+ * `getHours()` menggeser "18:00Z" menjadi "01:00" di mesin UTC — jam sesi
+ * memang 18:00 (lihat catatan di WfhReportResource). Teks yang tidak
+ * mengandung jam dikembalikan apa adanya.
+ */
 export function formatDisplayTime(value: string): string {
-  const m = /^(\d{2}:\d{2})/.exec(value);
-  if (m) return m[1]!;
-  const d = new Date(value);
-  return Number.isNaN(d.getTime())
-    ? value
-    : `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+  const hhmm = /(?:^|T)(\d{2}):(\d{2})/.exec(value);
+
+  return hhmm === null ? value : `${hhmm[1]}:${hhmm[2]}`;
 }
 
 /** Hanya URL http(s) yang dirender sebagai tautan; teks lain dibiarkan polos. */

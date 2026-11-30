@@ -28,6 +28,31 @@ Rilis internal dibatasi oleh modul; lihat `SPEC-*.md` untuk kontrak tiap modul.
   `MonitoringStats`, `MonitoringTrendDay`, perluasan
   `WfhMonitoringResponse`, operasi `remindWfhUsers`).
 
+### Fixed (backend, 2026-11-30 — temuan ship #33: resize foto presensi legacy)
+- `media:resize-attendance` kini memproses baris legacy yang filenya hanya
+  ada di disk `public`: `PrivateMediaPath::resolveExistingAny()` membaca
+  file di disk tempat ia benar-benar ada, dan `scopedExistingAny()`
+  mempertahankan guard anti-escape (realpath) tanpa menolak realpath milik
+  disk publik. Sebelumnya `scoped()` menolak baris tersebut sehingga command
+  melewatkan (dan melaporkan sukses); `resolveAny()` plus `put()` pada disk
+  privat dengan `throw => false` diam-diam tidak menulis apa pun.
+- `AttendancePhotoResize::store()` kini melempar `InvalidArgumentException`
+  saat disk menolak penulisan (`put()` return false) — kegagalan simpan tidak
+  lagi dilaporkan sebagai sukses.
+- Tes regresi: `PrivateMediaPathLegacyTest` (5 kasus, termasuk symlink
+  escape) dan `test_store_throws_when_the_private_disk_rejects_the_write`.
+
+### Fixed (frontend, 2026-11-30 — temuan ship #33: jam kegiatan + timeout suite)
+- `formatDisplayTime` (editor kegiatan) mengekstrak jam tersimpan dari string
+  (`H:i` kontrak maupun timestamp ISO legacy) tanpa konversi `Date`/zona
+  proses — jam tampil konsisten di mesin UTC maupun Asia/Jakarta.
+- Vitest `testTimeout` dinaikkan ke 20 dtk: test formulir/tabel menjalankan
+  interaksi user-event sungguhan lewat portal Radix (pemilih tanggal
+  menavigasi bulan satu klik sekaligus), 6–14 dtk per test pada mesin
+  berbeban — melewati default 5 dtk sehingga seluruh file gagal padahal
+  kodenya benar. Suite penuh kini 1072/1072 hijau.
+- Tes regresi: `formatDisplayTime tidak bergantung zona waktu proses`.
+
 ### Fixed (full-stack, 2026-11-30 — closeout ship review wfh monitoring)
 - Kontrak `date` pada `GET /admin/wfh/monitoring` dan `POST /admin/wfh/remind`
   kini ketat `Y-m-d` (`date_format:Y-m-d`); format lain menjawab 422, bukan

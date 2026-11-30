@@ -12,7 +12,7 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { WfhReportActivity } from "@/api/types";
 import { TimeInput } from "@/components/ui/time-input";
-import { ActivitiesEditor, sortForDisplay } from "./activities-editor";
+import { ActivitiesEditor, formatDisplayTime, sortForDisplay } from "./activities-editor";
 
 const ACT_A: WfhReportActivity = {
   id: 11,
@@ -201,6 +201,15 @@ describe("ActivitiesEditor", () => {
       name: /waktu pelaksanaan akhir/i,
     });
     expect(endTrigger.textContent).toContain("19:25");
+  });
+
+  it("formatDisplayTime tidak bergantung zona waktu proses", () => {
+    // Ship review #33: getHours() rendered "18:00Z" as "01:00" on UTC
+    // machines. The stored wall-clock must come from the string itself.
+    expect(formatDisplayTime("2026-11-20T18:00:00.000000Z")).toBe("18:00");
+    expect(formatDisplayTime("2026-11-20T19:25:00.000000Z")).toBe("19:25");
+    expect(formatDisplayTime("07:45")).toBe("07:45");
+    expect(formatDisplayTime("—")).toBe("—");
   });
 });
 
