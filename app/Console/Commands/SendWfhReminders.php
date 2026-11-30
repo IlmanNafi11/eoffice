@@ -8,6 +8,7 @@ use App\Models\Setting;
 use App\Models\User;
 use App\Notifications\WfhReminderNotification;
 use Illuminate\Console\Command;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Notification;
 
 class SendWfhReminders extends Command
@@ -42,13 +43,34 @@ class SendWfhReminders extends Command
             return Command::SUCCESS;
         }
 
-        // 3. Skip if already dispatched today (idempotency)
+        // 3. Skip if already dispatched today (idempotency). The Cache::lock
+        // makes the check-and-send sequence single-flight: two workers
+        // starting together can no longer both pass the exists() check and
+        // mail the whole audience twice (ship review #35 Low). With CACHE_DRIVER=file
+        // (current deployment) the lock is per-process; it becomes a real
+        // cross-worker mutex once the cache moves to a shared store.
         if (WfhReminderDispatch::where('dispatch_date', $today)->exists()) {
             $this->info('Notifikasi sudah dikirim hari ini. Lewati.');
 
             return Command::SUCCESS;
         }
 
+        $lock = Cache::lock('wfh-reminders:'.$today, 60);
+        if (! $lock->get()) {
+            $this->info('Pengiriman pengingat lain sedang berjalan. Lewati.');
+
+            return Command::SUCCESS;
+        }
+
+        try {
+            return $this->sendFor($today);
+        } finally {
+            $lock->release();
+        }
+    }
+
+    private function sendFor(string $today): int
+    {
         // 4. Audience = "belum lapor" (no submitted report). Attendance is
         // informational only — a user who checked in but never submitted is
         // still reminded, matching the monitoring board's semantics.

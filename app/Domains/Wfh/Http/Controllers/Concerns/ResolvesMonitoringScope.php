@@ -37,7 +37,7 @@ trait ResolvesMonitoringScope
         // bypasses the column cast (ship closeout B1).
         $validated = $request->validate([
             'date' => ['nullable', 'date_format:Y-m-d'],
-            'team_id' => ['nullable', 'integer'],
+            'team_id' => ['nullable', 'integer', 'min:1', 'exists:teams,id'],
         ]);
 
         $user = $request->user();
