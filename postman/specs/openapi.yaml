@@ -30,6 +30,11 @@ info:
       the response now carries `id`, `name`, `team_id` and `team`. This
       removes contact PII for every user listed as non-compliant. Any client
       reading the dropped fields must stop relying on them.
+    - `team_id` on the monitoring/remind endpoints is validated as an integer
+      in 1..2147483647 (422 otherwise) and the former `exists:teams,id` check
+      is gone: a 422 for an unknown team versus a 403 for an out-of-scope one
+      let any `wfh.monitoring.view` holder enumerate team ids, so unknown and
+      out-of-scope teams now answer identically.
     **v6.17.4 — WFH remind concurrency and input contract (ship review #34):**
     - `RemindWfhRequest.user_ids` now declares `uniqueItems: true`; duplicate
       ids are rejected as 422 instead of being silently deduplicated, so the
@@ -6265,10 +6270,16 @@ paths:
           in: query
           schema:
             type: integer
+            minimum: 1
+            maximum: 2147483647
           description: |
             Filter by specific team. Must belong to actor's field — cross-field
             attempts return 403. If omitted: admin sees all, KB sees entire field,
             others default to own team.
+            Since v6.17.5 malformed values (0, negative, non-integer) answer 422.
+            An unknown team id is NOT distinguishable from an out-of-scope one:
+            non-admins get 403 for both, admin ignores the filter (no existence
+            oracle).
           example: 2
       responses:
         "200":

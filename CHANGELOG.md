@@ -5,6 +5,29 @@ Rilis internal dibatasi oleh modul; lihat `SPEC-*.md` untuk kontrak tiap modul.
 
 ## [Unreleased]
 
+### Fixed (full-stack, 2026-11-30 — closeout ship review #36)
+- Cron `wfh:send-reminders` single-flight kini klaim atomik pada slot
+  `wfh_reminder_dispatches` (`ON CONFLICT DO NOTHING RETURNING`) yang
+  ditulis SEBELUM pengiriman, bukan `Cache::lock` ber-TTL 60 detik yang
+  host-local dan bisa kadaluarsa di tengah kirim lambat: satu worker
+  pemenang pada skala berapa pun dan cache driver mana pun, dan kegagalan
+  kirim tetap melepas klaim agar run berikutnya mencoba ulang seluruh
+  audiens (at-least-once dipertahankan).
+- `team_id` pada monitoring/remind tidak lagi memakai `exists:teams,id`:
+  422 untuk tim tak-dikenal vs 403 untuk tim luar-cakupan adalah oracle
+  eksistensi tim bagi setiap pemegang `wfh.monitoring.view` (dan remind
+  membuang `team_id`-nya). Tim tak-dikenal kini menjawab sama dengan tim
+  luar-cakupan (403 non-admin, admin mengabaikan filter); nilai 0/negatif/
+  di atas bigint tetap 422.
+- Guard regresi kebocoran payload monitoring kini dipin di level respons
+  (`assertArrayNotHasKey` atas nip/email/phone/is_active pada baris
+  papan), plus asersi identitas penerima pada test race parsial remind,
+  dan test validasi `team_id` tanpa oracle.
+- Dependency: `laravel/framework` 12.74.0, `symfony/http-foundation`
+  7.4.25, `symfony/yaml` 8.1.13 — `composer audit` dan `npm audit` nol
+  advisory (sebelumnya 14 advisory composer, termasuk CVE-2026-135802
+  host-header http-foundation).
+
 ### Fixed (full-stack, 2026-11-30 — closeout ship review #35)
 - `POST /admin/wfh/remind` kini membangun `sent` dari baris yang insert-nya
   sendiri tulis (`ON CONFLICT DO NOTHING RETURNING user_id`), bukan dari
