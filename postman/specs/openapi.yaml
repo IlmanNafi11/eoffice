@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Intern Kominfo API
-  version: 6.17.1
+  version: 6.17.2
   description: |
     API for the Intern Kominfo application — a government intern management
     platform with Work-From-Home (WFH) reporting, change management workflows,
@@ -23,6 +23,15 @@ info:
       picker is searchable (`q`) and bounded (`limit`, 1..100) since v6.13.0.
     - Everything above is gated by the `organization.manage` permission
       (admin role by default); other roles answer 403.
+    **v6.17.2 — WFH remind contract accuracy (ship closeout #32):**
+    - `RemindWfhResponse.sent` is the number of **unique** users queued;
+      duplicate ids in one request are deduplicated (aligns the schema
+      description with the v6.17.1 dedupe rule).
+    - `POST /api/admin/wfh/remind` now declares its `429` response (rate
+      limited to 6 requests/minute per actor) and the 422 description
+      covers the "Ada user yang tidak ditemukan." branch for
+      nonexistent/soft-deleted ids.
+
     **v6.17.1 — WFH Monitoring hardening (ship review closeout):**
     - `date` on both `GET /api/admin/wfh/monitoring` and
       `POST /api/admin/wfh/remind` is now strictly `Y-m-d`; other formats
@@ -1772,7 +1781,7 @@ components:
           properties:
             sent:
               type: integer
-              description: Number of reminders queued (equals the request user_ids count).
+              description: Number of reminders queued (equals the number of unique users requested; duplicate ids in one request are deduplicated).
               example: 2
           example:
             sent: 2
@@ -6350,7 +6359,7 @@ paths:
           description: |
             Validation failure (user_ids empty/over 100, bad date) or the
             all-or-nothing audience guard rejecting a user who already
-            submitted or is inactive.
+            submitted, is inactive, or does not exist / was soft-deleted.
           content:
             application/json:
               schema:
@@ -6358,6 +6367,15 @@ paths:
               example:
                 success: false
                 message: Ada user yang sudah mengirimkan laporan untuk tanggal tersebut.
+        "429":
+          description: Rate limit exceeded (6 requests/minute per actor; `throttle:wfh-remind`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                message: Terlalu banyak percobaan. Coba lagi dalam 60 detik.
   # ── WFH Reports (admin list) ─────────────────────────────────────
   /api/admin/wfh/reports:
     get:

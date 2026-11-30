@@ -48,6 +48,27 @@ Rilis internal dibatasi oleh modul; lihat `SPEC-*.md` untuk kontrak tiap modul.
   state, dan klik ganda saat pengiriman in-flight diabaikan.
 - Kontrak diperbarui ke OpenAPI v6.17.1.
 
+### Fixed (full-stack, 2026-11-30 — closeout ship review #32 wfh monitoring)
+- Dialog pengingat anti double-submit kini benar-benar tertutup di semua
+  jalur: state direset juga saat dialog dibuka, respons in-flight dari sesi
+  yang sudah ditutup dibuang (token sesi), dan setelah batch sukses tombol
+  kirim tetap disabled sampai dialog ditutup — re-select baris tidak lagi
+  bisa mengirim batch kedua dengan label "Terkirim" yang basi.
+- Hand-off "Lihat semua" ke tab Semua Laporan kini ikut mereset `per_page`
+  agar select footer tidak menampilkan nilai yang tidak dipakai server.
+- `wfh_reminder_sends` + dispatch email dibungkus transaksi dengan test
+  regresi: dispatch yang gagal me-roll-back baris audit dan menjawab 500
+  generik; endpoint remind kini teruji menolak aktor tanpa permission
+  `wfh.monitoring.view` (staf).
+- Predicate "belum lapor" (report_date + status LIVE) diekstrak ke satu
+  helper bersama agar daftar perhatian dan seleksi remind tak bisa drift.
+- Helper `todayLocal` direname `formatLocalYmd` — ia memformat tanggal
+  arbitrer, bukan hanya hari ini.
+- Kontrak diperbarui ke OpenAPI v6.17.2: `RemindWfhResponse.sent`
+  dideskripsikan sebagai jumlah user unik (konsisten dengan dedupe v6.17.1),
+  response `429` dideklarasikan pada operasi remind, dan deskripsi 422
+  mencakup cabang "tidak ditemukan".
+
 ### Fixed (frontend, 2026-11-29 — affordance sort selalu terlihat)
 - Header kolom sortable kini menampilkan chevron netral (`ChevronsUpDown`)
   sejak awal, tanpa perlu mengklik kolom dulu. Sebelumnya indikator arah
