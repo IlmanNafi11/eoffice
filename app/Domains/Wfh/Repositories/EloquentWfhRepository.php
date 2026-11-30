@@ -639,7 +639,6 @@ class EloquentWfhRepository extends EloquentRepository implements WfhRepositoryI
         if ($dates === []) {
             return [[], null];
         }
-
         $counts = $this->submittedUsersBy($dates, $teamId, $fieldId)
             ->selectRaw('wfh_reports.report_date::date as day, count(distinct wfh_reports.user_id) as total')
             ->groupByRaw('wfh_reports.report_date::date')
@@ -655,10 +654,20 @@ class EloquentWfhRepository extends EloquentRepository implements WfhRepositoryI
             7,
         );
 
-        $previous = $previousDates === [] ? 0 : (int) $this->submittedUsersBy($previousDates, $teamId, $fieldId)
-            ->selectRaw('count(distinct wfh_reports.user_id) as total')
-            ->value('total');
+        // Both delta sides use the same per-day submission measure as the
+        // trend bars (ship review #34): summing the daily distinct-user
+        // counts on both sides keeps the comparison apples-to-apples and
+        // matches what the chart renders. The previous window used a
+        // whole-window distinct count, which is a different measure and
+        // produced percentages that could not be reconciled with the chart.
+        $previous = $previousDates === [] ? 0 : array_sum(array_map(
+            fn (string $day) => (int) ($this->submittedUsersBy([$day], $teamId, $fieldId)
+                ->selectRaw('count(distinct wfh_reports.user_id) as total')
+                ->value('total')),
+            $previousDates,
+        ));
 
+        // Current side is the sum of the same daily counts the bars show.
         $current = array_sum(array_column($trend, 'count'));
 
         // Rounded to one decimal: the raw float (e.g. 16.666666666666668)

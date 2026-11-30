@@ -557,6 +557,39 @@ class WfhMonitoringTest extends TestCase
         );
     }
 
+    public function test_trend_delta_uses_daily_submission_measure_on_both_sides(): void
+    {
+        // Ship review #34 (code-reviewer Medium): the numerator summed daily
+        // distinct users while the denominator counted distinct users across
+        // the whole window — different measures, so a quiet previous week
+        // could dominate a busy current week. Pin the same-measure contract:
+        // a user who filed on two days counts twice on BOTH sides.
+        Carbon::setTestNow(Carbon::parse('2026-07-20 10:00:00', 'Asia/Jakarta'));
+
+        $field = Field::factory()->create();
+        $team = Team::factory()->create(['field_id' => $field->id]);
+        $admin = User::factory()->create(['team_id' => $team->id]);
+        $admin->assignRole('admin');
+        [$repeater, $once] = User::factory()->count(2)->create(['team_id' => $team->id])->values();
+
+        // Current window: repeater files on two days (2 submissions) + once = 3.
+        WfhReport::factory()->approved()->create(['user_id' => $repeater->id, 'report_date' => '2026-07-20']);
+        WfhReport::factory()->approved()->create(['user_id' => $repeater->id, 'report_date' => '2026-07-16']);
+        WfhReport::factory()->approved()->create(['user_id' => $once->id, 'report_date' => '2026-07-20']);
+
+        // Previous window: repeater on two days = 2 submissions (a whole-window
+        // distinct count would report 1 and yield +200% instead of +50%).
+        WfhReport::factory()->approved()->create(['user_id' => $repeater->id, 'report_date' => '2026-07-08']);
+        WfhReport::factory()->approved()->create(['user_id' => $repeater->id, 'report_date' => '2026-07-09']);
+
+        Sanctum::actingAs($admin);
+
+        $this->assertSame(
+            50.0,
+            (float) $this->getJson('/api/admin/wfh/monitoring?date=2026-07-20')->assertOk()->json('data.trend_delta'),
+        );
+    }
+
     public function test_teams_exclude_users_without_team_from_cards(): void
     {
         $field = Field::factory()->create();
