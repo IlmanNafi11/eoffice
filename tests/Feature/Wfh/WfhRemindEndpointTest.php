@@ -327,6 +327,45 @@ class WfhRemindEndpointTest extends TestCase
         ]);
     }
 
+    public function test_remind_requires_monitoring_view_permission(): void
+    {
+        // Ship closeout R4: the route middleware deny path had no test. A
+        // staf (no `wfh.monitoring.view`) must be refused before any guard,
+        // eligibility query, mail, or audit row.
+        $team = Team::factory()->create();
+        $staf = User::factory()->create(['team_id' => $team->id]);
+        $staf->assignRole('staf');
+        $target = User::factory()->create(['team_id' => $team->id]);
+        Sanctum::actingAs($staf);
+        Notification::fake();
+
+        $this->postJson('/api/admin/wfh/remind', ['user_ids' => [$target->id]])
+            ->assertStatus(403)
+            ->assertJsonPath('success', false);
+
+        Notification::assertNothingSent();
+        $this->assertDatabaseCount('wfh_reminder_sends', 0);
+    }
+
+    public function test_dispatch_failure_rolls_back_audit_rows(): void
+    {
+        // Ship closeout R3: the transaction wrapping audit insert + dispatch
+        // had no test. When dispatch throws, the audit rows must be rolled
+        // back and the actor sees a generic 500, not a partial batch.
+        $this->actingAsAdmin();
+        $user = User::factory()->create();
+        Notification::fake();
+        Notification::shouldReceive('send')
+            ->once()
+            ->andThrow(new \RuntimeException('queue unavailable'));
+
+        $this->postJson('/api/admin/wfh/remind', ['user_ids' => [$user->id]])
+            ->assertStatus(500)
+            ->assertJsonPath('success', false);
+
+        $this->assertDatabaseCount('wfh_reminder_sends', 0);
+    }
+
     public function test_explicit_date_drives_audit_and_email(): void
     {
         $this->actingAsAdmin();
