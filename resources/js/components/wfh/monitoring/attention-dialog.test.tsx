@@ -170,6 +170,10 @@ describe("AttentionDialog", () => {
   }
 
   it("double send does not dispatch twice in flight", async () => {
+    // Ship closeout R2: the previous version of this test clicked send once,
+    // asserted the call count, and never exercised the in-flight guard.
+    // Two rapid clicks while the first request is still pending must leave
+    // exactly one dispatch.
     renderControlled();
     const { promise, resolve } = Promise.withResolvers<{ sent: number }>();
     mockedRemind.mockImplementation(() => promise);
@@ -177,10 +181,62 @@ describe("AttentionDialog", () => {
     await userEvent.click(screen.getByText("Buka detail"));
     await userEvent.click(screen.getByLabelText(/pilih andi prasetyo/i));
     await userEvent.click(screen.getByRole("button", { name: "Kirim Pengingat (1)" }));
-
     expect(mockedRemind).toHaveBeenCalledTimes(1);
+
+    // Second click while in flight: the disabled button makes this a no-op.
+    await userEvent.click(screen.getByRole("button", { name: "Kirim Pengingat (1)" }));
+    expect(mockedRemind).toHaveBeenCalledTimes(1);
+
     resolve({ sent: 1 });
     expect((await screen.findByRole("status")).textContent).toBe("1 pengingat terkirim");
+    expect(mockedRemind).toHaveBeenCalledTimes(1);
+  });
+
+  it("reopening after close never shows a stale confirmation from an in-flight send", async () => {
+    // Ship closeout R1: closing mid-flight used to reset `sending`, and the
+    // pending promise then wrote `sentCount` onto the closed dialog — the
+    // next open showed a stale "N pengingat terkirim" and a re-enabled send
+    // button, bypassing the anti-double-submit guard entirely.
+    renderControlled();
+    const { promise, resolve } = Promise.withResolvers<{ sent: number }>();
+    mockedRemind.mockImplementation(() => promise);
+
+    await userEvent.click(screen.getByText("Buka detail"));
+    await userEvent.click(screen.getByLabelText(/pilih andi prasetyo/i));
+    await userEvent.click(screen.getByRole("button", { name: "Kirim Pengingat (1)" }));
+    expect(mockedRemind).toHaveBeenCalledTimes(1);
+
+    // Close while the request is still in flight, then reopen.
+    await userEvent.click(screen.getByRole("button", { name: "Tutup" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    resolve({ sent: 1 });
+
+    // Give the stale promise a chance to (wrongly) write state.
+    await Promise.resolve();
+    await userEvent.click(screen.getByText("Buka detail"));
+
+    expect(screen.queryByRole("status")).toBeNull();
+    const send = screen.getByRole("button", { name: "Kirim Pengingat (0)" }) as HTMLButtonElement;
+    expect(send.disabled).toBe(true);
+  });
+
+  it("a successful send is terminal until the dialog closes", async () => {
+    // Ship closeout R2: after success `selected` is cleared but row checkboxes
+    // stay interactive; re-selecting rows used to re-enable the button whose
+    // label still claimed "Terkirim", allowing a second batch without closing.
+    renderControlled();
+    mockedRemind.mockResolvedValue({ sent: 1 });
+
+    await userEvent.click(screen.getByText("Buka detail"));
+    await userEvent.click(screen.getByLabelText(/pilih andi prasetyo/i));
+    await userEvent.click(screen.getByRole("button", { name: "Kirim Pengingat (1)" }));
+    expect((await screen.findByRole("status")).textContent).toBe("1 pengingat terkirim");
+
+    // Re-select rows: the button must stay disabled and never dispatch again.
+    await userEvent.click(screen.getByLabelText(/pilih citra dewi/i));
+    const send = screen.getByRole("button", { name: "Terkirim — tutup untuk melanjutkan" }) as HTMLButtonElement;
+    expect(send.disabled).toBe(true);
+    expect(mockedRemind).toHaveBeenCalledTimes(1);
   });
 
   it("closing via Escape resets selection and confirmation for the next open", async () => {

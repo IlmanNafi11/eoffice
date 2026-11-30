@@ -5,9 +5,11 @@
  * konfirmasi hitungan `sent` yang TETAP TERLIHAT sampai dialog ditutup
  * (ship closeout B4), dan pesan error server yang tetap menjaga dialog
  * terbuka. Semua jalur tutup (tombol, Esc, overlay, X) melewati satu
- * `close()` yang me-reset state (ship closeout B3).
+ * `close()` yang me-reset state (ship closeout B3), dan setiap kali dibuka
+ * state juga direset (ship closeout R1) sehingga promise in-flight dari sesi
+ * sebelumnya tak bisa menulis konfirmasi basi ke sesi berikutnya.
  */
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useAppDispatch } from "@/store/hooks";
 import { remindWfhUsers } from "@/store/wfhMonitoringSlice";
 import { toUiError } from "@/lib/ui-errors";
@@ -37,8 +39,27 @@ function AttentionDialog({ open, onOpenChange, users, date }: AttentionDialogPro
   const [error, setError] = useState<string | null>(null);
   const [sentCount, setSentCount] = useState<number | null>(null);
 
+  // Token sesi pengiriman: dinaikkan setiap kali dimulai dan setiap kali state
+  // di-reset (close/open). Respons async dari sesi yang sudah tidak aktif
+  // dibuang, sehingga promise in-flight yang resolve setelah close tidak bisa
+  // menulis `sentCount`/`error` basi ke dialog yang sudah ditutup atau dibuka
+  // ulang. `sending` (state) tetap untuk render tombol; ref menahan nilai
+  // terkini di dalam closure async (ship closeout R1/R2).
+  const sessionToken = useRef(0);
+
+  /** Reset seluruh state percakapan + batalkan sesi in-flight. Satu pintu
+   *  untuk `close()` dan pembukaan dialog. */
+  function resetState() {
+    sessionToken.current += 1;
+    setSelected(new Set());
+    setError(null);
+    setSentCount(null);
+    setSending(false);
+  }
+
   // Anti double-submit: `send()` mengabaikan klik saat pengiriman lain
-  // masih in-flight (ship closeout; diuji oleh test "double send ...").
+  // masih in-flight dan menolak sesi setelah konfirmasi tampil (ship closeout
+  // R1/R2; diuji oleh test "double send ..." dan "reopening after close ...").
 
   const dateLabel = new Intl.DateTimeFormat("id-ID", { dateStyle: "long" }).format(
     new Date(`${date}T00:00:00`),
@@ -68,10 +89,7 @@ function AttentionDialog({ open, onOpenChange, users, date }: AttentionDialogPro
    */
   function close() {
     onOpenChange(false);
-    setSelected(new Set());
-    setError(null);
-    setSentCount(null);
-    setSending(false);
+    resetState();
   }
 
   function handleOpenChange(next: boolean) {
@@ -80,27 +98,38 @@ function AttentionDialog({ open, onOpenChange, users, date }: AttentionDialogPro
 
       return;
     }
+    // Reset di sisi buka juga: state tak pernah diwarisi dari sesi sebelumnya,
+    // dan token sesi naik sehingga respons async lama tidak lagi berlaku.
+    resetState();
     onOpenChange(true);
   }
 
   async function send() {
-    if (sending) return;
+    // Terminal: setelah batch sukses konfirmasi sedang tampil, jeda satu
+    // aksi lagi hanya merangkai pengingat ganda dengan label basi
+    // ("Terkirim — tutup untuk melanjutkan"). Tutup dialog = sesi baru.
+    if (sending || sentCount !== null) return;
     setSending(true);
     setError(null);
+    const token = ++sessionToken.current;
     try {
       const result = await dispatch(
         remindWfhUsers({ user_ids: [...selected], date }),
       ).unwrap();
+      if (token !== sessionToken.current) return;
       // Konfirmasi tetap tampil (role="status") sampai dialog ditutup;
       // menutup di tick yang sama membuatnya tak pernah terlihat user.
       setSentCount(result.sent);
       setSelected(new Set());
     } catch (err) {
+      if (token !== sessionToken.current) return;
       // `unwrap()` melempar payload slice (string pesan) — tampilkan apa
       // adanya; dialog tetap terbuka agar user bisa memilih ulang.
       setError(typeof err === "string" && err ? err : toUiError(err).message);
     } finally {
-      setSending(false);
+      // Sesi yang sudah dibatalkan tidak boleh mengubah `sending` milik sesi
+      // baru yang mungkin sedang berjalan.
+      if (token === sessionToken.current) setSending(false);
     }
   }
 
@@ -172,7 +201,7 @@ function AttentionDialog({ open, onOpenChange, users, date }: AttentionDialogPro
           <Button variant="outline" onClick={close}>
             Tutup
           </Button>
-          <Button onClick={() => void send()} disabled={selected.size === 0 || sending}>
+          <Button onClick={() => void send()} disabled={selected.size === 0 || sending || sentCount !== null}>
             {sentCount !== null
               ? "Terkirim — tutup untuk melanjutkan"
               : `Kirim Pengingat (${selected.size})`}
