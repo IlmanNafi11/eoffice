@@ -138,6 +138,42 @@ class WfhMonitoringTest extends TestCase
             ->assertJsonPath('data.team_id', $teamA->id);
     }
 
+    public function test_kepala_tim_cannot_view_sibling_team_via_query_param(): void
+    {
+        // Ship review #33 (test-engineer High): field-membership alone let a
+        // kepala_tim open a sibling team's board via ?team_id — while the
+        // remind endpoint denied the same actor. Both endpoints must agree.
+        $field = Field::factory()->create();
+        $teamA = Team::factory()->create(['field_id' => $field->id, 'name' => 'Tim A']);
+        $teamB = Team::factory()->create(['field_id' => $field->id, 'name' => 'Tim B']);
+
+        $kt = User::factory()->create(['team_id' => $teamA->id]);
+        $kt->assignRole('kepala_tim');
+        $teamA->update(['leader_id' => $kt->id]);
+
+        Sanctum::actingAs($kt);
+
+        $this->getJson("/api/admin/wfh/monitoring?team_id={$teamB->id}")
+            ->assertStatus(403);
+    }
+
+    public function test_kepala_tim_can_filter_own_led_team(): void
+    {
+        $field = Field::factory()->create();
+        $teamA = Team::factory()->create(['field_id' => $field->id, 'name' => 'Tim A']);
+        $teamB = Team::factory()->create(['field_id' => $field->id, 'name' => 'Tim B']);
+
+        $kt = User::factory()->create(['team_id' => $teamA->id]);
+        $kt->assignRole('kepala_tim');
+        $teamA->update(['leader_id' => $kt->id]);
+
+        Sanctum::actingAs($kt);
+
+        $this->getJson("/api/admin/wfh/monitoring?team_id={$teamA->id}")
+            ->assertStatus(200)
+            ->assertJsonPath('data.team_id', $teamA->id);
+    }
+
     public function test_kepala_tim_can_view_monitoring(): void
     {
         $field = Field::factory()->create();

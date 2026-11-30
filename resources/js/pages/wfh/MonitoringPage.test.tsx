@@ -337,6 +337,38 @@ describe("MonitoringPage — tab & papan harian", () => {
       expect(mockedBoard).toHaveBeenLastCalledWith({ date: "2026-07-11" });
     });
   });
+
+  it("board: hapus tanggal → refetch dengan tanggal hari ini (bukan merge kosong)", async () => {
+    // Ship review #33 B2: fetchWfhBoard({}) vs the board pending reducer's
+    // MERGE left board.query.date pointing at the cleared-but-stale date
+    // while board.data resolved to today — DateNavigation, Laporan Terbaru
+    // and the "Lihat semua" hand-off all used the old date.
+    renderPageAs();
+    await screen.findByTestId("trend-chart");
+
+    await pickDate(screen.getByLabelText("Tanggal papan"), "2026-07-11");
+    await waitFor(() => {
+      expect(mockedBoard).toHaveBeenLastCalledWith({ date: "2026-07-11" });
+    });
+
+    await userEvent.click(screen.getByLabelText("hapus tanggal"));
+
+    const today = new Intl.DateTimeFormat("en-CA", {
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(new Date());
+    await waitFor(() => {
+      expect(mockedBoard).toHaveBeenLastCalledWith({ date: today });
+    });
+    // Hand-off memakai tanggal efektif baru, bukan tanggal basi.
+    await userEvent.click(screen.getByRole("button", { name: /lihat semua/i }));
+    await waitFor(() => {
+      expect(mockedList).toHaveBeenLastCalledWith(
+        expect.objectContaining({ date_from: today, date_to: today, page: 1 }),
+      );
+    });
+  });
 });
 
 describe("MonitoringPage — ekspor PDF tim", () => {

@@ -54,11 +54,28 @@ trait ResolvesMonitoringScope
             // the team-report scope.
             $actorFieldId = FieldLeadership::ledFieldId($user);
 
+            // Fail closed (ship review #33 B1): two nulls are the admin
+            // org-wide scope. `users.team_id` is nullable for every role, so
+            // a teamless permission holder with no field headship must be
+            // denied explicitly instead of silently inheriting admin scope —
+            // the same deny-by-default rule DashboardScope documents.
+            if ($actorFieldId === null && ! $user->ledTeams()->exists()) {
+                return ApiResponse::fail('Akun Anda tidak terhubung ke tim atau bidang.', 403);
+            }
+
             if ($teamId !== null) {
-                // Validate team belongs to actor's field (prevent cross-field leak)
+                // Explicit team filter. A kepala_tim may only open their own
+                // first led team (the same team DashboardScope/remind use);
+                // a kepala_bidang may open any team inside their field.
                 $team = Team::find($teamId);
-                if (! $team || ! $actorFieldId || $team->field_id !== $actorFieldId) {
-                    return ApiResponse::fail('Tim tidak berada dalam bidang Anda.', 403);
+                $allowed = $team !== null
+                    && $actorFieldId !== null
+                    && $team->field_id === $actorFieldId
+                    && (! $user->hasRole(Roles::KEPALA_TIM)
+                        || (int) $user->ledTeams()->orderBy('id')->value('id') === $teamId);
+
+                if (! $allowed) {
+                    return ApiResponse::fail('Tim tidak berada dalam cakupan monitoring Anda.', 403);
                 }
             } elseif (FieldLeadership::isHeadOf($user, $actorFieldId)) {
                 // Field head without explicit team_id → entire field

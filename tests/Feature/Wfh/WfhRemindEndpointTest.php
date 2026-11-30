@@ -431,11 +431,32 @@ class WfhRemindEndpointTest extends TestCase
 
         $this->assertSame(6, WfhReminderSend::query()->count());
     }
+    public function test_teamless_permission_holder_is_denied_everywhere(): void
+    {
+        // Fail-closed (ship review #33 B1): a non-admin holder of
+        // wfh.monitoring.view with no team and no field leadership must NOT
+        // fall through to the admin org-wide scope. StoreUserRequest allows
+        // team_id = null for any role, so this state is legitimately
+        // persistable and previously granted org-wide read + remind.
+        $outsider = User::factory()->create(['team_id' => null]);
+        $outsider->assignRole('kepala_bidang');
+        Sanctum::actingAs($outsider);
+
+        $victim = User::factory()->create();
+        Notification::fake();
+
+        $this->getJson('/api/admin/wfh/monitoring')->assertStatus(403);
+        $this->postJson('/api/admin/wfh/remind', ['user_ids' => [$victim->id]])
+            ->assertStatus(403);
+
+        Notification::assertNothingSent();
+        $this->assertDatabaseCount('wfh_reminder_sends', 0);
+    }
 
     public function test_same_user_date_can_be_reminded_again_no_dedupe(): void
     {
-        // Deliberate decision (SPEC assumption 3): audit rows are a per-send
-        // log, not an idempotency key; only the rate limiter bounds repeats.
+        // Audit rows are a per-send log, not an idempotency key (no unique
+        // constraint on user+date); only the rate limiter bounds repeats.
         // Pinned so a future "fix the duplicate audit" change breaks loudly.
         $this->actingAsAdmin();
         $user = User::factory()->create();

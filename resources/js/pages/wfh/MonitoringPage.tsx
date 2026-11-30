@@ -145,7 +145,10 @@ export function MonitoringPage() {
   }, [dispatch]);
 
   function changeBoardDate(value: string) {
-    dispatch(fetchWfhBoard(value ? { date: value } : {}));
+    // Clearing the picker must send today's date, not an empty arg: the board
+    // pending reducer MERGES args, so `{}` left the stale `board.query.date`
+    // in place while the server answered for today (ship review #33 B2).
+    dispatch(fetchWfhBoard({ date: value || formatLocalYmd() }));
   }
 
   // Laporan Terbaru mengikuti tanggal terpilih di papan; fetch ulang saat
