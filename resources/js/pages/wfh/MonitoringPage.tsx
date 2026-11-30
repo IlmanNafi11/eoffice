@@ -1,20 +1,24 @@
 /**
  * MonitoringPage — Papan Harian + Semua Laporan + ekspor PDF tim (modul
- * wfh-monitoring, plan Task 5).
+ * wfh-monitoring, komposisi plan Task 9).
  *
  * Alur:
  * - Dua tab (Papan Harian default / Semua Laporan) — semua pemilik
  *   `wfh.monitoring.view` melihat keduanya (gate route/menu di server +
  *   nav-registry; halaman ini tidak mengganti otorisasi server).
- * - Papan Harian: fetch `fetchWfhBoard` dengan tanggal lokal (default "hari
- *   ini"); pindah tanggal → refetch. Tanggal efektif dari respons ditampilkan
- *   (default browser "hari ini" bisa beda zona dengan server). User dikelompokkan
- *   per `MonitoringUser.team`; setiap grup menampilkan dua kolom (Belum Absen /
- *   Belum Laporan); user tanpa `team.id` masuk grup "Tanpa Tim" (tanpa tombol PDF).
- * - Ekspor PDF rekap tim = tombol per grup tim (bukan panel terpisah), gate
- *   `can(user, "wfh.report.export_pdf")` + `team.id` ada; memakai tanggal
- *   aktif board; wrapper `PdfDownloadButton` (`getBlob` callback → blob →
- *   objectURL → anchor → revoke); error unduh dirender dekat tombol.
+ * - Papan Harian: komposisi komponen dashboard dari payload enriched
+ *   `fetchWfhBoard` — DateNavigation (ringkasan + prev/next + "Hari ini"),
+ *   TrendChart (tren 7 hari + delta), ComplianceDonut (Patuh vs Tidak
+ *   Patuh), AttentionCard + AttentionDialog (kirim pengingat via
+ *   `remindWfhUsers`), grid TeamComplianceCard (PDF gate
+ *   `wfh.report.export_pdf`), dan kartu "Laporan Terbaru" (≤10 baris).
+ *   Laporan Terbaru memakai state lokal terpisah dari slice list tab
+ *   "Semua Laporan"; "Lihat semua" membawa tanggal terpilih sebagai
+ *   `date_from`/`date_to` ke tab tersebut (hand-off tanggal, keputusan
+ *   owner 2026-11-29).
+ * - Ekspor PDF rekap tim = tombol "Unduh PDF" di header kartu tim, gate
+ *   `can(user, "wfh.report.export_pdf")`; memakai tanggal aktif board; wrapper
+ *   `PdfDownloadButton`; error unduh dirender dekat tombol.
  * - Semua Laporan: tabel `WfhReportRow` + filter (status / tim via pinjaman
  *   `listTeams` / date_from+date_to / date / month / per_page). Filter lokal
  *   sampai "Terapkan" (reset ke halaman 1). `date_from`/`date_to` hanya
@@ -27,12 +31,18 @@
  * Conventions: pesan UI bahasa Indonesia, typed hooks, iterasi `void` promise,
  * permission gate via `can()` dengan nama persis seeder.
  */
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { nextSortDirection } from "@/lib/sort-direction";
 import type { FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { ListFilter, Monitor } from "lucide-react";
 import { SortableTh } from "@/components/ui/sortable-th";
+import { AttentionCard } from "@/components/wfh/monitoring/attention-card";
+import { AttentionDialog } from "@/components/wfh/monitoring/attention-dialog";
+import { ComplianceDonut } from "@/components/wfh/monitoring/compliance-donut";
+import { DateNavigation } from "@/components/wfh/monitoring/date-navigation";
+import { TeamComplianceCard } from "@/components/wfh/monitoring/team-compliance-card";
+import { TrendChart } from "@/components/wfh/monitoring/trend-chart";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -58,19 +68,23 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { WfhReportRow } from "@/components/wfh/report-row";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Pagination } from "@/components/wfh/pagination";
-import { PdfDownloadButton } from "@/components/wfh/pdf-download";
-import { WfhReportRow } from "@/components/wfh/report-row";
 import { listTeams } from "@/api/wfh-team";
-import { exportTeamWfhPdf } from "@/api/wfh-monitoring";
+import { adminListWfhReports } from "@/api/wfh-monitoring";
 import { getWfhSessionConfig } from "@/api/wfh";
-import type { ListAdminReportsQuery, MonitoringUser, TeamResource, WfhSession } from "@/api/types";
+import type {
+  ListAdminReportsQuery,
+  PaginationMeta,
+  TeamResource,
+  WfhReport,
+  WfhSession,
+} from "@/api/types";
 import { can } from "@/lib/permissions";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import { selectUser } from "@/store/authSlice";
 import { WFH_REPORT_STATUSES } from "@/lib/wfh-report-statuses";
-import { pdfErrorMessage } from "@/lib/pdf-error-message";
 import {
   fetchAdminReports,
   fetchWfhBoard,
@@ -87,34 +101,22 @@ function todayLocal(): string {
   return `${d.getFullYear()}-${m}-${day}`;
 }
 
-/** Grup board: tim dari union kolom, dipertahankan urutan kemunculan. */
-interface BoardTeamGroup {
-  team: { id: number; name: string } | null;
-  notCheckedIn: MonitoringUser[];
-  noReport: MonitoringUser[];
+/** Kartu "Laporan Terbaru": state lokal terpisah dari slice list tab laporan. */
+interface RecentReportsState {
+  reports: WfhReport[];
+  meta: PaginationMeta | null;
+  status: "idle" | "loading" | "succeeded" | "failed";
 }
 
-function groupByTeam(data: {
-  not_checked_in: MonitoringUser[];
-  no_report: MonitoringUser[];
-}): BoardTeamGroup[] {
-  const groups: BoardTeamGroup[] = [];
-  const byKey = new Map<string, BoardTeamGroup>();
-
-  function push(user: MonitoringUser, column: "notCheckedIn" | "noReport") {
-    const key = user.team ? `team-${user.team.id}` : "none";
-    let group = byKey.get(key);
-    if (!group) {
-      group = { team: user.team ?? null, notCheckedIn: [], noReport: [] };
-      byKey.set(key, group);
-      groups.push(group);
-    }
-    group[column].push(user);
-  }
-
-  for (const user of data.not_checked_in) push(user, "notCheckedIn");
-  for (const user of data.no_report) push(user, "noReport");
-  return groups;
+/** Subtitle kartu Laporan Terbaru: "hari ini" bila tanggal board = hari ini. */
+function recentSubtitle(date: string, total: number): string {
+  const label =
+    date === todayLocal()
+      ? "hari ini"
+      : new Intl.DateTimeFormat("id-ID", { dateStyle: "long" }).format(
+          new Date(`${date}T00:00:00`),
+        );
+  return `${total} laporan masuk ${label}`;
 }
 
 
@@ -134,10 +136,14 @@ export function MonitoringPage() {
 
   // ── Papan Harian ──────────────────────────────────────────────────
   const canExportPdf = can(user, "wfh.report.export_pdf");
-  const groups = useMemo(
-    () => (board.data ? groupByTeam(board.data) : []),
-    [board.data],
-  );
+  const [attentionOpen, setAttentionOpen] = useState(false);
+
+  // ── Laporan Terbaru (state lokal, terpisah dari slice list tab laporan) ──
+  const [recent, setRecent] = useState<RecentReportsState>({
+    reports: [],
+    meta: null,
+    status: "idle",
+  });
 
   useEffect(() => {
     dispatch(fetchWfhBoard({ date: todayLocal() }));
@@ -145,6 +151,54 @@ export function MonitoringPage() {
 
   function changeBoardDate(value: string) {
     dispatch(fetchWfhBoard(value ? { date: value } : {}));
+  }
+
+  // Laporan Terbaru mengikuti tanggal terpilih di papan; fetch ulang saat
+  // tanggal berubah. State lokal, terpisah dari slice list tab laporan.
+  const boardDate = board.query.date || board.data?.date || "";
+  useEffect(() => {
+    if (!boardDate) return;
+    let cancelled = false;
+    setRecent((prev) => ({ ...prev, status: "loading" }));
+    adminListWfhReports({ per_page: 10, sort: "report_date", direction: "desc", date: boardDate })
+      .then(({ reports, meta }) => {
+        if (!cancelled) {
+          setRecent({ reports, meta, status: "succeeded" });
+        }
+      })
+      .catch(() => {
+        // Kartu tetap tampil dengan pesan ringan; error 403/422 penuh tetap
+        // milik slice list tab Semua Laporan.
+        if (!cancelled) {
+          setRecent({ reports: [], meta: null, status: "failed" });
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [boardDate]);
+
+  /** Hand-off tanggal: tab Semua Laporan dibuka dengan rentang = tanggal papan. */
+  function openReportsTabWithBoardDate() {
+    setDateFrom(boardDate ?? "");
+    setDateTo(boardDate ?? "");
+    setTab("reports");
+    if (!listOpened) setListOpened(true);
+    dispatch(
+      fetchAdminReports({
+        ...(boardDate ? { date_from: boardDate, date_to: boardDate } : {}),
+        page: 1,
+      }),
+    );
+  }
+
+  /** Tab laporan dibuka polos (tanpa filter); hand-off tanggal lewat kartu. */
+  function openReportsTab() {
+    setTab("reports");
+    if (!listOpened) {
+      setListOpened(true);
+      dispatch(fetchAdminReports({}));
+    }
   }
 
   // ── Semua Laporan ─────────────────────────────────────────────────
@@ -159,13 +213,6 @@ export function MonitoringPage() {
   const [perPage, setPerPage] = useState<number | null>(null);
   const [teams, setTeams] = useState<TeamResource[] | null>(null);
 
-  function openReportsTab() {
-    setTab("reports");
-    if (!listOpened) {
-      setListOpened(true);
-      dispatch(fetchAdminReports({}));
-    }
-  }
 
   function openBoardTab() {
     setTab("board");
@@ -435,19 +482,6 @@ export function MonitoringPage() {
 
       {tab === "board" && (
         <section aria-label="Papan Harian" className="flex flex-col gap-4">
-          <Card size="sm">
-            <CardContent className="flex flex-wrap items-end gap-3">
-              <Field className="w-48" orientation="vertical">
-                <FieldLabel htmlFor="monitoring-board-date">Tanggal papan</FieldLabel>
-                <DateInput
-                  id="monitoring-board-date"
-                  value={board.query.date ?? ""}
-                  onChange={changeBoardDate}
-                />
-              </Field>
-            </CardContent>
-          </Card>
-
           {board.error && (
             <p
               className="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive"
@@ -464,70 +498,108 @@ export function MonitoringPage() {
               <Skeleton className="h-24 w-full" />
             </div>
           ) : board.status === "succeeded" && board.data ? (
-            <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-              {groups.map((group) => {
-                const testId =
-                  group.team !== null
-                    ? `monitoring-group-team-${group.team.id}`
-                    : "monitoring-group-none";
-                return (
-                  <Card key={testId} data-testid={testId}>
-                    <CardHeader>
-                      <CardTitle>{group.team?.name ?? "Tanpa Tim"}</CardTitle>
-                      {group.team !== null && canExportPdf && (
-                        <div data-testid={`monitoring-pdf-team-${group.team.id}`}>
-                          <PdfDownloadButton
-                            getBlob={() =>
-                              exportTeamWfhPdf(group.team!.id, { date: board.data!.date })
-                            }
-                            filename={`rekap-wfh-tim-${group.team!.id}-${board.data!.date}.pdf`}
-                            getError={pdfErrorMessage}
-                          >
-                            Unduh PDF
-                          </PdfDownloadButton>
-                        </div>
-                      )}
-                    </CardHeader>
-                    <CardContent>
-                      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                        <div>
-                          <p className="mb-1 text-xs font-medium uppercase text-muted-foreground">
-                            Belum Absen ({group.notCheckedIn.length})
-                          </p>
-                          {group.notCheckedIn.length === 0 ? (
-                            <p className="text-sm text-muted-foreground">Semua sudah absen.</p>
-                          ) : (
-                            <ul className="space-y-1">
-                              {group.notCheckedIn.map((u) => (
-                                <li key={u.id} className="text-sm" data-testid={`monitoring-user-${u.id}`}>
-                                  {u.name}
-                                </li>
-                              ))}
-                            </ul>
-                          )}
-                        </div>
-                        <div>
-                          <p className="mb-1 text-xs font-medium uppercase text-muted-foreground">
-                            Belum Laporan ({group.noReport.length})
-                          </p>
-                          {group.noReport.length === 0 ? (
-                            <p className="text-sm text-muted-foreground">Semua sudah membuat laporan.</p>
-                          ) : (
-                            <ul className="space-y-1">
-                              {group.noReport.map((u) => (
-                                <li key={u.id} className="text-sm" data-testid={`monitoring-user-${u.id}`}>
-                                  {u.name}
-                                </li>
-                              ))}
-                            </ul>
-                          )}
-                        </div>
-                      </div>
-                    </CardContent>
-                  </Card>
-                );
-              })}
-            </div>
+            <>
+              <DateNavigation
+                date={boardDate}
+                notCheckedIn={board.data.stats.not_checked_in}
+                notSubmitted={board.data.stats.non_compliant}
+                onChange={changeBoardDate}
+              />
+
+              <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+                <TrendChart days={board.data.trend} delta={board.data.trend_delta} />
+                <ComplianceDonut
+                  compliant={board.data.stats.compliant}
+                  nonCompliant={board.data.stats.non_compliant}
+                />
+                <AttentionCard
+                  users={board.data.no_report}
+                  total={board.data.attention_total}
+                  onOpenDetail={() => setAttentionOpen(true)}
+                />
+              </div>
+
+              <section aria-label="Kepatuhan per Tim" className="flex flex-col gap-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="text-base font-semibold">Kepatuhan per Tim</h2>
+                  <div className="flex items-center gap-4 text-sm text-muted-foreground">
+                    <span className="flex items-center gap-1.5">
+                      <span aria-hidden className="size-2.5 rounded-full" style={{ backgroundColor: "var(--chart-1)" }} />
+                      Sudah lapor
+                    </span>
+                    <span className="flex items-center gap-1.5">
+                      <span aria-hidden className="size-2.5 rounded-full" style={{ backgroundColor: "var(--chart-2)" }} />
+                      Belum lapor
+                    </span>
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+                  {board.data.teams.map((team) => (
+                    <TeamComplianceCard
+                      key={team.id}
+                      team={team}
+                      date={board.data!.date}
+                      canExportPdf={canExportPdf}
+                    />
+                  ))}
+                </div>
+              </section>
+
+              <Card data-testid="monitoring-recent-reports">
+                <CardHeader className="flex flex-row items-center justify-between gap-2">
+                  <div>
+                    <CardTitle>Laporan Terbaru</CardTitle>
+                    <CardDescription>
+                      {recentSubtitle(board.data.date, recent.meta?.total ?? 0)}
+                    </CardDescription>
+                  </div>
+                  <Button variant="outline" size="sm" onClick={openReportsTabWithBoardDate}>
+                    Lihat semua
+                  </Button>
+                </CardHeader>
+                <CardContent>
+                  {recent.status === "failed" ? (
+                    <p className="text-sm text-muted-foreground">Laporan terbaru tidak dapat dimuat.</p>
+                  ) : recent.status === "succeeded" && recent.reports.length > 0 ? (
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-sm">
+                        <thead>
+                          <tr className="border-b border-border text-left text-muted-foreground">
+                            <th className="py-2 pr-4 font-medium">Tanggal</th>
+                            <th className="py-2 pr-4 font-medium">Status</th>
+                            <th className="py-2 font-medium">Status WFH</th>
+                            <th className="py-2 text-right font-medium">Kegiatan</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {recent.reports.slice(0, 10).map((r) => (
+                            <WfhReportRow
+                              key={r.id}
+                              report={r}
+                              sessions={sessions}
+                              onOpen={(reportId) =>
+                                navigate(`/wfh/${reportId}`, { state: { from: "/monitoring" } })
+                              }
+                            />
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  ) : (
+                    <p className="py-4 text-center text-sm text-muted-foreground">
+                      Belum ada laporan untuk tanggal ini.
+                    </p>
+                  )}
+                </CardContent>
+              </Card>
+
+              <AttentionDialog
+                open={attentionOpen}
+                onOpenChange={setAttentionOpen}
+                users={board.data.no_report}
+                date={boardDate}
+              />
+            </>
           ) : (
             <p className="text-sm text-muted-foreground">Memuat papan…</p>
           )}

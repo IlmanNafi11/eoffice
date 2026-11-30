@@ -1,11 +1,15 @@
 /**
- * Unit test MonitoringPage (modul wfh-monitoring — plan Task 5).
+ * Unit test MonitoringPage (modul wfh-monitoring — plan Task 5, komposisi T9).
  * Kontrak yang dijaga:
  * - pemilik `wfh.monitoring.view` melihat dua tab (Papan Harian, Semua Laporan);
  * - mount → `fetchWfhBoard` dengan tanggal hari ini (lokal); pindah tanggal →
  *   refetch;
- * - board dikelompokkan per tim; grup "Tanpa Tim" tanpa tombol PDF;
- * - tombol PDF per grup tim hanya untuk pemilik `wfh.report.export_pdf`
+ * - board tab = komposisi dashboard: kartu navigasi tanggal (ringkasan +
+ *   prev/next + "Hari ini"), tren 7 hari + delta, donut kepatuhan, kartu
+ *   "Perlu Perhatian" + dialog pengingat, grid kartu kepatuhan per tim
+ *   (tanpa kartu "Tanpa Tim"), dan "Laporan Terbaru" ≤10 baris dengan
+ *   hand-off "Lihat semua" yang membawa tanggal terpilih ke tab laporan;
+ * - tombol PDF di kartu tim hanya untuk pemilik `wfh.report.export_pdf`
  *   (user sintetik view-only → tombol hilang); klik → `exportTeamWfhPdf`
  *   dengan `{date}` = tanggal efektif board;
  * - tab Semua Laporan: dibuka → `fetchAdminReports({})`; filter (status, tim,
@@ -27,6 +31,7 @@ import type { Mock } from "vitest";
 import { Provider } from "react-redux";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import type {
+  ListAdminReportsQuery,
   MonitoringUser,
   PaginationMeta,
   WfhMonitoringData,
@@ -37,6 +42,7 @@ vi.mock("@/api/wfh-monitoring", () => ({
   getWfhMonitoring: vi.fn(),
   adminListWfhReports: vi.fn(),
   exportTeamWfhPdf: vi.fn(),
+  remindWfhUsers: vi.fn(),
 }));
 
 vi.mock("@/api/wfh-team", () => ({
@@ -57,6 +63,7 @@ import { setUser } from "@/store/authSlice";
 const mockedBoard = wfhMonitoringApi.getWfhMonitoring as unknown as Mock;
 const mockedList = wfhMonitoringApi.adminListWfhReports as unknown as Mock;
 const mockedPdf = wfhMonitoringApi.exportTeamWfhPdf as unknown as Mock;
+const mockedRemind = wfhMonitoringApi.remindWfhUsers as unknown as Mock;
 const mockedSessionConfig = wfhApi.getWfhSessionConfig as unknown as Mock;
 const mockedListTeams = wfhTeamApi.listTeams as unknown as Mock;
 
@@ -103,17 +110,33 @@ const belumLaporanTimA: MonitoringUser = {
 };
 
 const boardData: WfhMonitoringData = {
-  date: "2026-07-10",
+  date: todayLocal(),
   team_id: null,
   field_id: null,
-  not_checked_in: [timA, tanpaTim, timAKedua],
-  no_report: [belumLaporanTimA],
-  teams: [],
-  stats: { total_members: 4, compliant: 3, non_compliant: 1, not_checked_in: 3 },
-  trend: [],
-  trend_delta: null,
-  attention_total: 1,
+  not_checked_in: [timA, timAKedua],
+  no_report: [belumLaporanTimA, tanpaTim],
+  teams: [{ id: 3, name: "Tim Aplikasi", member_count: 2, submitted: 1, not_submitted: 1 }],
+  stats: { total_members: 4, compliant: 2, non_compliant: 2, not_checked_in: 2 },
+  trend: [
+    { date: "2026-07-06", count: 1 },
+    { date: "2026-07-07", count: 2 },
+    { date: "2026-07-08", count: 3 },
+    { date: "2026-07-09", count: 4 },
+    { date: "2026-07-10", count: 2 },
+  ],
+  trend_delta: 12,
+  attention_total: 2,
 };
+
+/** 12 laporan untuk kartu "Laporan Terbaru" (dipangkas ke 10 baris di UI). */
+const recentReports: WfhReport[] = Array.from({ length: 12 }, (_, index) => ({
+  id: 20 + index,
+  user_id: 1,
+  report_date: "2026-07-10",
+  status: "pending",
+  activity_count: 1,
+}));
+const recentMeta: PaginationMeta = { current_page: 1, last_page: 2, per_page: 10, total: 12 };
 
 const reportA: WfhReport = {
   id: 10,
@@ -182,8 +205,15 @@ function renderPageAs(user: typeof userAdmin = userAdmin) {
 beforeEach(() => {
   vi.clearAllMocks();
   mockedBoard.mockResolvedValue(boardData);
-  mockedList.mockResolvedValue({ reports: [reportA], meta });
+  // Fetch "Laporan Terbaru" selalu membawa `date`; fetch tab Semua Laporan
+  // tidak pernah membawanya → dua hasil berbeda dari satu mock.
+  mockedList.mockImplementation((query: ListAdminReportsQuery = {}) =>
+    query.date !== undefined
+      ? Promise.resolve({ reports: recentReports, meta: recentMeta })
+      : Promise.resolve({ reports: [reportA], meta }),
+  );
   mockedPdf.mockResolvedValue(new Blob(["pdf"], { type: "application/pdf" }));
+  mockedRemind.mockResolvedValue({ sent: 1 });
   mockedSessionConfig.mockResolvedValue({ sessions: ["pagi", "siang", "sore"], allowed_days: [1, 2, 3, 4, 5] });
   mockedListTeams.mockResolvedValue([teamResource, teamResourceLain]);
 
@@ -192,13 +222,14 @@ beforeEach(() => {
   vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
 });
 
-/** Buka tab "Semua Laporan" dan tunggu fetch pertama selesai. */
+/** Buka tab "Semua Laporan" dan tunggu fetch tab-nya selesai. */
 async function openReportsTab() {
   await userEvent.click(screen.getByTestId("monitoring-tab-reports"));
   await waitFor(() => {
-    expect(mockedList).toHaveBeenCalledTimes(1);
+    expect(mockedList).toHaveBeenLastCalledWith({});
   });
 }
+
 /** Buka dropdown filter (kontrol status/tim/tanggal berada di dalamnya). */
 async function openFilter() {
   await userEvent.click(screen.getByTestId("monitoring-filter-trigger"));
@@ -234,29 +265,71 @@ describe("MonitoringPage — tab & papan harian", () => {
       expect(mockedBoard).toHaveBeenCalledTimes(1);
     });
     expect(mockedBoard).toHaveBeenCalledWith({ date: todayLocal() });
-    expect(mockedList).not.toHaveBeenCalled();
+    // Fetch "Laporan Terbaru" berjalan dengan tanggal efektif board; fetch
+    // tab Semua Laporan (query polos) belum.
+    expect(mockedList).toHaveBeenCalledWith({
+      per_page: 10,
+      sort: "report_date",
+      direction: "desc",
+      date: todayLocal(),
+    });
+    expect(mockedList).not.toHaveBeenCalledWith({});
   });
 
-  it("board: user nama terkelompokkan per tim di dua kolom Belum Absen/Belum Laporan", async () => {
+  it("board renders date navigation with summary counts", async () => {
     renderPageAs();
 
-    const groupTimA = await screen.findByTestId("monitoring-group-team-3");
-    expect(within(groupTimA).getByText("Tim Aplikasi")).toBeTruthy();
-    expect(within(groupTimA).getByText("Belum Absen (2)")).toBeTruthy();
-    expect(within(groupTimA).getByText("Andi Prasetyo")).toBeTruthy();
-    expect(within(groupTimA).getByText("Citra Dewi")).toBeTruthy();
-    expect(within(groupTimA).getByText("Belum Laporan (1)")).toBeTruthy();
-    expect(within(groupTimA).getByText("Eka Putri")).toBeTruthy();
+    // Ringkasan dari stats: 2 belum absen · 2 belum lapor.
+    expect(await screen.findByText("2 belum absen · 2 belum lapor")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Hari sebelumnya" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Hari berikutnya" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Hari ini" })).toBeTruthy();
+  });
 
-    const groupTanpaTim = screen.getByTestId("monitoring-group-none");
-    expect(within(groupTanpaTim).getByText("Tanpa Tim")).toBeTruthy();
-    expect(within(groupTanpaTim).getByText("Budi Santoso")).toBeTruthy();
+  it("board renders trend, donut, and attention sections", async () => {
+    renderPageAs();
 
+    expect(await screen.findByTestId("trend-chart")).toBeTruthy();
+    expect(screen.getByTestId("trend-delta").textContent).toContain("+12%");
+    expect(screen.getByTestId("compliance-donut")).toBeTruthy();
+    expect(screen.getByTestId("donut-percent").textContent).toBe("50%");
+    expect(screen.getByTestId("attention-badge").textContent).toBe("2 orang");
+    expect(screen.getByRole("button", { name: "Lihat detail" })).toBeTruthy();
+  });
+
+  it("attention dialog opens and sends reminders", async () => {
+    renderPageAs();
+    await screen.findByTestId("attention-badge");
+
+    await userEvent.click(screen.getByRole("button", { name: "Lihat detail" }));
+    expect(await screen.findByRole("dialog")).toBeTruthy();
+
+    await userEvent.click(screen.getByLabelText(/pilih eka putri/i));
+    await userEvent.click(screen.getByRole("button", { name: "Kirim Pengingat (1)" }));
+
+    await waitFor(() => {
+      expect(mockedRemind).toHaveBeenCalledWith({ user_ids: [4], date: todayLocal() });
+    });
+  });
+
+  it("team cards render per team without Tanpa Tim card", async () => {
+    renderPageAs();
+
+    const card = await screen.findByTestId("team-compliance-3");
+    expect(within(card).getByText("Tim Aplikasi")).toBeTruthy();
+    expect(within(card).getByText("2 anggota")).toBeTruthy();
+    expect(within(card).getByText("1 Sudah lapor")).toBeTruthy();
+    expect(within(card).getByText("1 Belum lapor")).toBeTruthy();
+
+    // User tanpa tim tidak mendapat kartu sintetis (baris "Tanpa Tim" di
+    // kartu Perlu Perhatian boleh ada).
+    expect(within(card).queryByText("Tanpa Tim")).toBeNull();
+    expect(screen.queryByTestId("team-compliance-none")).toBeNull();
   });
 
   it("board: pindah tanggal → refetch dengan tanggal baru", async () => {
     renderPageAs();
-    await screen.findByTestId("monitoring-group-team-3");
+    await screen.findByTestId("trend-chart");
 
     await pickDate(screen.getByLabelText("Tanggal papan"), "2026-07-11");
 
@@ -267,30 +340,23 @@ describe("MonitoringPage — tab & papan harian", () => {
 });
 
 describe("MonitoringPage — ekspor PDF tim", () => {
-  it("tombol PDF per grup tim (bukan grup Tanpa Tim); klik → exportTeamWfhPdf dgn tanggal board", async () => {
+  it("tombol PDF di kartu tim; klik → exportTeamWfhPdf dgn tanggal board", async () => {
     renderPageAs();
-    await screen.findByTestId("monitoring-group-team-3");
+    await screen.findByTestId("team-compliance-3");
 
-    const pdfWrap = screen.getByTestId("monitoring-pdf-team-3");
-    await userEvent.click(within(pdfWrap).getByRole("button", { name: /unduh pdf/i }));
+    const card = screen.getByTestId("team-compliance-3");
+    await userEvent.click(within(card).getByRole("button", { name: /unduh pdf/i }));
 
     await waitFor(() => {
-      expect(mockedPdf).toHaveBeenCalledWith(3, { date: "2026-07-10" });
+      expect(mockedPdf).toHaveBeenCalledWith(3, { date: todayLocal() });
     });
-  });
-
-  it("grup Tanpa Tim tidak punya tombol PDF", async () => {
-    renderPageAs();
-    await screen.findByTestId("monitoring-group-none");
-
-    expect(within(screen.getByTestId("monitoring-group-none")).queryAllByRole("button")).toHaveLength(0);
   });
 
   it("user pemegang monitoring.view TANPA export_pdf → semua tombol PDF tersembunyi", async () => {
     renderPageAs(userViewOnly);
-    await screen.findByTestId("monitoring-group-team-3");
+    await screen.findByTestId("team-compliance-3");
 
-    expect(screen.queryByTestId("monitoring-pdf-team-3")).toBeNull();
+    expect(screen.queryByRole("button", { name: /unduh pdf/i })).toBeNull();
   });
 
   it("regresi H2: exportTeamWfhPdf gagal 422 → pesan server tampil dekat tombol", async () => {
@@ -298,12 +364,70 @@ describe("MonitoringPage — ekspor PDF tim", () => {
       new ApiError("validation", "Penandatangan belum atur tanda tangan.", { status: 422 }),
     );
     renderPageAs();
-    await screen.findByTestId("monitoring-group-team-3");
+    await screen.findByTestId("team-compliance-3");
 
-    const pdfWrap = screen.getByTestId("monitoring-pdf-team-3");
-    await userEvent.click(within(pdfWrap).getByRole("button", { name: /unduh pdf/i }));
+    const card = screen.getByTestId("team-compliance-3");
+    await userEvent.click(within(card).getByRole("button", { name: /unduh pdf/i }));
 
-    expect(await within(pdfWrap).findByText(/penandatangan belum atur tanda tangan/i)).toBeTruthy();
+    expect(await within(card).findByText(/penandatangan belum atur tanda tangan/i)).toBeTruthy();
+  });
+});
+
+describe("MonitoringPage — Laporan Terbaru", () => {
+  it("recent reports show at most ten rows with dynamic subtitle", async () => {
+    renderPageAs();
+
+    // Fetch khusus Laporan Terbaru: per_page 10 + sort report_date desc + date.
+    await waitFor(() => {
+      expect(mockedList).toHaveBeenCalledWith({
+        per_page: 10,
+        sort: "report_date",
+        direction: "desc",
+        date: todayLocal(),
+      });
+    });
+
+    // 12 laporan di mock → maksimal 10 baris ter-render.
+    await screen.findByTestId("wfh-report-row-20");
+    const renderedRows = recentReports
+      .map((r) => screen.queryByTestId(`wfh-report-row-${r.id}`))
+      .filter(Boolean);
+    expect(renderedRows).toHaveLength(10);
+
+    // Subtitle dinamis: tanggal board = hari ini → "hari ini".
+    expect(screen.getByText("12 laporan masuk hari ini")).toBeTruthy();
+  });
+
+  it("lihat_semua_applies_selected_date_to_reports_tab", async () => {
+    renderPageAs();
+    await screen.findByTestId("wfh-report-row-20");
+
+    // Pilih tanggal lain di papan dulu → hand-off harus membawa tanggal itu,
+    // bukan tanggal fetch awal.
+    await pickDate(screen.getByLabelText("Tanggal papan"), "2026-07-11");
+    await waitFor(() => {
+      expect(mockedBoard).toHaveBeenLastCalledWith({ date: "2026-07-11" });
+    });
+    await waitFor(() => {
+      expect(mockedList).toHaveBeenLastCalledWith({
+        per_page: 10,
+        sort: "report_date",
+        direction: "desc",
+        date: "2026-07-11",
+      });
+    });
+
+    await userEvent.click(screen.getByRole("button", { name: "Lihat semua" }));
+
+    // Tab Semua Laporan aktif dan fetch-nya membawa rentang tanggal terpilih.
+    expect(screen.getByTestId("monitoring-tab-reports").getAttribute("aria-selected")).toBe("true");
+    await waitFor(() => {
+      expect(mockedList).toHaveBeenLastCalledWith({
+        date_from: "2026-07-11",
+        date_to: "2026-07-11",
+        page: 1,
+      });
+    });
   });
 });
 
@@ -669,7 +793,7 @@ describe("MonitoringPage — regresi visibilitas error (a602c46)", () => {
 
     await userEvent.click(screen.getByTestId("monitoring-tab-reports"));
     await waitFor(() => {
-      expect(mockedList).toHaveBeenCalledTimes(1);
+      expect(mockedList).toHaveBeenCalledWith({});
     });
     await userEvent.click(screen.getByTestId("monitoring-tab-board"));
 
@@ -677,8 +801,14 @@ describe("MonitoringPage — regresi visibilitas error (a602c46)", () => {
   });
 
   it("list 422 → pesan server tampil dan selamat dari pindah tab", async () => {
-    mockedList.mockRejectedValueOnce(
-      new ApiError("http", "User tidak terhubung dengan bidang manapun.", { status: 422 }),
+    // Reject hanya fetch tab Semua Laporan (query polos), bukan fetch
+    // Laporan Terbaru yang membawa `date`.
+    mockedList.mockImplementation((query: ListAdminReportsQuery = {}) =>
+      query.date === undefined
+        ? Promise.reject(
+            new ApiError("http", "User tidak terhubung dengan bidang manapun.", { status: 422 }),
+          )
+        : Promise.resolve({ reports: recentReports, meta: recentMeta }),
     );
     renderPageAs();
     await openReportsTab();

@@ -57,7 +57,7 @@ function DateNavigation({
           >
             <ChevronLeft />
           </Button>
-          <DateInput value={date} onChange={onChange} />
+          <DateInput value={date} onChange={onChange} aria-label="Tanggal papan" />
           <Button
             variant="outline"
             size="icon"
