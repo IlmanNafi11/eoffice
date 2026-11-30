@@ -155,7 +155,7 @@ Route::middleware(['auth:sanctum', 'password.changed'])->group(function () {
     Route::get('/admin/wfh/monitoring', [WfhMonitoringController::class, 'index'])
         ->middleware('permission:wfh.monitoring.view');
     Route::post('/admin/wfh/remind', [WfhReminderController::class, 'store'])
-        ->middleware('permission:wfh.monitoring.view');
+        ->middleware(['permission:wfh.monitoring.view', 'throttle:wfh-remind']);
 
     Route::get('/admin/wfh/reports', [ReportController::class, 'adminIndex'])
         ->middleware('permission:wfh.monitoring.view');

@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Wfh;
 
+use App\Domains\Wfh\Models\WfhReminderSend;
 use App\Domains\Wfh\Models\WfhReport;
 use App\Models\Field;
 use App\Models\Team;
@@ -205,5 +206,208 @@ class WfhRemindEndpointTest extends TestCase
 
         Notification::assertNothingSent();
         $this->assertDatabaseCount('wfh_reminder_sends', 0);
+    }
+
+    public function test_kepala_tim_cannot_remind_user_from_sibling_team(): void
+    {
+        // Regression (ship closeout B6): only the cross-field KB branch was
+        // tested, so a regression confined to the team-scope branch shipped
+        // green.
+        $field = Field::factory()->create();
+        $teamA = Team::factory()->create(['field_id' => $field->id]);
+        $teamB = Team::factory()->create(['field_id' => $field->id]);
+        $kt = User::factory()->create(['team_id' => $teamA->id]);
+        $kt->assignRole('kepala_tim');
+        $teamA->update(['leader_id' => $kt->id]);
+        $sibling = User::factory()->create(['team_id' => $teamB->id]);
+
+        Sanctum::actingAs($kt);
+        Notification::fake();
+
+        $this->postJson('/api/admin/wfh/remind', ['user_ids' => [$sibling->id]])
+            ->assertStatus(403)
+            ->assertJsonPath('success', false);
+
+        Notification::assertNothingSent();
+        $this->assertDatabaseCount('wfh_reminder_sends', 0);
+    }
+
+    public function test_kepala_tim_can_remind_own_team_member(): void
+    {
+        $field = Field::factory()->create();
+        $team = Team::factory()->create(['field_id' => $field->id]);
+        $kt = User::factory()->create(['team_id' => $team->id]);
+        $kt->assignRole('kepala_tim');
+        $team->update(['leader_id' => $kt->id]);
+        $member = User::factory()->create(['team_id' => $team->id]);
+
+        Sanctum::actingAs($kt);
+        Notification::fake();
+
+        $this->postJson('/api/admin/wfh/remind', ['user_ids' => [$member->id]])
+            ->assertStatus(200)
+            ->assertJsonPath('data.sent', 1);
+
+        Notification::assertSentTo($member, WfhReminderNotification::class);
+    }
+
+    public function test_scope_rejection_precedes_inactive_rejection(): void
+    {
+        // Precedence is scope → inactive → submitted so an out-of-scope id
+        // is never distinguishable from an inactive one (security finding).
+        $fieldA = Field::factory()->create();
+        $teamA = Team::factory()->create(['field_id' => $fieldA->id]);
+        $kb = User::factory()->create(['team_id' => $teamA->id]);
+        $kb->assignRole('kepala_bidang');
+        $fieldA->update(['head_id' => $kb->id]);
+
+        $fieldB = Field::factory()->create();
+        $teamB = Team::factory()->create(['field_id' => $fieldB->id]);
+        $outside = User::factory()->create(['team_id' => $teamB->id]);
+        $inactive = User::factory()->create(['team_id' => $teamA->id, 'is_active' => false]);
+
+        Sanctum::actingAs($kb);
+        Notification::fake();
+
+        $this->postJson('/api/admin/wfh/remind', ['user_ids' => [$inactive->id, $outside->id]])
+            ->assertStatus(403);
+
+        Notification::assertNothingSent();
+        $this->assertDatabaseCount('wfh_reminder_sends', 0);
+    }
+
+    public function test_inactive_rejection_precedes_submitted_rejection(): void
+    {
+        $this->actingAsAdmin();
+        $inactive = User::factory()->create(['is_active' => false]);
+        $submitted = User::factory()->create();
+        WfhReport::factory()->pending()->create([
+            'user_id' => $submitted->id,
+            'report_date' => '2026-11-30',
+        ]);
+        Notification::fake();
+
+        $this->postJson('/api/admin/wfh/remind', ['user_ids' => [$submitted->id, $inactive->id]])
+            ->assertStatus(422)
+            ->assertJsonPath('message', 'Ada user yang tidak aktif dan tidak dapat diingatkan.');
+
+        Notification::assertNothingSent();
+    }
+
+    public function test_unknown_user_id_is_reported_as_not_found(): void
+    {
+        // Previously a nonexistent/soft-deleted id fell through to the
+        // "sudah mengirimkan laporan" branch, which was factually wrong.
+        $this->actingAsAdmin();
+        Notification::fake();
+
+        $this->postJson('/api/admin/wfh/remind', ['user_ids' => [PHP_INT_MAX]])
+            ->assertStatus(422)
+            ->assertJsonPath('message', 'Ada user yang tidak ditemukan.');
+
+        Notification::assertNothingSent();
+        $this->assertDatabaseCount('wfh_reminder_sends', 0);
+    }
+
+    public function test_duplicate_user_ids_are_deduplicated(): void
+    {
+        $admin = $this->actingAsAdmin();
+        $user = User::factory()->create();
+        Notification::fake();
+
+        $this->postJson('/api/admin/wfh/remind', ['user_ids' => [$user->id, $user->id]])
+            ->assertStatus(200)
+            ->assertJsonPath('data.sent', 1);
+
+        Notification::assertSentTimes(WfhReminderNotification::class, 1);
+        $this->assertDatabaseCount('wfh_reminder_sends', 1);
+        $this->assertDatabaseHas('wfh_reminder_sends', [
+            'user_id' => $user->id,
+            'sent_by' => $admin->id,
+        ]);
+    }
+
+    public function test_explicit_date_drives_audit_and_email(): void
+    {
+        $this->actingAsAdmin();
+        $user = User::factory()->create();
+        Notification::fake();
+
+        $this->postJson('/api/admin/wfh/remind', [
+            'user_ids' => [$user->id],
+            'date' => '2026-11-28',
+        ])->assertStatus(200);
+
+        $this->assertDatabaseHas('wfh_reminder_sends', [
+            'user_id' => $user->id,
+            'report_date' => '2026-11-28',
+        ]);
+        Notification::assertSentTo($user, WfhReminderNotification::class,
+            function (WfhReminderNotification $notification, array $channels) use ($user) {
+                return str_contains($notification->toMail($user)->render(), '28-11-2026');
+            });
+    }
+
+    public function test_audit_row_records_sent_at(): void
+    {
+        $this->actingAsAdmin();
+        $user = User::factory()->create();
+        Notification::fake();
+
+        $this->postJson('/api/admin/wfh/remind', ['user_ids' => [$user->id]])
+            ->assertStatus(200);
+
+        $row = WfhReminderSend::query()->sole();
+        $this->assertSame('2026-11-30 10:00:00', $row->sent_at->toDateTimeString());
+    }
+
+    public function test_accepts_exactly_one_hundred_users(): void
+    {
+        $this->actingAsAdmin();
+        $users = User::factory()->count(100)->create();
+        Notification::fake();
+
+        $this->postJson('/api/admin/wfh/remind', [
+            'user_ids' => $users->pluck('id')->all(),
+        ])->assertStatus(200)->assertJsonPath('data.sent', 100);
+
+        $this->assertDatabaseCount('wfh_reminder_sends', 100);
+    }
+
+    public function test_remind_endpoint_is_rate_limited_per_actor(): void
+    {
+        // Ship closeout B5: the endpoint used to sit only in the shared
+        // 60/min bucket, letting one actor queue up to 6,000 emails/minute.
+        $this->actingAsAdmin();
+        $user = User::factory()->create();
+        Notification::fake();
+
+        for ($i = 0; $i < 6; $i++) {
+            $this->postJson('/api/admin/wfh/remind', ['user_ids' => [$user->id]])
+                ->assertStatus(200);
+        }
+
+        $this->postJson('/api/admin/wfh/remind', ['user_ids' => [$user->id]])
+            ->assertStatus(429);
+
+        $this->assertSame(6, WfhReminderSend::query()->count());
+    }
+
+    public function test_same_user_date_can_be_reminded_again_no_dedupe(): void
+    {
+        // Deliberate decision (SPEC assumption 3): audit rows are a per-send
+        // log, not an idempotency key; only the rate limiter bounds repeats.
+        // Pinned so a future "fix the duplicate audit" change breaks loudly.
+        $this->actingAsAdmin();
+        $user = User::factory()->create();
+        Notification::fake();
+
+        $this->postJson('/api/admin/wfh/remind', ['user_ids' => [$user->id]])
+            ->assertStatus(200);
+        $this->postJson('/api/admin/wfh/remind', ['user_ids' => [$user->id]])
+            ->assertStatus(200);
+
+        Notification::assertSentTimes(WfhReminderNotification::class, 2);
+        $this->assertDatabaseCount('wfh_reminder_sends', 2);
     }
 }

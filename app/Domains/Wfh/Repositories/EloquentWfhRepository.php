@@ -536,6 +536,15 @@ class EloquentWfhRepository extends EloquentRepository implements WfhRepositoryI
         }, $teamId, $fieldId);
     }
 
+    public function getRemindableUsersByIds(string $date, array $ids, ?int $teamId = null, ?int $fieldId = null): array
+    {
+        return $this->monitoringUserQuery(function () use ($date, $ids) {
+            return User::whereIn('id', $ids)->whereDoesntHave('wfhReports', fn ($q) => $q
+                ->where('report_date', $date)
+                ->whereIn('status', WfhReportStatus::LIVE));
+        }, $teamId, $fieldId);
+    }
+
     public function getMonitoringOverview(string $date, ?int $teamId = null, ?int $fieldId = null): array
     {
         // One roster aggregate: active users in scope grouped by team. Teams

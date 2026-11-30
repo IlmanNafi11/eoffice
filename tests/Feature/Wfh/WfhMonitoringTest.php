@@ -419,6 +419,33 @@ class WfhMonitoringTest extends TestCase
         );
     }
 
+    public function test_trend_delta_is_negative_when_previous_window_is_larger(): void
+    {
+        Carbon::setTestNow(Carbon::parse('2026-07-20 10:00:00', 'Asia/Jakarta'));
+
+        $field = Field::factory()->create();
+        $team = Team::factory()->create(['field_id' => $field->id]);
+        $admin = User::factory()->create(['team_id' => $team->id]);
+        $admin->assignRole('admin');
+        $users = User::factory()->count(5)->create(['team_id' => $team->id])->values();
+
+        // Current window: 3 submissions on 2026-07-20.
+        foreach ($users->take(3) as $user) {
+            WfhReport::factory()->approved()->create(['user_id' => $user->id, 'report_date' => '2026-07-20']);
+        }
+        // Previous window: 5 submissions (all on 07-09).
+        foreach ($users as $user) {
+            WfhReport::factory()->approved()->create(['user_id' => $user->id, 'report_date' => '2026-07-09']);
+        }
+
+        Sanctum::actingAs($admin);
+
+        $this->assertSame(
+            -40.0,
+            (float) $this->getJson('/api/admin/wfh/monitoring?date=2026-07-20')->assertOk()->json('data.trend_delta'),
+        );
+    }
+
     public function test_trend_delta_null_when_previous_window_empty(): void
     {
         Carbon::setTestNow(Carbon::parse('2026-07-20 10:00:00', 'Asia/Jakarta'));

@@ -46,8 +46,17 @@ interface WfhRepositoryInterface extends RepositoryInterface
     /**
      * Users with no SUBMITTED report (pending/approved) for the date; active
      * users in scope only. Draft/rejected/no report = belum lapor.
-     */
     public function getUsersWithoutReport(string $date, ?int $teamId = null, ?int $fieldId = null): array;
+
+    /**
+     * Same "belum lapor" semantics as getUsersWithoutReport, but restricted
+     * to the given ids — the remind endpoint validates a bounded selection
+     * instead of loading the whole scope's roster (ship closeout B5).
+     *
+     * @param  list<int>  $ids
+     * @return list<array<string, mixed>>
+     */
+    public function getRemindableUsersByIds(string $date, array $ids, ?int $teamId = null, ?int $fieldId = null): array;
 
     /**
      * Per-team aggregates, compliance stats, 7-workday trend and its delta

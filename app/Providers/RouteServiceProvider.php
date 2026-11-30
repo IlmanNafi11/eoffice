@@ -32,6 +32,13 @@ class RouteServiceProvider extends ServiceProvider
             return Limit::perMinute(10)->by($request->user()?->id ?: $request->ip());
         });
 
+        // Reminders queue up to 100 emails per request; without a dedicated
+        // bucket one actor could replay the endpoint ~60×/min and mail-bomb
+        // a colleague through legitimate authority (ship closeout B5).
+        RateLimiter::for('wfh-remind', function (Request $request) {
+            return Limit::perMinute(6)->by($request->user()?->id ?: $request->ip());
+        });
+
         RateLimiter::for('auth', function (Request $request) {
             return Limit::perMinute(5)->by($request->input('email').'|'.$request->ip());
         });
