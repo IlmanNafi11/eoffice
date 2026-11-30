@@ -3,6 +3,7 @@
 namespace Tests\Feature\Wfh;
 
 use App\Domains\Wfh\Models\WfhAttendance;
+use App\Domains\Wfh\Models\WfhReminderDispatch;
 use App\Domains\Wfh\Models\WfhReport;
 use App\Models\Setting;
 use App\Models\User;
@@ -117,6 +118,35 @@ class WfhReminderCommandTest extends TestCase
 
         // Only one notification sent total across both runs
         Notification::assertSentTimes(WfhReminderNotification::class, 1);
+    }
+
+    public function test_skips_audience_when_another_run_holds_the_claim(): void
+    {
+        // Ship review #36 (test-engineer gap): the single-flight path had no
+        // coverage. A concurrent run owns the dispatch slot before this one
+        // starts, so this run must insert nothing, mail nobody, and leave
+        // the winner's claim row untouched (the release token is the
+        // winner's `dispatched_at`, not this run's).
+        Notification::fake();
+
+        User::factory()->create(); // no attendance, no report
+
+        $winnerAt = now()->subMinute()->startOfSecond();
+        $winner = WfhReminderDispatch::create([
+            'dispatch_date' => now()->toDateString(),
+            'dispatched_at' => $winnerAt,
+        ]);
+
+        $this->artisan('wfh:send-reminders')
+            ->expectsOutput('Notifikasi sudah dikirim hari ini. Lewati.')
+            ->assertSuccessful();
+
+        Notification::assertNothingSent();
+        $this->assertDatabaseCount('wfh_reminder_dispatches', 1);
+        $this->assertSame(
+            $winnerAt->toDateTimeString(),
+            $winner->fresh()->dispatched_at->toDateTimeString(),
+        );
     }
 
     public function test_skips_on_weekend(): void

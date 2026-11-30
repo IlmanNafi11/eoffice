@@ -8,7 +8,7 @@ use App\Models\Setting;
 use App\Models\User;
 use App\Notifications\WfhReminderNotification;
 use Illuminate\Console\Command;
-use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 
 class SendWfhReminders extends Command
@@ -43,53 +43,76 @@ class SendWfhReminders extends Command
             return Command::SUCCESS;
         }
 
-        // 3. Skip if already dispatched today (idempotency). The Cache::lock
-        // makes the check-and-send sequence single-flight: two workers
-        // starting together can no longer both pass the exists() check and
-        // mail the whole audience twice (ship review #35 Low). With CACHE_DRIVER=file
-        // (current deployment) the lock is per-process; it becomes a real
-        // cross-worker mutex once the cache moves to a shared store.
-        if (WfhReminderDispatch::where('dispatch_date', $today)->exists()) {
+        // 3. Claim today's dispatch slot ATOMICALLY (ship review #35 Low,
+        // #36 Medium). The claim IS the idempotency guard: the unique
+        // `dispatch_date` index makes exactly one worker win, at any scale
+        // and on any cache driver (the previous Cache::lock was host-local
+        // and expired mid-run on a slow send). A loser inserts nothing and
+        // skips without mailing the audience a second time.
+        //
+        // At-least-once on failure: if the send throws, the claim is
+        // released so the next tick retries the whole audience (pinned by
+        // test_retry_after_failed_send_reminds_the_audience, now on the
+        // claim). `dispatched_at` doubles as the claim token: the release
+        // matches on it, so it can only delete the row this run created.
+        $sentAt = $this->claimDispatch($today, now());
+        if ($sentAt === null) {
             $this->info('Notifikasi sudah dikirim hari ini. Lewati.');
 
             return Command::SUCCESS;
         }
 
-        $lock = Cache::lock('wfh-reminders:'.$today, 60);
-        if (! $lock->get()) {
-            $this->info('Pengiriman pengingat lain sedang berjalan. Lewati.');
-
-            return Command::SUCCESS;
-        }
-
         try {
-            return $this->sendFor($today);
-        } finally {
-            $lock->release();
+            $this->sendFor($today);
+        } catch (\Throwable $e) {
+            WfhReminderDispatch::where('dispatch_date', $today)
+                ->where('dispatched_at', $sentAt)
+                ->delete();
+
+            throw $e;
         }
+
+        return Command::SUCCESS;
     }
 
-    private function sendFor(string $today): int
+    /**
+     * Insert-only claim of today's dispatch slot (ON CONFLICT DO NOTHING
+     * RETURNING). Returns the row's `dispatched_at`, or null when another
+     * run already owns the slot. The row is written BEFORE the send so the
+     * unique index — not a cache lock — is the single-flight primitive.
+     */
+    private function claimDispatch(string $today, \DateTimeInterface $startedAt): ?string
+    {
+        $query = WfhReminderDispatch::query()->getQuery();
+        $sql = DB::getQueryGrammar()->compileInsert($query, [[
+            'dispatch_date' => $today,
+            'dispatched_at' => $startedAt,
+            'created_at' => $startedAt,
+            'updated_at' => $startedAt,
+        ]]).' on conflict (dispatch_date) do nothing returning dispatched_at';
+
+        $row = DB::selectOne($sql, [$today, $startedAt, $startedAt, $startedAt]);
+
+        return $row === null ? null : (string) $row->dispatched_at;
+    }
+
+    private function sendFor(string $today): void
     {
         // 4. Audience = "belum lapor" (no submitted report). Attendance is
         // informational only — a user who checked in but never submitted is
         // still reminded, matching the monitoring board's semantics.
         $noReportIds = collect($this->wfhRepository->getUsersWithoutReport($today))->pluck('id');
 
-        // The guard row is written AFTER a successful send (at-least-once
-        // semantics, pinned by WfhReminderCommandTest): an empty audience
-        // still closes the day — rerunning must never resend — while a send
-        // failure leaves NO row so the next run retries the whole audience.
-        // A partial worker failure after queueing is accepted over-recording
-        // for this table, same trade-off as the remind endpoint.
+        // The claim row already exists (written before the send), so an
+        // empty audience simply closes the day — rerunning must never
+        // resend. A send failure deletes the claim above, leaving no row so
+        // the next run retries the whole audience. A partial worker failure
+        // after queueing is accepted over-recording for this table, same
+        // trade-off as the remind endpoint.
         if ($noReportIds->isEmpty()) {
             $this->info('Tidak ada user yang perlu diingatkan.');
-            WfhReminderDispatch::create([
-                'dispatch_date' => $today,
-                'dispatched_at' => now(),
-            ]);
 
-            return Command::SUCCESS;
+            return;
         }
 
         $users = User::whereIn('id', $noReportIds)->get();
@@ -104,13 +127,5 @@ class SendWfhReminders extends Command
             currentDate: $now->format('d-m-Y'),
         ));
         $this->info("Notifikasi dikirim ke {$count} user.");
-
-        // 5. Record dispatch (idempotency guard)
-        WfhReminderDispatch::create([
-            'dispatch_date' => $today,
-            'dispatched_at' => now(),
-        ]);
-
-        return Command::SUCCESS;
     }
 }
