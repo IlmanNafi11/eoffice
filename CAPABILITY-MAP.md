@@ -132,6 +132,27 @@ terpisah. Spec: `SPEC-qr-spa-redirect.md`, `SPEC-field-user-picker.md`.
 
 **Build order:** satu modul, urutan T1–T12 di plan (trait → backend per endpoint → API client → komponen header → wiring halaman → kontrak).
 
+## Capability Map: Monitoring WFH Dashboard (2026-11-29)
+
+> Spec: `SPEC-wfh-monitoring-dashboard.md` (approved 2026-11-29; root
+> `SPEC.md` saat implementasi, dipindah saat closeout 2026-11-30).
+> Plan: `tasks/plan.md` (T1–T10). Design:
+> `docs/superpowers/specs/2026-11-29-wfh-monitoring-dashboard-design.md`.
+
+| Module id | Responsibility | Depends on | Status |
+|---|---|---|---|
+| `wfh-monitoring-dashboard` | Tab "Papan Harian" Monitoring WFH dibangun ulang sesuai desain Pencil: `GET /admin/wfh/monitoring` diperkaya (`teams`, `stats`, `trend`, `trend_delta`, `attention_total`; kepatuhan = laporan tersubmit, user aktif saja), endpoint `POST /admin/wfh/remind` (guard scope + audiens all-or-nothing, audit `wfh_reminder_sends`, email reason-free), komponen dashboard per kartu + komposisi board, Laporan Terbaru + hand-off "Lihat semua" | `wfh-reports`, `sort-by` | **CLOSED 2026-11-30** (T1–T10, `df89cbc`…; OpenAPI v6.17.0; backend monitoring + remind + cron hijau, Pint clean; FE 54 test komponen/halaman hijau, tsc + build bersih; smoke browser admin + kepala tim tercatat di commit closeout) |
+
+**Build order:** T1 endpoint diperkaya → T2 remind endpoint → T3 kontrak
+OpenAPI v6.17.0 + tipe + client → T4 slice → T5–T8 komponen (paralel-able) →
+T9 komposisi board → T10 closeout.
+
+## Closure log (Monitoring WFH Dashboard)
+
+| Date | Module | Findings closed | Evidence |
+|---|---|---|---|
+| 2026-11-30 | `wfh-monitoring-dashboard` | Checkpoint A/B/C review human approved 2026-11-30; triase vitest penuh: 2 timezone activities-editor, 1 ResizeAttendancePhotos, 3 ChangePackageForm pre-existing (semua hijau solo) | `WfhMonitoringTest`, `WfhRemindEndpointTest`, `WfhReminderCommandTest`, `wfh-monitoring.test.ts`, `wfhMonitoringSlice.test.ts`, 6 test komponen monitoring, `MonitoringPage.test.tsx` (28); gate penuh + smoke di commit closeout |
+
 ## Capability Map: Foto Profil + Evaluasi WebP (2026-11-29)
 
 > Spec: `SPEC.md` root (approved, menggantikan `SPEC-pdf-image-performance.md`).

@@ -119,3 +119,12 @@ per task) atas arahan user; recovery: D1–D9 sumber kebenaran teknis.
 | 2026-11-02 | `ui-form-kit` | Select/Checkbox/Popover/Calendar/Command shadcn + animate; adapter DateInput (string `""` ⇄ tanggal, kontrak lama utuh), FileInput (`inputLabel` aksesibel, reset, clear), MonthInput (BRL `yyyy-MM`), Combobox | Task 2 `npm test` smoke Select jsdom; Task 3–5 test per komponen; `tsc`+build hijau per commit |
 | 2026-11-02 | `evaluator-picker` | `listFieldUsers` (users.ts + users.test.ts), tipe `PickerUser`; Combobox evaluator (mount fetch, pilih, clear) | Task 6–8 test hijau; payload `evaluator_id` dites |
 | 2026-11-02 | `page-migration` + closeout | ~24 kontrol native → kit di 12 file: admin 2 halaman, changes 2, WfhReports/TeamReports/ReportDetail, MonitoringPage (filter+board), ChangePackageFormPage sisa (3 date, 2 select, 2 checkbox), ProfileFileInput, attendance-upload | Commit `bd38d6c`…`ad9c97c`; audit grep native = NOL; 48 files / 546 tests green, tsc + build bersih; E2E browser nyata: form paket submit end-to-end (date picker → select → combobox evaluator `GET /api/users` → Submit → detail `/changes/161`), FileInput tanda tangan upload → preview `naturalWidth`>0, QR `/api/verify/{token}` 302 → SPA `/verify/{token}` render |
+
+## Capability Map: Monitoring WFH Dashboard (2026-11-29)
+
+> Spec: `SPEC.md` root (approved 2026-11-29). Contract: `postman/specs/openapi.yaml`
+> v6.17.0 (operasi `getWfhMonitoring` diperluas + `remindWfhUsers` baru).
+
+| Module id | Responsibility | Reuses primitives from | Status |
+|---|---|---|---|
+| `wfh-monitoring-dashboard` | Tab "Papan Harian" MonitoringPage dibangun ulang: `DateNavigation` (ringkasan, prev/next, `DateInput`, "Hari ini"), `TrendChart` (7 bar + delta), `ComplianceDonut` (persen tengah + legenda), `AttentionCard` (≤5 baris + badge total) + `AttentionDialog` (checkbox + select-all + kirim pengingat), `TeamComplianceCard` (progress bar 2 segmen + PDF gate `export_pdf`), Laporan Terbaru (≤10, state lokal) + hand-off "Lihat semua" membawa tanggal | `ui-form-kit`, `wfh-reports` (`WfhReportRow`, `SortableTh`), chart `ChartContainer` + `--chart-*` | **CLOSED 2026-11-30** (T3–T9, `df89cbc`…`7a0f4d4`; client `remindWfhUsers` + thunk + 6 komponen monitoring + komposisi; 54 test komponen/halaman hijau, tsc + build bersih) |

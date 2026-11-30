@@ -5,6 +5,29 @@ Rilis internal dibatasi oleh modul; lihat `SPEC-*.md` untuk kontrak tiap modul.
 
 ## [Unreleased]
 
+### Added (full-stack, 2026-11-29 — dashboard monitoring WFH)
+- Tab "Papan Harian" halaman Monitoring WFH dibangun ulang mengikuti desain
+  Pencil: kartu navigasi tanggal (ringkasan, prev/next, "Hari ini"), tren
+  kepatuhan 7 hari kerja dengan delta, donut Patuh vs Tidak Patuh, kartu
+  "Perlu Perhatian" dengan dialog pengingat, kartu kepatuhan per tim dengan
+  progress bar dua segmen, dan tabel Laporan Terbaru (≤10 baris) dengan
+  hand-off "Lihat semua" yang membawa tanggal terpilih ke tab Semua Laporan.
+- Kepatuhan kini berarti laporan tersubmit (pending/approved); absensi hanya
+  informasional di baris ringkasan tanggal dan statistik "Tidak absen".
+  Semua angka hanya menghitung user aktif.
+- `GET /admin/wfh/monitoring` diperkaya dengan `teams`, `stats`, `trend`,
+  `trend_delta`, dan `attention_total`; `no_report` kini berarti "belum
+  submit" (draft/rejected/tanpa laporan) dan menjadi sumber tunggal dialog
+  perhatian. Field lama tetap.
+- Endpoint baru `POST /admin/wfh/remind`: kirim pengingat per-baris atau
+  bulk (≤100 user) dengan guard scope lintas bidang (403) dan guard audiens
+  all-or-nothing (user yang sudah submit menolak seluruh seleksi); bebas
+  waktu (jendela waktu tetap milik cron `wfh:send-reminders`); audit ke
+  tabel baru `wfh_reminder_sends`; email reason-free yang menyebut tanggal.
+- Kontrak diperbarui ke OpenAPI v6.17.0 (skema `MonitoringTeam`,
+  `MonitoringStats`, `MonitoringTrendDay`, perluasan
+  `WfhMonitoringResponse`, operasi `remindWfhUsers`).
+
 ### Fixed (frontend, 2026-11-29 — affordance sort selalu terlihat)
 - Header kolom sortable kini menampilkan chevron netral (`ChevronsUpDown`)
   sejak awal, tanpa perlu mengklik kolom dulu. Sebelumnya indikator arah
