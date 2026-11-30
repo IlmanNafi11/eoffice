@@ -32,7 +32,7 @@ class WfhReminderController extends Controller
 
         $validated = $request->validate([
             'user_ids' => ['required', 'array', 'min:1', 'max:100'],
-            'user_ids.*' => ['integer'],
+            'user_ids.*' => ['integer', 'distinct'],
             'date' => ['nullable', 'date_format:Y-m-d'],
         ]);
 

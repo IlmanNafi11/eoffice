@@ -5,6 +5,29 @@ Rilis internal dibatasi oleh modul; lihat `SPEC-*.md` untuk kontrak tiap modul.
 
 ## [Unreleased]
 
+### Fixed (full-stack, 2026-11-30 — closeout ship review #34 wfh monitoring)
+- Insert baris audit pengingat kini `insertOrIgnore` terhadap unique
+  `(user_id, report_date)`: pada race dua aktor konkuren, pihak yang kalah
+  dilewati senyap (batch berkurang ke pemenang), bukan gagal 500 via 23505.
+- Email pengingat kini dikirim SETELAH transaksi audit commit — jaminan
+  audit "satu pengingat per penerima per tanggal" tidak lagi bergantung pada
+  queue driver transaksional (redis/sqs tidak lagi meninggalkan email
+  yatim tanpa baris audit). Kegagalan dispatch setelah commit adalah
+  over-recording yang disengaja (baris tetap, email mungkin tidak keluar).
+- `user_ids` pada `POST /admin/wfh/remind` kini menolak duplikat (422,
+  `distinct`) alih-alih diam-diam dedup, sehingga batas 100 terdokumentasi
+  menghitung penerima unik.
+- `trend_delta` kini memakai ukuran yang sama di kedua sisi (jumlah
+  distinct-user harian), konsisten dengan bar chart; sebelumnya numerator
+  per-hari dibanding denominator distinct seluruh window sehingga persen
+  tidak apples-to-apples.
+- `rejectionFor` memakai predicate scope bersama (`userInMonitoringScope`)
+  yang sama dengan query eligibility — klasifikasi 403/422 tidak bisa
+  drift dari aturan eligibility.
+- Kontrak diperbarui ke OpenAPI v6.17.4: `uniqueItems: true` pada
+  `RemindWfhRequest.user_ids`, deskripsi `sent` mencakup cap konkurensi,
+  dan catatan dispatch-after-commit.
+
 ### Added (full-stack, 2026-11-29 — dashboard monitoring WFH)
 - Tab "Papan Harian" halaman Monitoring WFH dibangun ulang mengikuti desain
   Pencil: kartu navigasi tanggal (ringkasan, prev/next, "Hari ini"), tren

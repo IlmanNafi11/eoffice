@@ -311,22 +311,22 @@ class WfhRemindEndpointTest extends TestCase
         $this->assertDatabaseCount('wfh_reminder_sends', 0);
     }
 
-    public function test_duplicate_user_ids_are_deduplicated(): void
+    public function test_duplicate_user_ids_are_rejected_as_invalid(): void
     {
-        $admin = $this->actingAsAdmin();
+        // Ship review #34 (security Medium): `max:100` was validated before
+        // the dedupe, so a caller could satisfy the documented bound with
+        // duplicate entries. The contract now rejects duplicates outright
+        // (`user_ids.* => distinct`) instead of silently deduping.
+        $this->actingAsAdmin();
         $user = User::factory()->create();
         Notification::fake();
 
         $this->postJson('/api/admin/wfh/remind', ['user_ids' => [$user->id, $user->id]])
-            ->assertStatus(200)
-            ->assertJsonPath('data.sent', 1);
+            ->assertStatus(422)
+            ->assertJsonPath('success', false);
 
-        Notification::assertSentTimes(WfhReminderNotification::class, 1);
-        $this->assertDatabaseCount('wfh_reminder_sends', 1);
-        $this->assertDatabaseHas('wfh_reminder_sends', [
-            'user_id' => $user->id,
-            'sent_by' => $admin->id,
-        ]);
+        Notification::assertNothingSent();
+        $this->assertDatabaseCount('wfh_reminder_sends', 0);
     }
 
     public function test_remind_requires_monitoring_view_permission(): void
