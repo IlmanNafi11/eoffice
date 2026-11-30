@@ -5,7 +5,9 @@
  * - select-all mencentang semua baris;
  * - tombol "Kirim Pengingat (N)" — disabled saat 0 terpilih;
  * - kirim sukses → dispatch `remindWfhUsers({user_ids, date})`,
- *   konfirmasi "N pengingat terkirim", dialog ditutup;
+ *   konfirmasi "N pengingat terkirim" TETAP tampil sampai dialog ditutup
+ *   (B4: menutup otomatis membuang tanda terima), dialog tidak ditutup
+ *   oleh pengiriman itu sendiri;
  * - kirim gagal → pesan server tampil, dialog tetap terbuka;
  * - label dialog menyebut tanggal terpilih.
  */
@@ -35,27 +37,18 @@ const users: MonitoringUser[] = [
   {
     id: 1,
     name: "Andi Prasetyo",
-    nip: "199001012023011001",
-    email: "andi@kominfo.go.id",
-    is_active: true,
     team_id: 3,
     team: { id: 3, name: "Tim Aplikasi" },
   },
   {
     id: 2,
     name: "Citra Dewi",
-    nip: "199203012023011002",
-    email: "citra@kominfo.go.id",
-    is_active: true,
     team_id: 3,
     team: { id: 3, name: "Tim Aplikasi" },
   },
   {
     id: 3,
     name: "Budi Santoso",
-    nip: "198805012020011003",
-    email: "budi@kominfo.go.id",
-    is_active: true,
     team_id: null,
     team: null,
   },

@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Intern Kominfo API
-  version: 6.17.4
+  version: 6.17.5
   description: |
     API for the Intern Kominfo application — a government intern management
     platform with Work-From-Home (WFH) reporting, change management workflows,
@@ -24,6 +24,12 @@ info:
     - Everything above is gated by the `organization.manage` permission
       (admin role by default); other roles answer 403.
 
+    **v6.17.5 — Monitoring payload minimisation (ship review #35):**
+    - `MonitoringUser` no longer publishes `email`, `phone`, `nip`, `rank`,
+      `position` or `is_active`; the board renders only identity + team, so
+      the response now carries `id`, `name`, `team_id` and `team`. This
+      removes contact PII for every user listed as non-compliant. Any client
+      reading the dropped fields must stop relying on them.
     **v6.17.4 — WFH remind concurrency and input contract (ship review #34):**
     - `RemindWfhRequest.user_ids` now declares `uniqueItems: true`; duplicate
       ids are rejected as 422 instead of being silently deduplicated, so the
@@ -1641,28 +1647,6 @@ components:
         name:
           type: string
           example: Ahmad Wijaya
-        nip:
-          type: string
-          example: "198811202020011003"
-        email:
-          type: string
-          format: email
-          example: ahmad@kominfo.go.id
-        rank:
-          type: string
-          nullable: true
-          example: Penata Muda
-        position:
-          type: string
-          nullable: true
-          example: Staf Pelaksana
-        phone:
-          type: string
-          nullable: true
-          example: "082156789012"
-        is_active:
-          type: boolean
-          example: true
         team_id:
           type: integer
           nullable: true
@@ -1679,12 +1663,6 @@ components:
       example:
         id: 7
         name: Ahmad Wijaya
-        nip: "198811202020011003"
-        email: ahmad@kominfo.go.id
-        rank: Penata Muda
-        position: Staf Pelaksana
-        phone: "082156789012"
-        is_active: true
         team_id: 3
         team:
           id: 3

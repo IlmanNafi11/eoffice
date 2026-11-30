@@ -380,19 +380,13 @@ export interface WfhTeamReportDetail extends WfhTeamReport {
 
 /**
  * `#/components/schemas/MonitoringUser` — satu baris pada papan monitoring.
- * Bagian dari allowlist kolom `monitoringUserQuery` di backend: hanya kolom
- * publik, tanpa PII/timestamp (`select(['id', 'name', 'nip', 'email', 'rank',
- * 'position', 'phone', 'is_active', 'team_id'])->with('team:id,name')`).
+ * Allowlist `monitoringUserQuery` di backend sengaja hanya mengirim identitas
+ * + tim: email/nip/phone/rank/position tidak pernah dikirim (ship review #35),
+ * karena daftar ini justru mengidentifikasi orang sebagai belum patuh.
  */
 export interface MonitoringUser {
   id: number;
   name: string;
-  nip: string;
-  email: string;
-  rank?: string | null;
-  position?: string | null;
-  phone?: string | null;
-  is_active: boolean;
   team_id: number | null;
   team?: { id: number; name: string } | null;
 }

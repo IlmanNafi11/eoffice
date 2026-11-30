@@ -17,9 +17,6 @@ function user(id: number, name: string, teamName: string | null): MonitoringUser
   return {
     id,
     name,
-    nip: `1990010${id}2023011001`,
-    email: `${name.split(" ")[0]!.toLowerCase()}@kominfo.go.id`,
-    is_active: true,
     team_id: teamName === null ? null : 3,
     team: teamName === null ? null : { id: 3, name: teamName },
   };

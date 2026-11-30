@@ -68,9 +68,6 @@ const ok = (body: unknown) => queue.push({ status: 200, body });
 const staffA: MonitoringUser = {
   id: 7,
   name: "Budi Santoso",
-  nip: "198005052005011003",
-  email: "budi@example.go.id",
-  is_active: true,
   team_id: 3,
   team: { id: 3, name: "Tim Aplikasi Informatika" },
 };
@@ -78,9 +75,6 @@ const staffA: MonitoringUser = {
 const staffB: MonitoringUser = {
   id: 9,
   name: "Sari Dewi",
-  nip: "199003032010012005",
-  email: "sari@example.go.id",
-  is_active: true,
   team_id: null,
   team: null,
 };
