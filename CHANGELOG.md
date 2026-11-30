@@ -28,6 +28,26 @@ Rilis internal dibatasi oleh modul; lihat `SPEC-*.md` untuk kontrak tiap modul.
   `MonitoringStats`, `MonitoringTrendDay`, perluasan
   `WfhMonitoringResponse`, operasi `remindWfhUsers`).
 
+### Fixed (full-stack, 2026-11-30 — closeout ship review wfh monitoring)
+- Kontrak `date` pada `GET /admin/wfh/monitoring` dan `POST /admin/wfh/remind`
+  kini ketat `Y-m-d` (`date_format:Y-m-d`); format lain menjawab 422, bukan
+  menabrak kolom date PostgreSQL (500).
+- `POST /admin/wfh/remind` dibatasi 6 permintaan/menit per aktor (429) —
+  satu permintaan mengantre hingga 100 email; tanpa bucket khusus satu aktor
+  bisa membanjiri kotak masuk rekan lewat replay.
+- Guard all-or-nothing berurutan: di luar cakupan (403) → tidak aktif (422)
+  → sudah submit (422); id tak ditemukan/terhapus menjawab 422 "tidak
+  ditemukan", bukan salah diklasifikasi "sudah mengirimkan". Duplikat id
+  dalam satu permintaan dideduplikasi. Audit + dispatch dibungkus transaksi.
+- Agregat kepatuhan mengecualikan user soft-deleted di semua seksi:
+  `stats.non_compliant` selalu = `attention_total`.
+- `trend_delta` dibulatkan 1 desimal; kartu tren menampilkan placeholder
+  saat jendela hari kerja kosong.
+- Dialog pengingat: konfirmasi "N pengingat terkirim" kini terlihat (tetap
+  terbuka, `role="status"`), semua jalur tutup (Esc/overlay/X/Tutup) me-reset
+  state, dan klik ganda saat pengiriman in-flight diabaikan.
+- Kontrak diperbarui ke OpenAPI v6.17.1.
+
 ### Fixed (frontend, 2026-11-29 — affordance sort selalu terlihat)
 - Header kolom sortable kini menampilkan chevron netral (`ChevronsUpDown`)
   sejak awal, tanpa perlu mengklik kolom dulu. Sebelumnya indikator arah

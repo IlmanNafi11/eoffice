@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Intern Kominfo API
-  version: 6.17.0
+  version: 6.17.1
   description: |
     API for the Intern Kominfo application — a government intern management
     platform with Work-From-Home (WFH) reporting, change management workflows,
@@ -23,6 +23,20 @@ info:
       picker is searchable (`q`) and bounded (`limit`, 1..100) since v6.13.0.
     - Everything above is gated by the `organization.manage` permission
       (admin role by default); other roles answer 403.
+    **v6.17.1 — WFH Monitoring hardening (ship review closeout):**
+    - `date` on both `GET /api/admin/wfh/monitoring` and
+      `POST /api/admin/wfh/remind` is now strictly `Y-m-d`; other formats
+      answer 422 instead of reaching the date columns.
+    - `POST /api/admin/wfh/remind` is rate limited to 6 requests/minute per
+      actor (`429` when exceeded) — it queues up to 100 emails per request.
+    - All-or-nothing guard precedence is out-of-scope (403) → inactive
+      (422) → already submitted (422); a nonexistent/soft-deleted id
+      answers 422 "Ada user yang tidak ditemukan." Duplicate ids in one
+      request are deduplicated (`sent` counts unique users).
+    - The compliance aggregates exclude soft-deleted users everywhere, so
+      `stats.non_compliant` always equals `attention_total`.
+    - `trend_delta` is rounded to one decimal.
+
     **v6.17.0 — WFH Monitoring dashboard aggregates + reminder endpoint:**
     - `GET /api/admin/wfh/monitoring` gains `teams` (per-team compliance
       cards), `stats` (`total_members`/`compliant`/`non_compliant`/
