@@ -46,6 +46,7 @@ interface WfhRepositoryInterface extends RepositoryInterface
     /**
      * Users with no SUBMITTED report (pending/approved) for the date; active
      * users in scope only. Draft/rejected/no report = belum lapor.
+     */
     public function getUsersWithoutReport(string $date, ?int $teamId = null, ?int $fieldId = null): array;
 
     /**
@@ -59,14 +60,13 @@ interface WfhRepositoryInterface extends RepositoryInterface
     public function getRemindableUsersByIds(string $date, array $ids, ?int $teamId = null, ?int $fieldId = null): array;
 
     /**
-     * Insert reminder-audit rows, skipping rows that would violate the
-     * unique (user_id, report_date) cap. Returns the number of rows actually
-     * inserted, so the caller treats the database as the source of truth for
-     * which recipients were audited in a concurrent race (ship #34 C-1).
+     * ON CONFLICT DO NOTHING insert of audit rows; returns the user_ids of
+     * the rows THIS call actually inserted (conflicts skipped silently).
      *
      * @param  list<array<string, mixed>>  $rows
+     * @return list<int>
      */
-    public function insertOrIgnoreReminderSends(array $rows): int;
+    public function insertOrIgnoreReminderSends(array $rows): array;
 
     /**
      * Per-team aggregates, compliance stats, 7-workday trend and its delta

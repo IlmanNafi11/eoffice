@@ -379,12 +379,17 @@ class WfhRemindEndpointTest extends TestCase
         // between the pluck and the insert makes insertOrIgnore skip the
         // conflicting row. The batch must degrade to the winners (audit +
         // mail for the non-conflicting recipient), never to a 500.
+        //
+        // Ship review #35: the conflicting rows are materialized FIRST —
+        // they stand in for the concurrent winner that already committed —
+        // so this test also fails any implementation that re-derives `sent`
+        // from an existence query and re-mails the winner's recipients.
         $this->actingAsAdmin();
         $users = User::factory()->count(2)->create()->values();
         Notification::fake();
 
         $double = (new UniqueViolatingWfhRepository(app(WfhRepositoryInterface::class)))
-            ->insertRowsKeptBy(fn (int $index): bool => $index === 0);
+            ->insertRowsKeptBy(fn (int $index): bool => $index === 0, materializeConflicts: true);
         $this->instance(WfhRepositoryInterface::class, $double);
 
         $this->postJson('/api/admin/wfh/remind', ['user_ids' => $users->pluck('id')->all()])
@@ -392,7 +397,7 @@ class WfhRemindEndpointTest extends TestCase
             ->assertJsonPath('data.sent', 1);
 
         Notification::assertSentTimes(WfhReminderNotification::class, 1);
-        $this->assertDatabaseCount('wfh_reminder_sends', 1);
+        $this->assertDatabaseCount('wfh_reminder_sends', 2);
         $this->assertDatabaseHas('wfh_reminder_sends', ['user_id' => $users->first()->id]);
     }
 
@@ -413,6 +418,46 @@ class WfhRemindEndpointTest extends TestCase
 
         Notification::assertNothingSent();
         $this->assertDatabaseCount('wfh_reminder_sends', 0);
+    }
+
+    public function test_insert_or_ignore_returns_only_rows_this_call_inserted(): void
+    {
+        // Ship review #35 (test-engineer Gap-1): the contract that lets the
+        // controller trust the insert is that ON CONFLICT DO NOTHING
+        // RETURNING yields exactly the rows this call wrote — conflicts
+        // return nothing and never throw. Pin the repository directly
+        // against the real unique index so a driver change (e.g. an ORM
+        // insertOrIgnore without RETURNING) fails here instead of leaking
+        // into the sent set at runtime.
+        $admin = $this->actingAsAdmin();
+        $user = User::factory()->create();
+        $now = now();
+        $row = fn (): array => [
+            'user_id' => $user->id,
+            'report_date' => $now->toDateString(),
+            'sent_by' => $admin->id,
+            'sent_at' => $now,
+            'created_at' => $now,
+            'updated_at' => $now,
+        ];
+
+        /** @var WfhRepositoryInterface $repo */
+        $repo = app(WfhRepositoryInterface::class);
+
+        $first = $repo->insertOrIgnoreReminderSends([$row()]);
+        $this->assertSame([$user->id], $first);
+
+        // Same (user_id, report_date) again: conflict → empty, no throw.
+        $second = $repo->insertOrIgnoreReminderSends([$row()]);
+        $this->assertSame([], $second);
+
+        // Mixed batch: only the fresh row comes back.
+        $other = User::factory()->create();
+        $mixed = $repo->insertOrIgnoreReminderSends([
+            ['user_id' => $user->id, 'report_date' => $now->toDateString(), 'sent_by' => $admin->id, 'sent_at' => $now, 'created_at' => $now, 'updated_at' => $now],
+            ['user_id' => $other->id, 'report_date' => $now->toDateString(), 'sent_by' => $admin->id, 'sent_at' => $now, 'created_at' => $now, 'updated_at' => $now],
+        ]);
+        $this->assertSame([$other->id], $mixed);
     }
 
     public function test_explicit_date_drives_audit_and_email(): void

@@ -28,6 +28,9 @@ class UniqueViolatingWfhRepository implements RepositoryInterface, WfhRepository
     /** When set, insertOrIgnoreReminderSends keeps only the rows the predicate accepts (ON CONFLICT DO NOTHING mid-batch). */
     private ?\Closure $insertRowFilter = null;
 
+    /** When set, rows the predicate rejects are INSERTED by the double first, standing in for the concurrent winner that committed them. */
+    private bool $materializeConflicts = false;
+
     public function __construct(private WfhRepositoryInterface $real) {}
 
     /**
@@ -35,10 +38,17 @@ class UniqueViolatingWfhRepository implements RepositoryInterface, WfhRepository
      * insertOrIgnoreReminderSends keeps only the rows the predicate accepts
      * (by row index), so the batch degrades to the winners instead of
      * all-or-nothing.
+     *
+     * With $materializeConflicts, the rejected rows are inserted beforehand —
+     * exactly what a concurrent winner that already committed leaves behind.
+     * Without it, the double drops them, which makes any existence-based
+     * sent set look correct (ship review #35 Medium: a vacuous partial-race
+     * test).
      */
-    public function insertRowsKeptBy(callable $predicate): static
+    public function insertRowsKeptBy(callable $predicate, bool $materializeConflicts = false): static
     {
         $this->insertRowFilter = $predicate(...);
+        $this->materializeConflicts = $materializeConflicts;
 
         return $this;
     }
@@ -160,16 +170,26 @@ class UniqueViolatingWfhRepository implements RepositoryInterface, WfhRepository
         return $this->real->getMonitoringOverview($date, $teamId, $fieldId);
     }
 
-    public function insertOrIgnoreReminderSends(array $rows): int
+    public function insertOrIgnoreReminderSends(array $rows): array
     {
         $this->raiseIfConfigured(__FUNCTION__);
 
         if ($this->insertRowFilter !== null) {
             $kept = [];
+            $conflicts = [];
             foreach ($rows as $index => $row) {
                 if (($this->insertRowFilter)($index)) {
                     $kept[] = $row;
+                } else {
+                    $conflicts[] = $row;
                 }
+            }
+
+            // The rows our predicate rejected lost the race to an actor that
+            // already committed them: leave them in the table so a naive
+            // existence re-query would resurrect them into `sent`.
+            if ($this->materializeConflicts && $conflicts !== []) {
+                $this->real->insertOrIgnoreReminderSends($conflicts);
             }
 
             return $this->real->insertOrIgnoreReminderSends($kept);

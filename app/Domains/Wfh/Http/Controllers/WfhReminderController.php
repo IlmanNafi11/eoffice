@@ -50,12 +50,16 @@ class WfhReminderController extends Controller
         // of loading the whole scope's non-submitted roster just to diff
         // against it (ship closeout B5).
         //
-        // Eligibility runs INSIDE the audit transaction (ship review #33 H2):
-        // checked outside, a user submitting their report between the check
-        // and the commit still received a "you have not submitted" email.
-        // The unique (user_id, report_date) index also acts as the per-
-        // recipient frequency control (ship review #33 H1): the per-actor
-        // rate limiter bounds the actor's requests, not a victim's inbox.
+        // Eligibility runs INSIDE the audit transaction (ship review #33
+        // H2): checked outside, a user submitting their report between the
+        // check and the commit still received a "you have not submitted"
+        // email. READ COMMITTED keeps two statements on separate snapshots,
+        // so this NARROWS that race window to the transaction duration; it
+        // does not close it (ship review #35) — the same residual window
+        // the cron command accepts. The unique (user_id, report_date) index
+        // also acts as the per-recipient frequency control (ship review
+        // #33 H1): the per-actor rate limiter bounds the actor's requests,
+        // not a victim's inbox.
         $now = now();
 
         try {
@@ -64,7 +68,7 @@ class WfhReminderController extends Controller
             // failure after the insert) leaves an over-recorded row; the
             // rows stay when dispatch itself throws — a job that later fails
             // on the worker is accepted over-recording for this compliance
-            // table (pinned by test_dispatch_failure_leaves_audit_rows).
+            // table (pinned by test_dispatch_failure_after_commit_keeps_audit_rows).
             $result = DB::transaction(function () use ($requestedIds, $date, $teamId, $fieldId, $request, $now): array {
                 $eligibleIds = collect($this->wfhRepository->getRemindableUsersByIds($date, $requestedIds, $teamId, $fieldId))
                     ->pluck('id')
@@ -92,30 +96,25 @@ class WfhReminderController extends Controller
 
                 // Race-safe insert (ship review #34 C-1): a concurrent actor
                 // passing the cap check between this query and the insert
-                // trips the unique (user_id, report_date) index. insertOrIgnore
-                // turns that race into a silently smaller batch — the loser
-                // of the race is skipped, not a 500 — and the returned row
-                // count is the source of truth for what actually got audited.
-                $inserted = $this->wfhRepository->insertOrIgnoreReminderSends(collect($freshIds)->map(fn (int $id) => [
-                    'user_id' => $id,
-                    'report_date' => $date,
-                    'sent_by' => $request->user()->id,
-                    'sent_at' => $now,
-                    'created_at' => $now,
-                    'updated_at' => $now,
-                ])->all());
+                // trips the unique (user_id, report_date) index. The insert
+                // returns ON CONFLICT DO NOTHING RETURNING user_id, so the
+                // loser of the race is skipped and only the rows THIS
+                // request wrote become the sent set — a winner's committed
+                // row must never be re-mailed by the loser (ship #35 High).
+                // This also drops the previous per-id existence re-query,
+                // which folded a concurrent winner back into `sent`.
+                $sentIds = $this->wfhRepository->insertOrIgnoreReminderSends(
+                    array_map(fn (int $id) => [
+                        'user_id' => $id,
+                        'report_date' => $date,
+                        'sent_by' => $request->user()->id,
+                        'sent_at' => $now,
+                        'created_at' => $now,
+                        'updated_at' => $now,
+                    ], $freshIds),
+                );
 
-                if ($inserted === 0) {
-                    return ['sent' => []];
-                }
-
-                return ['sent' => collect($freshIds)
-                    ->filter(fn (int $id) => WfhReminderSend::query()
-                        ->where('user_id', $id)
-                        ->where('report_date', $date)
-                        ->exists())
-                    ->values()
-                    ->all()];
+                return ['sent' => $sentIds];
             });
 
             if (isset($result['rejection'])) {

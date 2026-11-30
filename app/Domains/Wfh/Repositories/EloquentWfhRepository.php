@@ -545,10 +545,29 @@ class EloquentWfhRepository extends EloquentRepository implements WfhRepositoryI
 
     /**
      * {@inheritdoc}
+     *
+     * Raw INSERT ... ON CONFLICT DO NOTHING RETURNING user_id: the returned
+     * ids are the rows THIS call inserted, so a concurrent winner's row can
+     * never leak into the caller's sent set (ship review #35 High).
      */
-    public function insertOrIgnoreReminderSends(array $rows): int
+    public function insertOrIgnoreReminderSends(array $rows): array
     {
-        return WfhReminderSend::insertOrIgnore($rows);
+        if ($rows === []) {
+            return [];
+        }
+
+        $query = WfhReminderSend::query()->getQuery();
+        $sql = DB::getQueryGrammar()->compileInsert($query, $rows)
+            .' on conflict do nothing returning user_id';
+
+        $bindings = array_merge(
+            ...array_map(fn (array $row) => array_values($row), $rows),
+        );
+
+        return array_map(
+            fn (object $row): int => (int) $row->user_id,
+            DB::select($sql, $bindings),
+        );
     }
 
     /**
@@ -660,12 +679,17 @@ class EloquentWfhRepository extends EloquentRepository implements WfhRepositoryI
         // matches what the chart renders. The previous window used a
         // whole-window distinct count, which is a different measure and
         // produced percentages that could not be reconciled with the chart.
-        $previous = $previousDates === [] ? 0 : array_sum(array_map(
-            fn (string $day) => (int) ($this->submittedUsersBy([$day], $teamId, $fieldId)
-                ->selectRaw('count(distinct wfh_reports.user_id) as total')
-                ->value('total')),
-            $previousDates,
-        ));
+        // One query over the whole previous window (ship review #35 N+1):
+        // sum of per-day distinct counts, not per-day round trips.
+        $previous = $previousDates === [] ? 0 : (int) DB::table('wfh_reports')
+            ->selectRaw('coalesce(sum(per_day.total), 0) as total')
+            ->fromSub(
+                $this->submittedUsersBy($previousDates, $teamId, $fieldId)
+                    ->selectRaw('wfh_reports.report_date::date as day, count(distinct wfh_reports.user_id) as total')
+                    ->groupByRaw('wfh_reports.report_date::date'),
+                'per_day',
+            )
+            ->value('total');
 
         // Current side is the sum of the same daily counts the bars show.
         $current = array_sum(array_column($trend, 'count'));
@@ -718,12 +742,14 @@ class EloquentWfhRepository extends EloquentRepository implements WfhRepositoryI
     }
 
     /**
-     * Shared builder for the monitoring lists. Selects only the safe public
-     * columns (avoiding PII/timestamps leakage like email_verified_at,
-     * signature_path, must_change_password, created_at, updated_at, deleted_at)
-     * and eager-loads team:id,name so the response matches MonitoringUser.
-     * Active users only: board numbers and the cron audience must agree, and
-     * an inactive account can neither report nor be reminded.
+     * Shared builder for the monitoring lists. Selects only the columns the
+     * board consumes (id, name, team) — contact details (email, phone, NIP)
+     * and rank/position are deliberately NOT exposed: the lists identify
+     * people as non-compliant, so anything beyond identity is residual PII
+     * in every response body (ship review #35 Medium). Eager-loads
+     * team:id,name so the response matches MonitoringUser. Active users
+     * only: board numbers and the cron audience must agree, and an inactive
+     * account can neither report nor be reminded.
      * ponytail: column allowlist is hand-maintained; add fields here when the
      * MonitoringUser spec gains them — do not broaden to User::all().
      */
@@ -732,7 +758,7 @@ class EloquentWfhRepository extends EloquentRepository implements WfhRepositoryI
         $query = $this->applyMonitoringScope($scope()->where('is_active', true), $teamId, $fieldId);
 
         return $query
-            ->select(['id', 'name', 'nip', 'email', 'rank', 'position', 'phone', 'is_active', 'team_id'])
+            ->select(['id', 'name', 'team_id'])
             ->with('team:id,name')
             ->get()
             ->toArray();
