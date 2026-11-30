@@ -93,6 +93,19 @@ class ChangeManagementPdfDataTest extends TestCase
         $this->assertIsArray($data['attachmentImages']);
     }
 
+    public function test_implementation_builder_formats_cost_amount_as_rupiah(): void
+    {
+        $this->setUserSignature($this->staf);
+        $this->setUserSignature($this->kepalaTim);
+
+        $packageId = $this->createApprovedPackage(15000000);
+
+        $package = app(ChangeManagementRepositoryInterface::class)->findPackage($packageId);
+        $data = app(ChangePackagePdfData::class)->forImplementation($package);
+
+        $this->assertSame('Rp 15.000.000,00', $data['costAmount']);
+    }
+
     public function test_implementation_builder_renders_blank_evaluator_signature_when_initiator_has_none(): void
     {
         // staf (initiator) intentionally left without a signature; the PDF
@@ -247,7 +260,7 @@ class ChangeManagementPdfDataTest extends TestCase
         return $captured;
     }
 
-    private function createApprovedPackage(): int
+    private function createApprovedPackage(?float $costAmount = null): int
     {
         Sanctum::actingAs($this->staf);
         $created = $this->postJson('/api/changes', [
@@ -261,6 +274,8 @@ class ChangeManagementPdfDataTest extends TestCase
                 'priority' => 'emergency',
                 'impact' => 'Mayor',
                 'change_type_ids' => [$this->typeA->id],
+                'cost_needed' => $costAmount !== null,
+                'cost_amount' => $costAmount,
                 'test_plan' => 'Test plan',
                 'execution_date' => '2026-08-10',
                 'release_date' => '2026-08-15',

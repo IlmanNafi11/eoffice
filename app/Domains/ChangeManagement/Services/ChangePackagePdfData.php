@@ -4,6 +4,7 @@ namespace App\Domains\ChangeManagement\Services;
 
 use App\Domains\ChangeManagement\Models\ChangeImplementation;
 use App\Domains\ChangeManagement\Models\ChangeInitiation;
+use App\Support\CurrencyFormatter;
 use App\Support\Media\PrivateMediaPath;
 use App\Support\Pdf\PdfImage;
 use App\Support\Signature\SignaturePath;
@@ -61,7 +62,9 @@ class ChangePackagePdfData
             'productionImpact' => $impl->production_impact ?? '-',
             'requiredEffort' => $impl->required_effort ?? '-',
             'costNeeded' => $impl->cost_needed ? 'Ada' : 'Tidak',
-            'costAmount' => $impl->cost_amount ? 'Rp. '.$impl->cost_amount : '-',
+            'costAmount' => $impl->cost_needed
+                ? CurrencyFormatter::rupiah($impl->cost_amount)
+                : '-',
             'resources' => $impl->resources ?? '-',
             'testPlan' => $impl->test_plan ?? '-',
             'changeTypes' => $impl->changeTypes->pluck('name')->all(),

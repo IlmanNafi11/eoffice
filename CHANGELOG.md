@@ -4,6 +4,10 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/en/1.1.0).
 Rilis internal dibatasi oleh modul; lihat `SPEC-*.md` untuk kontrak tiap modul.
 
 ## [Unreleased]
+### Fixed (full-stack, 2026-11-30 — format biaya Rupiah)
+- Nilai biaya paket perubahan kini memakai satu helper format Rupiah yang sama
+  di detail UI dan PDF implementasi, sehingga `15000000.00` tampil sebagai
+  `Rp 15.000.000,00` dan mudah dibaca.
 
 ### Fixed (full-stack, 2026-11-29 - tuntas temuan ship review #28)
 - `Terapkan` filter di halaman Laporan WFH tidak lagi membuang sort aktif:
