@@ -62,15 +62,9 @@ class WfhReminderController extends Controller
             // Audit before queueing: a failed insert must never leave sent
             // mail without its compliance row. The inverse (queue dispatch
             // failure after the insert) leaves an over-recorded row; the
-            // transaction below removes the rows when dispatch itself throws
-            // — a job that later fails on the worker is accepted over-
-            // recording for this compliance table.
-            //
-            // QUEUE_CONNECTION assumption: the queued-job inserts join this
-            // transaction only on a transactional connection (database). On
-            // redis/sqs a rollback after dispatch leaves orphaned queued
-            // emails with no audit rows — re-evaluate this flow before
-            // switching queue drivers.
+            // rows stay when dispatch itself throws — a job that later fails
+            // on the worker is accepted over-recording for this compliance
+            // table (pinned by test_dispatch_failure_leaves_audit_rows).
             $result = DB::transaction(function () use ($requestedIds, $date, $teamId, $fieldId, $request, $now): array {
                 $eligibleIds = collect($this->wfhRepository->getRemindableUsersByIds($date, $requestedIds, $teamId, $fieldId))
                     ->pluck('id')
@@ -96,9 +90,13 @@ class WfhReminderController extends Controller
                     return ['sent' => []];
                 }
 
-                $users = User::whereIn('id', $freshIds)->get();
-
-                WfhReminderSend::insert(collect($freshIds)->map(fn (int $id) => [
+                // Race-safe insert (ship review #34 C-1): a concurrent actor
+                // passing the cap check between this query and the insert
+                // trips the unique (user_id, report_date) index. insertOrIgnore
+                // turns that race into a silently smaller batch — the loser
+                // of the race is skipped, not a 500 — and the returned row
+                // count is the source of truth for what actually got audited.
+                $inserted = $this->wfhRepository->insertOrIgnoreReminderSends(collect($freshIds)->map(fn (int $id) => [
                     'user_id' => $id,
                     'report_date' => $date,
                     'sent_by' => $request->user()->id,
@@ -107,23 +105,43 @@ class WfhReminderController extends Controller
                     'updated_at' => $now,
                 ])->all());
 
-                // Queued: WfhReminderNotification is ShouldQueue.
-                Notification::send($users, new WfhReminderNotification(
-                    currentTime: $now->format('H:i'),
-                    currentDate: $now->format('d-m-Y'),
-                    reportDate: Carbon::parse($date)->format('d-m-Y'),
-                ));
+                if ($inserted === 0) {
+                    return ['sent' => []];
+                }
 
-                return ['sent' => $freshIds];
+                return ['sent' => collect($freshIds)
+                    ->filter(fn (int $id) => WfhReminderSend::query()
+                        ->where('user_id', $id)
+                        ->where('report_date', $date)
+                        ->exists())
+                    ->values()
+                    ->all()];
             });
+
+            if (isset($result['rejection'])) {
+                return $result['rejection'];
+            }
+
+            if ($result['sent'] === []) {
+                return ApiResponse::ok(['sent' => 0]);
+            }
+
+            // Dispatch AFTER commit (ship review #34, security Medium): on a
+            // non-database queue driver (redis/sqs) a rollback after dispatch
+            // would leave orphaned queued emails with no audit rows. Sending
+            // post-commit keeps the audit guarantee driver-independent; a
+            // dispatch failure after commit is accepted over-recording (rows
+            // stay, mail may not go out) — the compliance table errs on the
+            // side of recording.
+            Notification::send(User::whereIn('id', $result['sent'])->get(), new WfhReminderNotification(
+                currentTime: $now->format('H:i'),
+                currentDate: $now->format('d-m-Y'),
+                reportDate: Carbon::parse($date)->format('d-m-Y'),
+            ));
         } catch (Throwable $e) {
             report($e);
 
             return ApiResponse::fail('Pengingat gagal dikirim. Coba lagi nanti.', 500);
-        }
-
-        if (isset($result['rejection'])) {
-            return $result['rejection'];
         }
 
         return ApiResponse::ok(['sent' => count($result['sent'])]);

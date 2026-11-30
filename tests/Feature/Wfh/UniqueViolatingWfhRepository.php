@@ -25,7 +25,23 @@ class UniqueViolatingWfhRepository implements RepositoryInterface, WfhRepository
 
     private bool $violationRaised = false;
 
+    /** When set, insertOrIgnoreReminderSends keeps only the rows the predicate accepts (ON CONFLICT DO NOTHING mid-batch). */
+    private ?\Closure $insertRowFilter = null;
+
     public function __construct(private WfhRepositoryInterface $real) {}
+
+    /**
+     * Mimic an ON CONFLICT DO NOTHING whose conflict happened mid-batch:
+     * insertOrIgnoreReminderSends keeps only the rows the predicate accepts
+     * (by row index), so the batch degrades to the winners instead of
+     * all-or-nothing.
+     */
+    public function insertRowsKeptBy(callable $predicate): static
+    {
+        $this->insertRowFilter = $predicate(...);
+
+        return $this;
+    }
 
     /**
      * Make $method throw a QueryException carrying $sqlState instead of
@@ -142,6 +158,24 @@ class UniqueViolatingWfhRepository implements RepositoryInterface, WfhRepository
     public function getMonitoringOverview(string $date, ?int $teamId = null, ?int $fieldId = null): array
     {
         return $this->real->getMonitoringOverview($date, $teamId, $fieldId);
+    }
+
+    public function insertOrIgnoreReminderSends(array $rows): int
+    {
+        $this->raiseIfConfigured(__FUNCTION__);
+
+        if ($this->insertRowFilter !== null) {
+            $kept = [];
+            foreach ($rows as $index => $row) {
+                if (($this->insertRowFilter)($index)) {
+                    $kept[] = $row;
+                }
+            }
+
+            return $this->real->insertOrIgnoreReminderSends($kept);
+        }
+
+        return $this->real->insertOrIgnoreReminderSends($rows);
     }
 
     public function addActivityToReport(WfhReport $report, array $data): WfhReportActivity

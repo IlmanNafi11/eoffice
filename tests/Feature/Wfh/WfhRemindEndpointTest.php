@@ -4,12 +4,14 @@ namespace Tests\Feature\Wfh;
 
 use App\Domains\Wfh\Models\WfhReminderSend;
 use App\Domains\Wfh\Models\WfhReport;
+use App\Domains\Wfh\Repositories\WfhRepositoryInterface;
 use App\Models\Field;
 use App\Models\Team;
 use App\Models\User;
 use App\Notifications\WfhReminderNotification;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
@@ -347,11 +349,13 @@ class WfhRemindEndpointTest extends TestCase
         $this->assertDatabaseCount('wfh_reminder_sends', 0);
     }
 
-    public function test_dispatch_failure_rolls_back_audit_rows(): void
+    public function test_dispatch_failure_after_commit_keeps_audit_rows(): void
     {
-        // Ship closeout R3: the transaction wrapping audit insert + dispatch
-        // had no test. When dispatch throws, the audit rows must be rolled
-        // back and the actor sees a generic 500, not a partial batch.
+        // Ship review #34 (security Medium): dispatch now happens AFTER the
+        // audit transaction commits, so a queue outage can no longer leave
+        // orphaned queued mail without audit rows on non-database drivers.
+        // The accepted trade-off is over-recording: rows stay, mail may not
+        // go out. The actor still sees a generic 500.
         $this->actingAsAdmin();
         $user = User::factory()->create();
         Notification::fake();
@@ -366,6 +370,48 @@ class WfhRemindEndpointTest extends TestCase
             // to the actor (ship review #33 T4).
             ->assertJsonPath('message', 'Pengingat gagal dikirim. Coba lagi nanti.');
 
+        $this->assertDatabaseCount('wfh_reminder_sends', 1);
+    }
+
+    public function test_mid_batch_unique_conflict_skips_only_the_conflicting_row(): void
+    {
+        // Ship review #34 C-1: a concurrent actor passing the cap check
+        // between the pluck and the insert makes insertOrIgnore skip the
+        // conflicting row. The batch must degrade to the winners (audit +
+        // mail for the non-conflicting recipient), never to a 500.
+        $this->actingAsAdmin();
+        $users = User::factory()->count(2)->create()->values();
+        Notification::fake();
+
+        $double = (new UniqueViolatingWfhRepository(app(WfhRepositoryInterface::class)))
+            ->insertRowsKeptBy(fn (int $index): bool => $index === 0);
+        $this->instance(WfhRepositoryInterface::class, $double);
+
+        $this->postJson('/api/admin/wfh/remind', ['user_ids' => $users->pluck('id')->all()])
+            ->assertStatus(200)
+            ->assertJsonPath('data.sent', 1);
+
+        Notification::assertSentTimes(WfhReminderNotification::class, 1);
+        $this->assertDatabaseCount('wfh_reminder_sends', 1);
+        $this->assertDatabaseHas('wfh_reminder_sends', ['user_id' => $users->first()->id]);
+    }
+
+    public function test_all_rows_conflicting_answers_sent_zero(): void
+    {
+        // Every requested row loses the race: sent=0, no mail, no 500.
+        $this->actingAsAdmin();
+        $users = User::factory()->count(2)->create()->values();
+        Notification::fake();
+
+        $double = (new UniqueViolatingWfhRepository(app(WfhRepositoryInterface::class)))
+            ->insertRowsKeptBy(fn (int $index): bool => false);
+        $this->instance(WfhRepositoryInterface::class, $double);
+
+        $this->postJson('/api/admin/wfh/remind', ['user_ids' => $users->pluck('id')->all()])
+            ->assertStatus(200)
+            ->assertJsonPath('data.sent', 0);
+
+        Notification::assertNothingSent();
         $this->assertDatabaseCount('wfh_reminder_sends', 0);
     }
 
@@ -515,12 +561,29 @@ class WfhRemindEndpointTest extends TestCase
         $this->assertDatabaseCount('wfh_reminder_sends', 0);
     }
 
+    public function test_unique_recipient_cap_index_exists_at_the_schema_level(): void
+    {
+        // Ship review #34 C-1: the previous "concurrency backstop" test fired
+        // two SEQUENTIAL POSTs, so the application-level cap filter removed
+        // the id before the insert and the unique index was never exercised —
+        // deleting the index left every test green. Pin the schema directly.
+        $indexes = collect(DB::select("select indexname from pg_indexes where tablename = 'wfh_reminder_sends'"))
+            ->pluck('indexname')
+            ->all();
+
+        $this->assertContains(
+            'wfh_reminder_sends_user_id_report_date_unique',
+            $indexes,
+            'The unique (user_id, report_date) index is the per-recipient concurrency backstop.',
+        );
+    }
+
     public function test_concurrent_double_submit_of_same_user_sends_once(): void
     {
-        // Ship review #33 (test-engineer, Medium): the FE dialog and the rate
-        // limiter do not stop two POSTs landing in the same millisecond. The
-        // unique (user_id, report_date) index is the concurrency backstop —
-        // this pins the decision so removing it breaks loudly.
+        // Sequential double submit: the second request sees the cap row and
+        // correctly reports sent=0 without re-mailing. The true concurrent
+        // race is pinned by test_unique_violation_on_audit_insert_skips_the_loser
+        // (insertOrIgnore path) plus the schema test above.
         $this->actingAsAdmin();
         $user = User::factory()->create();
         Notification::fake();

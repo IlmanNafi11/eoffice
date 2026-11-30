@@ -4,6 +4,7 @@ namespace App\Domains\Wfh\Repositories;
 
 use App\Domains\Dashboard\Services\WorkdayWindow;
 use App\Domains\Wfh\Models\WfhAttendance;
+use App\Domains\Wfh\Models\WfhReminderSend;
 use App\Domains\Wfh\Models\WfhReport;
 use App\Domains\Wfh\Models\WfhReportActivity;
 use App\Exceptions\ApiException;
@@ -540,6 +541,14 @@ class EloquentWfhRepository extends EloquentRepository implements WfhRepositoryI
             return User::whereIn('id', $ids)
                 ->whereDoesntHave('wfhReports', $this->submittedReportOn($date));
         }, $teamId, $fieldId);
+    }
+
+    /**
+     * {@inheritdoc}
+     */
+    public function insertOrIgnoreReminderSends(array $rows): int
+    {
+        return WfhReminderSend::insertOrIgnore($rows);
     }
 
     /**

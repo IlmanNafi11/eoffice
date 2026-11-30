@@ -59,6 +59,16 @@ interface WfhRepositoryInterface extends RepositoryInterface
     public function getRemindableUsersByIds(string $date, array $ids, ?int $teamId = null, ?int $fieldId = null): array;
 
     /**
+     * Insert reminder-audit rows, skipping rows that would violate the
+     * unique (user_id, report_date) cap. Returns the number of rows actually
+     * inserted, so the caller treats the database as the source of truth for
+     * which recipients were audited in a concurrent race (ship #34 C-1).
+     *
+     * @param  list<array<string, mixed>>  $rows
+     */
+    public function insertOrIgnoreReminderSends(array $rows): int;
+
+    /**
      * Per-team aggregates, compliance stats, 7-workday trend and its delta
      * for the selected date, over active users in the given scope.
      *
