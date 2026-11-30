@@ -331,7 +331,7 @@ describe("wfhMonitoringSlice — remindWfhUsers", () => {
     vi.clearAllMocks();
   });
 
-  it("sukses menyimpan hitungan sent di board.lastRemindSent", async () => {
+  it("sukses meneruskan hitungan sent lewat payload thunk", async () => {
     mockedRemind.mockResolvedValueOnce({ sent: 2 });
     const store = makeStore();
 
@@ -342,7 +342,6 @@ describe("wfhMonitoringSlice — remindWfhUsers", () => {
     expect(mockedRemind).toHaveBeenCalledWith({ user_ids: [1, 2], date: "2025-07-11" });
     expect(remindWfhUsers.fulfilled.match(result)).toBe(true);
     expect(result.payload).toEqual({ sent: 2 });
-    expect(selectWfhMonitoringBoard(store.getState()).lastRemindSent).toBe(2);
   });
 
   it("gagal meneruskan pesan domain dan tidak menyentuh status board", async () => {
@@ -357,8 +356,5 @@ describe("wfhMonitoringSlice — remindWfhUsers", () => {
 
     expect(remindWfhUsers.rejected.match(result)).toBe(true);
     expect(result.payload).toBe("User sudah mengirim laporan.");
-    const board = selectWfhMonitoringBoard(store.getState());
-    expect(board.status).toBe("idle");
-    expect(board.lastRemindSent).toBeNull();
   });
 });

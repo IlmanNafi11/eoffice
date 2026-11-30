@@ -33,6 +33,7 @@
  */
 import { useEffect, useState } from "react";
 import { nextSortDirection } from "@/lib/sort-direction";
+import { todayLocal } from "@/lib/utils";
 import type { FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { ListFilter, Monitor } from "lucide-react";
@@ -94,12 +95,6 @@ import {
 } from "@/store/wfhMonitoringSlice";
 const PER_PAGE_OPTIONS = [10, 15, 25, 50, 100];
 
-function todayLocal(): string {
-  const d = new Date();
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${d.getFullYear()}-${m}-${day}`;
-}
 
 /** Kartu "Laporan Terbaru": state lokal terpisah dari slice list tab laporan. */
 interface RecentReportsState {
@@ -178,10 +173,15 @@ export function MonitoringPage() {
     };
   }, [boardDate]);
 
-  /** Hand-off tanggal: tab Semua Laporan dibuka dengan rentang = tanggal papan. */
+  /** Hand-off tanggal: tab Semua Laporan dibuka dengan rentang = tanggal papan.
+   *  Filter status/tim lokal ikut direset agar "Terapkan" berikutnya tidak
+   *  menghidupkan kembali filter basi yang tak pernah dikirim (ship review
+   *  minor: replace, don't merge — disiplin yang sama dengan slice). */
   function openReportsTabWithBoardDate() {
-    setDateFrom(boardDate ?? "");
-    setDateTo(boardDate ?? "");
+    setDateFrom(boardDate);
+    setDateTo(boardDate);
+    setStatus("");
+    setTeamId("");
     setTab("reports");
     if (!listOpened) setListOpened(true);
     dispatch(
@@ -538,7 +538,7 @@ export function MonitoringPage() {
                     <TeamComplianceCard
                       key={team.id}
                       team={team}
-                      date={board.data!.date}
+                      date={boardDate}
                       canExportPdf={canExportPdf}
                     />
                   ))}

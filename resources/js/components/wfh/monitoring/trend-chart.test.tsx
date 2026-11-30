@@ -67,4 +67,21 @@ describe("TrendChart", () => {
 
     expect(screen.queryByText(/vs 7 hari sebelumnya/)).toBeNull();
   });
+
+  it("rounds a long float delta before display", () => {
+    // Regression (ship review minor): the server now rounds, but a legacy or
+    // unrounded value must not print 16.666666666666668 in the UI.
+    render(<TrendChart days={days} delta={16.666666666666668} />);
+
+    expect(screen.getByText("+16.7% vs 7 hari sebelumnya")).toBeTruthy();
+  });
+
+  it("renders an empty-state note when the workday window is empty", () => {
+    // Fail-closed `wfh_allowed_days` yields trend=[]; the chart used to render
+    // a blank card.
+    render(<TrendChart days={[]} delta={null} />);
+
+    expect(screen.getByText("Tidak ada hari kerja pada rentang ini.")).toBeTruthy();
+    expect(document.querySelectorAll(".recharts-bar-rectangle").length).toBe(0);
+  });
 });

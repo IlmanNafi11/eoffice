@@ -11,6 +11,7 @@
  */
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import type { Mock } from "vitest";
+import { useState } from "react";
 import { render, screen, waitFor } from "@testing-library/react";
 import { Provider } from "react-redux";
 
@@ -110,7 +111,7 @@ describe("AttentionDialog", () => {
     expect(send.disabled).toBe(true);
   });
 
-  it("successful send dispatches remindWfhUsers, confirms, and closes", async () => {
+  it("successful send dispatches remindWfhUsers and keeps the confirmation visible", async () => {
     const { onOpenChange } = renderDialog();
     mockedRemind.mockResolvedValue({ sent: 2 });
 
@@ -130,12 +131,12 @@ describe("AttentionDialog", () => {
         date: "2026-11-28",
       });
     });
-    // Konfirmasi memakai hitungan `sent` dari respons.
-    expect(await screen.findByText("2 pengingat terkirim")).toBeTruthy();
-    // Dialog ditutup lewat onOpenChange(false).
-    await waitFor(() => {
-      expect(onOpenChange).toHaveBeenCalledWith(false);
-    });
+    // Regression (ship closeout B4): the confirmation used to be set and the
+    // dialog closed in the same tick, so a real user never saw it. It now
+    // stays visible in a status region until the dialog is closed.
+    expect((await screen.findByRole("status")).textContent).toBe("2 pengingat terkirim");
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    expect(onOpenChange).not.toHaveBeenCalledWith(false);
   });
 
   it("failed send shows the server message and keeps the dialog open", async () => {
@@ -149,6 +150,77 @@ describe("AttentionDialog", () => {
 
     expect(await screen.findByText("User sudah mengirim laporan.")).toBeTruthy();
     expect(onOpenChange).not.toHaveBeenCalledWith(false);
-    expect(screen.queryByText(/terkirim/)).toBeNull();
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  function renderControlled() {
+    const store = makeStore();
+    function Harness() {
+      const [open, setOpen] = useState(false);
+      return (
+        <Provider store={store}>
+          <button type="button" onClick={() => setOpen(true)}>
+            Buka detail
+          </button>
+          <AttentionDialog open={open} onOpenChange={setOpen} users={users} date="2026-11-28" />
+        </Provider>
+      );
+    }
+    render(<Harness />);
+  }
+
+  it("double send does not dispatch twice in flight", async () => {
+    renderControlled();
+    const { promise, resolve } = Promise.withResolvers<{ sent: number }>();
+    mockedRemind.mockImplementation(() => promise);
+
+    await userEvent.click(screen.getByText("Buka detail"));
+    await userEvent.click(screen.getByLabelText(/pilih andi prasetyo/i));
+    await userEvent.click(screen.getByRole("button", { name: "Kirim Pengingat (1)" }));
+
+    expect(mockedRemind).toHaveBeenCalledTimes(1);
+    resolve({ sent: 1 });
+    expect((await screen.findByRole("status")).textContent).toBe("1 pengingat terkirim");
+  });
+
+  it("closing via Escape resets selection and confirmation for the next open", async () => {
+    // Regression (ship closeout B3): only the "Tutup" button reset state, so
+    // Esc/overlay/X re-opened the dialog with a stale count and selection.
+    renderControlled();
+    mockedRemind.mockResolvedValue({ sent: 1 });
+
+    await userEvent.click(screen.getByText("Buka detail"));
+    await userEvent.click(screen.getByLabelText(/pilih andi prasetyo/i));
+    await userEvent.click(screen.getByRole("button", { name: "Kirim Pengingat (1)" }));
+    expect((await screen.findByRole("status")).textContent).toBe("1 pengingat terkirim");
+
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+
+    await userEvent.click(screen.getByText("Buka detail"));
+    expect(
+      (screen.getByRole("button", { name: "Kirim Pengingat (0)" }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  it("closing with the Tutup button resets confirmation for the next open", async () => {
+    renderControlled();
+    mockedRemind.mockResolvedValue({ sent: 1 });
+
+    await userEvent.click(screen.getByText("Buka detail"));
+    await userEvent.click(screen.getByLabelText(/pilih budi santoso/i));
+    await userEvent.click(screen.getByRole("button", { name: "Kirim Pengingat (1)" }));
+    expect((await screen.findByRole("status")).textContent).toBe("1 pengingat terkirim");
+
+    await userEvent.click(screen.getByRole("button", { name: "Tutup" }));
+    await userEvent.click(screen.getByText("Buka detail"));
+
+    expect(
+      (screen.getByRole("button", { name: "Kirim Pengingat (0)" }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+    expect(screen.queryByRole("status")).toBeNull();
   });
 });

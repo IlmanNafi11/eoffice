@@ -40,8 +40,6 @@ export interface WfhBoardState {
   error: string | null;
   /** requestId dispatch board terakhir — untuk membuang respons basi (race). */
   latestRequestId: string | null;
-  /** Hitungan pengingat terkirim terakhir (dialog pengingat) — null saat belum pernah. */
-  lastRemindSent: number | null;
 }
 
 export interface WfhMonitoringListState {
@@ -67,7 +65,6 @@ export function initialWfhMonitoringState(): WfhMonitoringState {
       status: "idle",
       error: null,
       latestRequestId: null,
-      lastRemindSent: null,
     },
     list: {
       items: [],
@@ -212,10 +209,6 @@ const slice = createSlice({
         state.list.status = "failed";
         state.list.error =
           (action.payload as string | undefined) ?? action.error.message ?? "Gagal memuat daftar.";
-      })
-      // ── Remind ────────────────────────────────────────────────
-      .addCase(remindWfhUsers.fulfilled, (state, action) => {
-        state.board.lastRemindSent = action.payload.sent;
       });
   },
 });

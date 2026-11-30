@@ -9,13 +9,7 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { DateInput } from "@/components/ui/date-input";
-
-function todayLocal(): string {
-  const d = new Date();
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${d.getFullYear()}-${m}-${day}`;
-}
+import { todayLocal } from "@/lib/utils";
 
 /** "Hari ini" bila `date` = hari ini (lokal), selain itu format panjang id-ID. */
 function dateLabel(date: string): string {

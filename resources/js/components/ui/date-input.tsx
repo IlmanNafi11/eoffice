@@ -9,6 +9,7 @@ import * as React from "react";
 import { format, parseISO } from "date-fns";
 import { id } from "date-fns/locale";
 
+import { todayLocal } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Calendar } from "@/components/ui/calendar";
 import { ClearButton } from "@/components/ui/clear-button";
@@ -28,11 +29,9 @@ function toDate(value: DateString): Date | undefined {
 }
 
 function toDateString(date: Date): DateString {
-  // Format manual (bukan toISOString) agar tidak tergeser timezone.
-  const y = date.getFullYear();
-  const m = String(date.getMonth() + 1).padStart(2, "0");
-  const d = String(date.getDate()).padStart(2, "0");
-  return `${y}-${m}-${d}`;
+  // Format lokal (bukan toISOString) agar tidak tergeser timezone; helper
+  // bersama dipakai papan monitoring juga.
+  return todayLocal(date);
 }
 
 interface DateInputProps

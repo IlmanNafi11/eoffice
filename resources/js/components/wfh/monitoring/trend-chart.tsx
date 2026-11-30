@@ -40,19 +40,29 @@ export function TrendChart({ days, delta }: TrendChartProps) {
         {delta !== null && (
           <CardDescription data-testid="trend-delta">
             {delta > 0 ? "+" : ""}
-            {delta}% vs 7 hari sebelumnya
+            {/* Server sudah membulatkan 1 desimal; ini jaring pengaman untuk
+                nilai legacy/luar kontrak agar tidak mencetak panjang. */}
+            {Math.round(delta * 10) / 10}% vs 7 hari sebelumnya
           </CardDescription>
         )}
       </CardHeader>
       <CardContent>
-        <ChartContainer config={chartConfig} className="h-48 w-full">
-          <BarChart data={data}>
-            <CartesianGrid vertical={false} />
-            <XAxis dataKey="label" interval={0} tickLine={false} axisLine={false} />
-            <ChartTooltip content={<ChartTooltipContent hideLabel />} />
-            <Bar dataKey="count" fill="var(--color-count)" radius={4} />
-          </BarChart>
-        </ChartContainer>
+        {data.length === 0 ? (
+          // Fail-closed `wfh_allowed_days` kosong → jendela kerja kosong;
+          // tanpa placeholder kartu tampak mati (ship review minor).
+          <p className="text-sm text-muted-foreground">
+            Tidak ada hari kerja pada rentang ini.
+          </p>
+        ) : (
+          <ChartContainer config={chartConfig} className="h-48 w-full">
+            <BarChart data={data}>
+              <CartesianGrid vertical={false} />
+              <XAxis dataKey="label" interval={0} tickLine={false} axisLine={false} />
+              <ChartTooltip content={<ChartTooltipContent hideLabel />} />
+              <Bar dataKey="count" fill="var(--color-count)" radius={4} />
+            </BarChart>
+          </ChartContainer>
+        )}
       </CardContent>
     </Card>
   );

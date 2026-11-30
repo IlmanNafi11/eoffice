@@ -2,8 +2,10 @@
  * Dialog daftar lengkap "Perlu Perhatian" + pengiriman pengingat (Task 7,
  * plan wfh-monitoring-dashboard): tabel checkbox (select-all + per baris),
  * tombol "Kirim Pengingat (N)" yang men-dispatch thunk `remindWfhUsers`,
- * konfirmasi hitungan `sent` saat sukses (dialog ditutup), dan pesan error
- * server yang tetap menjaga dialog terbuka.
+ * konfirmasi hitungan `sent` yang TETAP TERLIHAT sampai dialog ditutup
+ * (ship closeout B4), dan pesan error server yang tetap menjaga dialog
+ * terbuka. Semua jalur tutup (tombol, Esc, overlay, X) melewati satu
+ * `close()` yang me-reset state (ship closeout B3).
  */
 import { useState } from "react";
 import { useAppDispatch } from "@/store/hooks";
@@ -35,6 +37,9 @@ function AttentionDialog({ open, onOpenChange, users, date }: AttentionDialogPro
   const [error, setError] = useState<string | null>(null);
   const [sentCount, setSentCount] = useState<number | null>(null);
 
+  // Anti double-submit: `send()` mengabaikan klik saat pengiriman lain
+  // masih in-flight (ship closeout; diuji oleh test "double send ...").
+
   const dateLabel = new Intl.DateTimeFormat("id-ID", { dateStyle: "long" }).format(
     new Date(`${date}T00:00:00`),
   );
@@ -56,7 +61,11 @@ function AttentionDialog({ open, onOpenChange, users, date }: AttentionDialogPro
     setSelected(checked ? new Set(users.map((user) => user.id)) : new Set());
   }
 
-  /** Tutup dialog: reset seleksi + status agar buka berikutnya mulai bersih. */
+  /**
+   * Satu-satunya jalur keluar: reset seleksi + status. Dipasang ke
+   * `onOpenChange` dialog (menangkap Esc/overlay/X) dan tombol "Tutup",
+   * sehingga buka berikutnya selalu mulai bersih.
+   */
   function close() {
     onOpenChange(false);
     setSelected(new Set());
@@ -65,15 +74,26 @@ function AttentionDialog({ open, onOpenChange, users, date }: AttentionDialogPro
     setSending(false);
   }
 
+  function handleOpenChange(next: boolean) {
+    if (!next) {
+      close();
+
+      return;
+    }
+    onOpenChange(true);
+  }
+
   async function send() {
+    if (sending) return;
     setSending(true);
     setError(null);
     try {
       const result = await dispatch(
         remindWfhUsers({ user_ids: [...selected], date }),
       ).unwrap();
+      // Konfirmasi tetap tampil (role="status") sampai dialog ditutup;
+      // menutup di tick yang sama membuatnya tak pernah terlihat user.
       setSentCount(result.sent);
-      onOpenChange(false);
       setSelected(new Set());
     } catch (err) {
       // `unwrap()` melempar payload slice (string pesan) — tampilkan apa
@@ -85,7 +105,7 @@ function AttentionDialog({ open, onOpenChange, users, date }: AttentionDialogPro
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>Pengingat Laporan WFH</DialogTitle>
@@ -93,6 +113,15 @@ function AttentionDialog({ open, onOpenChange, users, date }: AttentionDialogPro
             Daftar belum lapor · {dateLabel}
           </DialogDescription>
         </DialogHeader>
+
+        {sentCount !== null && (
+          <p
+            role="status"
+            className="rounded-md bg-green-100 px-3 py-2 text-sm text-green-800 dark:bg-green-950 dark:text-green-300"
+          >
+            {sentCount} pengingat terkirim
+          </p>
+        )}
 
         {error !== null && (
           <p role="alert" className="rounded-md bg-red-100 px-3 py-2 text-sm text-red-800 dark:bg-red-950 dark:text-red-300">
@@ -145,7 +174,7 @@ function AttentionDialog({ open, onOpenChange, users, date }: AttentionDialogPro
           </Button>
           <Button onClick={() => void send()} disabled={selected.size === 0 || sending}>
             {sentCount !== null
-              ? `${sentCount} pengingat terkirim`
+              ? "Terkirim — tutup untuk melanjutkan"
               : `Kirim Pengingat (${selected.size})`}
           </Button>
         </DialogFooter>
