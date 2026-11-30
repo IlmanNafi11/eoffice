@@ -144,10 +144,6 @@ const slice = createSlice({
   name: "wfhMonitoring",
   initialState: initialWfhMonitoringState,
   reducers: {
-    /** Ganti query tanggal/team filter board (tanpa menyentuh data/status). */
-    setBoardQuery(state, action: PayloadAction<WfhBoardQuery>) {
-      state.board.query = { ...state.board.query, ...action.payload };
-    },
     /** Ganti SELURUH query filter list (bukan merge) — menghapus kunci basi
      *  saat "Terapkan"/ganti per-halaman. Dipakai sebelum fetch agar filter
      *  yang sudah dikosongkan tidak diam-diam terbawa ke pagination berikut. */
@@ -213,7 +209,7 @@ const slice = createSlice({
   },
 });
 
-export const { setBoardQuery, setListQuery, setListSort } = slice.actions;
+export const { setListQuery, setListSort } = slice.actions;
 
 export const wfhMonitoringReducer = slice.reducer;
 

@@ -313,7 +313,7 @@ describe("AttentionDialog", () => {
 
     await userEvent.click(screen.getByRole("button", { name: "Tutup" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    reject(new ApiError("server", "kirim gagal", { status: 500 }));
+    reject(new ApiError("http", "kirim gagal", { status: 500 }));
 
     await Promise.resolve();
     await userEvent.click(screen.getByText("Buka detail"));

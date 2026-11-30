@@ -25,16 +25,7 @@ import { ThemeToggle } from "@/components/layout/theme-toggle";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import { logout, selectUser } from "@/store/authSlice";
 import { useAuthorizedImageObjectUrl } from "@/lib/use-authorized-image-object-url";
-
-/** Inisial nama untuk avatar fallback ("Budi Santoso" → "BS"). */
-function initials(name: string): string {
-  return name
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((part) => part[0]?.toUpperCase() ?? "")
-    .join("");
-}
+import { initials } from "@/lib/utils";
 
 export function Header() {
   const dispatch = useAppDispatch();

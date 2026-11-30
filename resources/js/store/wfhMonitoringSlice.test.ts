@@ -31,7 +31,6 @@ import {
   fetchWfhBoard,
   fetchAdminReports,
   remindWfhUsers,
-  setBoardQuery,
   setListQuery,
   setListSort,
   selectWfhMonitoringBoard,
@@ -260,18 +259,6 @@ describe("wfhMonitoringSlice — fetchAdminReports", () => {
 });
 
 describe("wfhMonitoringSlice — filters", () => {
-  it("setBoardQuery mengganti query tanggal tanpa menyentuh data", () => {
-    const state = wfhMonitoringReducer(
-      {
-        ...seeded(),
-        board: { ...seeded().board, data: boardData, query: { date: "2025-07-11" } },
-      },
-      setBoardQuery({ team_id: 4 }),
-    );
-    expect(state.board.query).toEqual({ date: "2025-07-11", team_id: 4 });
-    expect(state.board.data).toEqual(boardData);
-  });
-
   it("setListQuery MENGGANTI seluruh query — kunci lama yang tak dikirim ulang hilang", () => {
     const state = wfhMonitoringReducer(
       {

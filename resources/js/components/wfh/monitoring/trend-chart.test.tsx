@@ -68,10 +68,10 @@ describe("TrendChart", () => {
     expect(screen.queryByText(/vs 7 hari sebelumnya/)).toBeNull();
   });
 
-  it("rounds a long float delta before display", () => {
-    // Regression (ship review minor): the server now rounds, but a legacy or
-    // unrounded value must not print 16.666666666666668 in the UI.
-    render(<TrendChart days={days} delta={16.666666666666668} />);
+  it("renders the server-rounded delta verbatim", () => {
+    // Ship review #33: the client no longer re-rounds — the server is the
+    // single source of truth for the one-decimal delta (OpenAPI contract).
+    render(<TrendChart days={days} delta={16.7} />);
 
     expect(screen.getByText("+16.7% vs 7 hari sebelumnya")).toBeTruthy();
   });

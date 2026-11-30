@@ -40,9 +40,8 @@ export function TrendChart({ days, delta }: TrendChartProps) {
         {delta !== null && (
           <CardDescription data-testid="trend-delta">
             {delta > 0 ? "+" : ""}
-            {/* Server sudah membulatkan 1 desimal; ini jaring pengaman untuk
-                nilai legacy/luar kontrak agar tidak mencetak panjang. */}
-            {Math.round(delta * 10) / 10}% vs 7 hari sebelumnya
+            {/* Server rounds to one decimal (single source of truth). */}
+            {delta}% vs 7 hari sebelumnya
           </CardDescription>
         )}
       </CardHeader>

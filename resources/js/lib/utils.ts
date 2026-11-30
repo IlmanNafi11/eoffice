@@ -10,3 +10,20 @@ export function formatLocalYmd(date: Date = new Date()): string {
   const day = String(date.getDate()).padStart(2, "0");
   return `${date.getFullYear()}-${m}-${day}`;
 }
+
+/** Inisial nama untuk avatar fallback ("Budi Santoso" → "BS"). */
+export function initials(name: string): string {
+  return name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase() ?? "")
+    .join("");
+}
+
+/** `2026-11-28` → "28 November 2026" (gaya panjang id-ID). */
+export function formatLongDate(date: string): string {
+  return new Intl.DateTimeFormat("id-ID", { dateStyle: "long" }).format(
+    new Date(`${date}T00:00:00`),
+  );
+}

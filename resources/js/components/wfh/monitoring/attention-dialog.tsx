@@ -13,6 +13,7 @@ import { useRef, useState } from "react";
 import { useAppDispatch } from "@/store/hooks";
 import { remindWfhUsers } from "@/store/wfhMonitoringSlice";
 import { toUiError } from "@/lib/ui-errors";
+import { formatLongDate } from "@/lib/utils";
 import type { MonitoringUser } from "@/api/types";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -61,9 +62,7 @@ function AttentionDialog({ open, onOpenChange, users, date }: AttentionDialogPro
   // masih in-flight dan menolak sesi setelah konfirmasi tampil (ship closeout
   // R1/R2; diuji oleh test "double send ..." dan "reopening after close ...").
 
-  const dateLabel = new Intl.DateTimeFormat("id-ID", { dateStyle: "long" }).format(
-    new Date(`${date}T00:00:00`),
-  );
+  const dateLabel = formatLongDate(date);
   const allSelected = users.length > 0 && selected.size === users.length;
 
   function toggle(id: number, checked: boolean) {

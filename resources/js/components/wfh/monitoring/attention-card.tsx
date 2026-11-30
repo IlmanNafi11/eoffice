@@ -8,15 +8,7 @@
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import type { MonitoringUser } from "@/api/types";
-
-/** Inisial nama untuk avatar: huruf pertama tiap kata, maks 2 karakter. */
-function initials(name: string): string {
-  return name
-    .split(" ")
-    .slice(0, 2)
-    .map((part) => part.charAt(0).toUpperCase())
-    .join("");
-}
+import { initials } from "@/lib/utils";
 
 interface AttentionCardProps {
   users: MonitoringUser[];
