@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Intern Kominfo API
-  version: 6.17.2
+  version: 6.17.3
   description: |
     API for the Intern Kominfo application — a government intern management
     platform with Work-From-Home (WFH) reporting, change management workflows,
@@ -6320,8 +6320,11 @@ paths:
         is inactive, outside the actor's scope, or already has a submitted
         (pending/approved) report for the date, the whole batch is rejected
         with 422/403 and no email is queued. Each queued reminder is audited
-        in `wfh_reminder_sends`. There is no time-window guard — the cron
-        command owns that.
+        in `wfh_reminder_sends`, which carries a unique (user_id, report_date)
+        constraint: a user already reminded for the date is silently skipped
+        (one reminder per user per date — `data.sent` counts only the users
+        actually queued), so repeats cannot stack emails on one inbox. There
+        is no time-window guard — the cron command owns that.
       requestBody:
         required: true
         content:

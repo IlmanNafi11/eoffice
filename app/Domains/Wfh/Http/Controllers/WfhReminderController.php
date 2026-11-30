@@ -49,18 +49,13 @@ class WfhReminderController extends Controller
         // Bounded selection: validate the ≤100 requested ids directly instead
         // of loading the whole scope's non-submitted roster just to diff
         // against it (ship closeout B5).
-        $eligibleIds = collect($this->wfhRepository->getRemindableUsersByIds($date, $requestedIds, $teamId, $fieldId))
-            ->pluck('id')
-            ->all();
-
-        // All-or-nothing: one bad id sends nothing, so a stale board row can
-        // never produce a partial reminder batch.
-        $outside = array_values(array_diff($requestedIds, $eligibleIds));
-        if ($outside !== []) {
-            return $this->rejectionFor($outside, $requestedIds, $teamId, $fieldId);
-        }
-
-        $users = User::whereIn('id', $requestedIds)->get();
+        //
+        // Eligibility runs INSIDE the audit transaction (ship review #33 H2):
+        // checked outside, a user submitting their report between the check
+        // and the commit still received a "you have not submitted" email.
+        // The unique (user_id, report_date) index also acts as the per-
+        // recipient frequency control (ship review #33 H1): the per-actor
+        // rate limiter bounds the actor's requests, not a victim's inbox.
         $now = now();
 
         try {
@@ -70,8 +65,40 @@ class WfhReminderController extends Controller
             // transaction below removes the rows when dispatch itself throws
             // — a job that later fails on the worker is accepted over-
             // recording for this compliance table.
-            DB::transaction(function () use ($requestedIds, $date, $request, $now, $users): void {
-                WfhReminderSend::insert(collect($requestedIds)->map(fn (int $id) => [
+            //
+            // QUEUE_CONNECTION assumption: the queued-job inserts join this
+            // transaction only on a transactional connection (database). On
+            // redis/sqs a rollback after dispatch leaves orphaned queued
+            // emails with no audit rows — re-evaluate this flow before
+            // switching queue drivers.
+            $result = DB::transaction(function () use ($requestedIds, $date, $teamId, $fieldId, $request, $now): array {
+                $eligibleIds = collect($this->wfhRepository->getRemindableUsersByIds($date, $requestedIds, $teamId, $fieldId))
+                    ->pluck('id')
+                    ->all();
+
+                // All-or-nothing: one bad id sends nothing, so a stale board
+                // row can never produce a partial reminder batch.
+                $outside = array_values(array_diff($requestedIds, $eligibleIds));
+                if ($outside !== []) {
+                    return ['rejection' => $this->rejectionFor($outside, $requestedIds, $teamId, $fieldId)];
+                }
+
+                // Per-recipient cap: a user with an audit row for this date
+                // was already reminded — filter them out so a superior cannot
+                // stack reminder emails on the same inbox (ship review #33
+                // H1). Empty remainder → nothing to send.
+                $freshIds = array_values(array_diff($requestedIds, WfhReminderSend::query()
+                    ->where('report_date', $date)
+                    ->whereIn('user_id', $requestedIds)
+                    ->pluck('user_id')
+                    ->all()));
+                if ($freshIds === []) {
+                    return ['sent' => []];
+                }
+
+                $users = User::whereIn('id', $freshIds)->get();
+
+                WfhReminderSend::insert(collect($freshIds)->map(fn (int $id) => [
                     'user_id' => $id,
                     'report_date' => $date,
                     'sent_by' => $request->user()->id,
@@ -86,6 +113,8 @@ class WfhReminderController extends Controller
                     currentDate: $now->format('d-m-Y'),
                     reportDate: Carbon::parse($date)->format('d-m-Y'),
                 ));
+
+                return ['sent' => $freshIds];
             });
         } catch (Throwable $e) {
             report($e);
@@ -93,7 +122,11 @@ class WfhReminderController extends Controller
             return ApiResponse::fail('Pengingat gagal dikirim. Coba lagi nanti.', 500);
         }
 
-        return ApiResponse::ok(['sent' => count($requestedIds)]);
+        if (isset($result['rejection'])) {
+            return $result['rejection'];
+        }
+
+        return ApiResponse::ok(['sent' => count($result['sent'])]);
     }
 
     /**

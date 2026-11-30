@@ -78,9 +78,17 @@ bidang (satu bidang), kepala tim (tim sendiri). Staf tidak melihat halaman.
    status absen), satu baris audit `wfh_reminder_sends`
    (`user_id`, `report_date`, `sent_by`, `sent_at`) per penerima, respons
    `{success, data: {sent: n}}`. Tidak ada guard waktu (bebas kapan saja).
+   **Batas per penerima:** satu pengingat per (user, tanggal) — baris audit
+   unik di level DB; pengiriman ulang ke penerima yang sama mengembalikan
+   `sent: 0` dan mengirim nol email, sehingga atasan tidak bisa menumpuk
+   pengingat di satu kotak masuk. Scope fail-closed: akun tanpa tim/bidang
+   ditolak 403 (bukan scope organisasi), dan kepala tim hanya boleh membuka
+   tim yang ia pimpin.
 5. Cron `wfh:send-reminders` tetap memakai guard waktu/weekend/idempotensi
    miliknya sendiri; audiensnya ikut melebar sesuai definisi "belum lapor" +
-   active-only, dan deskripsi/testnya diperbarui.
+   active-only. Baris guard ditulis setelah kirim berhasil: audiens kosong
+   tetap menutup hari, kegagalan kirim tidak (run berikutnya mengulang,
+   at-least-once); deskripsi/testnya diperbarui.
 6. Tab "Papan Harian" merender: kartu navigasi tanggal (ringkasan
    "N belum absen · M belum lapor", prev/next hari, pemilih tanggal, tombol
    "Hari ini", label dinamis "Hari ini" vs format `id-ID` panjang), kartu

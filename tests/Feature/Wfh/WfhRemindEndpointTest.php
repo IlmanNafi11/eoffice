@@ -422,14 +422,72 @@ class WfhRemindEndpointTest extends TestCase
         Notification::fake();
 
         for ($i = 0; $i < 6; $i++) {
+            // A fresh victim per call: the per-recipient cap would otherwise
+            // return sent=0 before the rate limiter is ever reached.
+            $user = User::factory()->create();
             $this->postJson('/api/admin/wfh/remind', ['user_ids' => [$user->id]])
                 ->assertStatus(200);
         }
 
-        $this->postJson('/api/admin/wfh/remind', ['user_ids' => [$user->id]])
+        $this->postJson('/api/admin/wfh/remind', ['user_ids' => [User::factory()->create()->id]])
             ->assertStatus(429);
 
         $this->assertSame(6, WfhReminderSend::query()->count());
+    }
+
+    public function test_repeated_remind_of_same_user_sends_once(): void
+    {
+        // Per-recipient cap (ship review #33 H1): the per-actor rate limiter
+        // bounds the actor's requests, not a victim's inbox — one audit row
+        // per (user, date) means a superior cannot stack reminder emails on
+        // the same person. The unique index is the concurrency backstop.
+        $this->actingAsAdmin();
+        $user = User::factory()->create();
+        Notification::fake();
+
+        $this->postJson('/api/admin/wfh/remind', ['user_ids' => [$user->id]])
+            ->assertStatus(200)
+            ->assertJsonPath('data.sent', 1);
+        $this->postJson('/api/admin/wfh/remind', ['user_ids' => [$user->id]])
+            ->assertStatus(200)
+            ->assertJsonPath('data.sent', 0);
+
+        Notification::assertSentTimes(WfhReminderNotification::class, 1);
+        $this->assertDatabaseCount('wfh_reminder_sends', 1);
+    }
+
+    public function test_mixed_fresh_and_reminded_selection_sends_only_fresh(): void
+    {
+        $this->actingAsAdmin();
+        $reminded = User::factory()->create();
+        $fresh = User::factory()->create();
+        Notification::fake();
+
+        $this->postJson('/api/admin/wfh/remind', ['user_ids' => [$reminded->id]])
+            ->assertStatus(200);
+
+        $this->postJson('/api/admin/wfh/remind', ['user_ids' => [$reminded->id, $fresh->id]])
+            ->assertStatus(200)
+            ->assertJsonPath('data.sent', 1);
+
+        Notification::assertSentTimes(WfhReminderNotification::class, 2);
+        $this->assertDatabaseCount('wfh_reminder_sends', 2);
+    }
+
+    public function test_already_reminded_selection_answers_sent_zero(): void
+    {
+        $this->actingAsAdmin();
+        $user = User::factory()->create();
+        Notification::fake();
+
+        $this->postJson('/api/admin/wfh/remind', ['user_ids' => [$user->id]])
+            ->assertStatus(200);
+
+        $this->postJson('/api/admin/wfh/remind', ['user_ids' => [$user->id]])
+            ->assertStatus(200)
+            ->assertJsonPath('data.sent', 0);
+
+        Notification::assertSentTimes(WfhReminderNotification::class, 1);
     }
     public function test_teamless_permission_holder_is_denied_everywhere(): void
     {
@@ -451,23 +509,5 @@ class WfhRemindEndpointTest extends TestCase
 
         Notification::assertNothingSent();
         $this->assertDatabaseCount('wfh_reminder_sends', 0);
-    }
-
-    public function test_same_user_date_can_be_reminded_again_no_dedupe(): void
-    {
-        // Audit rows are a per-send log, not an idempotency key (no unique
-        // constraint on user+date); only the rate limiter bounds repeats.
-        // Pinned so a future "fix the duplicate audit" change breaks loudly.
-        $this->actingAsAdmin();
-        $user = User::factory()->create();
-        Notification::fake();
-
-        $this->postJson('/api/admin/wfh/remind', ['user_ids' => [$user->id]])
-            ->assertStatus(200);
-        $this->postJson('/api/admin/wfh/remind', ['user_ids' => [$user->id]])
-            ->assertStatus(200);
-
-        Notification::assertSentTimes(WfhReminderNotification::class, 2);
-        $this->assertDatabaseCount('wfh_reminder_sends', 2);
     }
 }

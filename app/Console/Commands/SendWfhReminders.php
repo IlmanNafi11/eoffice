@@ -54,20 +54,34 @@ class SendWfhReminders extends Command
         // still reminded, matching the monitoring board's semantics.
         $noReportIds = collect($this->wfhRepository->getUsersWithoutReport($today))->pluck('id');
 
+        // The guard row is written AFTER a successful send (at-least-once
+        // semantics, pinned by WfhReminderCommandTest): an empty audience
+        // still closes the day — rerunning must never resend — while a send
+        // failure leaves NO row so the next run retries the whole audience.
+        // A partial worker failure after queueing is accepted over-recording
+        // for this table, same trade-off as the remind endpoint.
         if ($noReportIds->isEmpty()) {
             $this->info('Tidak ada user yang perlu diingatkan.');
-        } else {
-            $users = User::whereIn('id', $noReportIds)->get();
-            $count = $users->count();
+            WfhReminderDispatch::create([
+                'dispatch_date' => $today,
+                'dispatched_at' => now(),
+            ]);
 
-            $now = now();
-            Notification::send($users, new WfhReminderNotification(
-                currentTime: $now->format('H:i'),
-                currentDate: $now->format('d-m-Y'),
-                reportDate: $now->format('d-m-Y'),
-            ));
-            $this->info("Notifikasi dikirim ke {$count} user.");
+            return Command::SUCCESS;
         }
+
+        $users = User::whereIn('id', $noReportIds)->get();
+        $count = $users->count();
+
+        $now = now();
+        // No reportDate argument: the cron's date IS today, so the
+        // notification's currentDate fallback is the exercised path (the
+        // endpoint passes the board date explicitly).
+        Notification::send($users, new WfhReminderNotification(
+            currentTime: $now->format('H:i'),
+            currentDate: $now->format('d-m-Y'),
+        ));
+        $this->info("Notifikasi dikirim ke {$count} user.");
 
         // 5. Record dispatch (idempotency guard)
         WfhReminderDispatch::create([

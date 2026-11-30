@@ -12,11 +12,12 @@ class WfhReminderNotification extends Notification implements ShouldQueue
     use Queueable;
 
     /**
-     * @param  string|null  $reportDate  The date the reminder is about (dd-mm-yyyy).
-     *                                   The endpoint passes the board date; the cron
-     *                                   passes nothing and the mail falls back to
-     *                                   $currentDate. The body never claims an
-     *                                   attendance status — compliance is the report.
+     * @param  string|null  $reportDate  The date the reminder is about
+     *                                   (dd-mm-yyyy). The endpoint passes the
+     *                                   board date; the cron omits it and the
+     *                                   mail falls back to $currentDate. The
+     *                                   body never claims an attendance
+     *                                   status — compliance is the report.
      */
     public function __construct(
         private string $currentTime,
