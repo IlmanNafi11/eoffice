@@ -110,6 +110,26 @@ class ResizeAttendancePhotosTest extends TestCase
         $this->assertLessThanOrEqual(600, max($width, $height));
     }
 
+    public function test_it_skips_paths_that_escape_the_directory_after_resolution(): void
+    {
+        // Ship review #34 (Low): the second skip branch — the path string is
+        // under attendances/ but its realpath escapes the directory — had no
+        // command-level test, only the predicate was unit-tested.
+        $outside = storage_path('app/outside-target.jpg');
+        file_put_contents($outside, $this->largeJpegBytes());
+        $link = storage_path('app/public/attendances/escape.jpg');
+        @mkdir(dirname($link), 0775, true);
+        symlink($outside, $link);
+        $this->createAttendance('attendances/escape.jpg');
+
+        $this->artisan('media:resize-attendance')
+            ->expectsOutputToContain('1 dilewati')
+            ->assertSuccessful();
+
+        @unlink($link);
+        @unlink($outside);
+    }
+
     private function createPhoto(string $bytes): string
     {
         $path = 'attendances/1/2026-11-28/'.uniqid().'.jpg';

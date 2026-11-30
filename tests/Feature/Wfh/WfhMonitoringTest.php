@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Wfh;
 
+use App\Domains\Wfh\Models\WfhAttendance;
 use App\Domains\Wfh\Models\WfhReport;
 use App\Models\Field;
 use App\Models\Setting;
@@ -589,5 +590,62 @@ class WfhMonitoringTest extends TestCase
 
         $this->assertSame(['Tim A'], $teams->pluck('name')->all());
         $this->assertNull($teams->firstWhere('name', 'Tim B kosong'));
+    }
+
+    public function test_user_with_attendance_is_excluded_from_not_checked_in(): void
+    {
+        // Ship review #34 C-2: no test ever created a WfhAttendance in this
+        // suite, so the "user WITH attendance is excluded" branch of
+        // stats.not_checked_in (a headline board stat) was unverified — a
+        // regression counting every active user would have stayed green.
+        $field = Field::factory()->create();
+        $team = Team::factory()->create(['field_id' => $field->id]);
+        $admin = User::factory()->create(['team_id' => $team->id]);
+        $admin->assignRole('admin');
+        $checkedIn = User::factory()->create(['team_id' => $team->id]);
+        $absent = User::factory()->create(['team_id' => $team->id]);
+
+        WfhAttendance::create([
+            'user_id' => $checkedIn->id,
+            'date' => now()->toDateString(),
+            'session' => 'pagi',
+            'photo_path' => "attendances/{$checkedIn->id}/pagi.jpg",
+            'check_in_at' => now(),
+        ]);
+
+        Sanctum::actingAs($admin);
+
+        $response = $this->getJson('/api/admin/wfh/monitoring')->assertOk();
+
+        // Admin has no attendance either, so the count is admin + absent;
+        // the checked-in user is the one the branch must drop.
+        $this->assertSame(2, $response->json('data.stats.not_checked_in'));
+
+        $ids = collect($response->json('data.not_checked_in'))->pluck('id');
+        $this->assertFalse($ids->contains($checkedIn->id), 'Checked-in user must be excluded from the list.');
+        $this->assertTrue($ids->contains($absent->id));
+    }
+
+    public function test_kepala_bidang_sees_all_teams_of_their_field(): void
+    {
+        // Ship review #34 (test-engineer Medium): teams/stats content was
+        // only ever asserted for admin. A kepala_bidang must see every team
+        // of their field, not a single team.
+        $field = Field::factory()->create();
+        $teamA = Team::factory()->create(['field_id' => $field->id, 'name' => 'Tim A']);
+        $teamB = Team::factory()->create(['field_id' => $field->id, 'name' => 'Tim B']);
+        Team::factory()->create(['name' => 'Tim bidang lain']);
+        $kb = User::factory()->create(['team_id' => $teamA->id]);
+        $kb->assignRole('kepala_bidang');
+        $field->update(['head_id' => $kb->id]);
+        User::factory()->count(2)->create(['team_id' => $teamB->id]);
+
+        Sanctum::actingAs($kb);
+
+        $response = $this->getJson('/api/admin/wfh/monitoring')->assertOk();
+
+        $names = collect($response->json('data.teams'))->pluck('name')->all();
+        $this->assertSame(['Tim A', 'Tim B'], $names);
+        $this->assertSame(3, $response->json('data.stats.total_members'), 'Admin + both Tim B members; Tim bidang lain excluded.');
     }
 }

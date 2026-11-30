@@ -484,6 +484,83 @@ class WfhRemindEndpointTest extends TestCase
         $this->assertSame(6, WfhReminderSend::query()->count());
     }
 
+    public function test_rate_limit_buckets_are_per_actor(): void
+    {
+        // Ship review #34 (test-engineer Medium): only the single-actor cap
+        // was proven. A regression to a global bucket would pass that test
+        // yet let one actor starve every other actor. Two admins must get
+        // independent 6/min buckets.
+        $first = $this->actingAsAdmin();
+        Notification::fake();
+
+        for ($i = 0; $i < 6; $i++) {
+            $this->postJson('/api/admin/wfh/remind', ['user_ids' => [User::factory()->create()->id]])
+                ->assertStatus(200);
+        }
+
+        $this->postJson('/api/admin/wfh/remind', ['user_ids' => [User::factory()->create()->id]])
+            ->assertStatus(429);
+
+        // A different actor is unaffected by the first actor's exhausted bucket.
+        $second = User::factory()->create();
+        $second->assignRole('admin');
+        Sanctum::actingAs($second);
+
+        $this->postJson('/api/admin/wfh/remind', ['user_ids' => [User::factory()->create()->id]])
+            ->assertStatus(200);
+
+        $this->assertNotSame($first->id, $second->id);
+    }
+
+    public function test_soft_deleted_user_id_is_reported_as_not_found(): void
+    {
+        // Ship review #34 (Low): only a nonexistent PHP_INT_MAX id was
+        // covered. A soft-deleted user must hit the same "tidak ditemukan"
+        // branch, never the factually wrong "sudah mengirimkan laporan".
+        $this->actingAsAdmin();
+        $gone = User::factory()->create();
+        $gone->delete();
+        Notification::fake();
+
+        $this->postJson('/api/admin/wfh/remind', ['user_ids' => [$gone->id]])
+            ->assertStatus(422)
+            ->assertJsonPath('message', 'Ada user yang tidak ditemukan.');
+
+        Notification::assertNothingSent();
+        $this->assertDatabaseCount('wfh_reminder_sends', 0);
+    }
+
+    public function test_client_team_filter_is_ignored_by_remind(): void
+    {
+        // Ship review #34 (Low): remind resolves scope with teamFilter=false,
+        // so a client-supplied team_id must neither widen nor narrow the
+        // audience. A kepala_tim passing a sibling team's id still only
+        // reaches their own team.
+        $field = Field::factory()->create();
+        $ownTeam = Team::factory()->create(['field_id' => $field->id]);
+        $siblingTeam = Team::factory()->create(['field_id' => $field->id]);
+        $kt = User::factory()->create(['team_id' => $ownTeam->id]);
+        $kt->assignRole('kepala_tim');
+        $ownMember = User::factory()->create(['team_id' => $ownTeam->id]);
+        $siblingMember = User::factory()->create(['team_id' => $siblingTeam->id]);
+        Sanctum::actingAs($kt);
+        Notification::fake();
+
+        $this->postJson('/api/admin/wfh/remind', [
+            'user_ids' => [$ownMember->id],
+            'team_id' => $siblingTeam->id,
+        ])->assertStatus(200)->assertJsonPath('data.sent', 1);
+
+        // Widening attempt via team_id must not reach the sibling team.
+        $this->postJson('/api/admin/wfh/remind', [
+            'user_ids' => [$siblingMember->id],
+            'team_id' => $siblingTeam->id,
+        ])->assertStatus(403);
+
+        $this->assertDatabaseCount('wfh_reminder_sends', 1);
+        $this->assertDatabaseHas('wfh_reminder_sends', ['user_id' => $ownMember->id]);
+    }
+
     public function test_repeated_remind_of_same_user_sends_once(): void
     {
         // Per-recipient cap (ship review #33 H1): the per-actor rate limiter

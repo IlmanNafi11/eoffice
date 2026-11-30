@@ -280,6 +280,26 @@ describe("AttentionDialog", () => {
     expect(screen.queryByRole("status")).toBeNull();
   });
 
+  it("closing via overlay click resets confirmation for the next open", async () => {
+    renderControlled();
+    mockedRemind.mockResolvedValue({ sent: 1 });
+
+    await userEvent.click(screen.getByText("Buka detail"));
+    await userEvent.click(screen.getByLabelText(/pilih budi santoso/i));
+    await userEvent.click(screen.getByRole("button", { name: "Kirim Pengingat (1)" }));
+    expect((await screen.findByRole("status")).textContent).toBe("1 pengingat terkirim");
+
+    // Overlay click is the remaining Radix close path (after Esc and the
+    // Tutup button): it routes through the same onOpenChange handler.
+    await userEvent.click(document.querySelector("[data-slot='dialog-overlay']"));
+    await userEvent.click(screen.getByText("Buka detail"));
+
+    expect(
+      (screen.getByRole("button", { name: "Kirim Pengingat (0)" }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
   it("renders an empty selection table without crashing", async () => {
     // Ship review #33 T5: the dialog was never opened with users=[].
     const store = makeStore();
