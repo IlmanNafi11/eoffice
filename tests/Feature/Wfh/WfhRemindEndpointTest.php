@@ -361,7 +361,10 @@ class WfhRemindEndpointTest extends TestCase
 
         $this->postJson('/api/admin/wfh/remind', ['user_ids' => [$user->id]])
             ->assertStatus(500)
-            ->assertJsonPath('success', false);
+            ->assertJsonPath('success', false)
+            // Generic copy only: the queue's internal error must not leak
+            // to the actor (ship review #33 T4).
+            ->assertJsonPath('message', 'Pengingat gagal dikirim. Coba lagi nanti.');
 
         $this->assertDatabaseCount('wfh_reminder_sends', 0);
     }
@@ -509,5 +512,48 @@ class WfhRemindEndpointTest extends TestCase
 
         Notification::assertNothingSent();
         $this->assertDatabaseCount('wfh_reminder_sends', 0);
+    }
+
+    public function test_concurrent_double_submit_of_same_user_sends_once(): void
+    {
+        // Ship review #33 (test-engineer, Medium): the FE dialog and the rate
+        // limiter do not stop two POSTs landing in the same millisecond. The
+        // unique (user_id, report_date) index is the concurrency backstop —
+        // this pins the decision so removing it breaks loudly.
+        $this->actingAsAdmin();
+        $user = User::factory()->create();
+        Notification::fake();
+
+        $first = $this->postJson('/api/admin/wfh/remind', ['user_ids' => [$user->id]]);
+        $second = $this->postJson('/api/admin/wfh/remind', ['user_ids' => [$user->id]]);
+
+        $first->assertStatus(200)->assertJsonPath('data.sent', 1);
+        // The loser of the race is silently skipped, not rejected: the batch
+        // answer reflects only what was actually queued.
+        $second->assertStatus(200)->assertJsonPath('data.sent', 0);
+
+        Notification::assertSentTimes(WfhReminderNotification::class, 1);
+        $this->assertDatabaseCount('wfh_reminder_sends', 1);
+    }
+
+    public function test_kepala_bidang_can_remind_member_in_own_field(): void
+    {
+        // Ship review #33 (test-engineer, Low): only the KB rejection and KT
+        // success paths were covered; the KB success path was untested.
+        $field = Field::factory()->create();
+        $team = Team::factory()->create(['field_id' => $field->id]);
+        $kb = User::factory()->create(['team_id' => $team->id]);
+        $kb->assignRole('kepala_bidang');
+        $field->update(['head_id' => $kb->id]);
+        $member = User::factory()->create(['team_id' => $team->id]);
+
+        Sanctum::actingAs($kb);
+        Notification::fake();
+
+        $this->postJson('/api/admin/wfh/remind', ['user_ids' => [$member->id]])
+            ->assertStatus(200)
+            ->assertJsonPath('data.sent', 1);
+
+        Notification::assertSentTo($member, WfhReminderNotification::class);
     }
 }

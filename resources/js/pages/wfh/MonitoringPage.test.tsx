@@ -369,6 +369,52 @@ describe("MonitoringPage — tab & papan harian", () => {
       );
     });
   });
+
+  it("hand-off: per_page dan sort setelahnya tetap membawa rentang hand-off", async () => {
+    // Ship review #33 T1: the R5 fix (per_page reset on hand-off) shipped
+    // without a locking test, and hand-off → sort coverage was missing —
+    // the review-#28 interaction-order class, one level deeper.
+    renderPageAs();
+    await screen.findByTestId("trend-chart");
+
+    await pickDate(screen.getByLabelText("Tanggal papan"), "2026-07-11");
+    await waitFor(() => {
+      expect(mockedBoard).toHaveBeenLastCalledWith({ date: "2026-07-11" });
+    });
+
+    await userEvent.click(screen.getByRole("button", { name: /lihat semua/i }));
+    await waitFor(() => {
+      expect(mockedList).toHaveBeenLastCalledWith({
+        date_from: "2026-07-11",
+        date_to: "2026-07-11",
+        page: 1,
+      });
+    });
+
+    // per_page after hand-off: range must survive, page resets to 1.
+    await pickSelect("Per halaman", "25");
+    await waitFor(() => {
+      expect(mockedList).toHaveBeenLastCalledWith({
+        date_from: "2026-07-11",
+        date_to: "2026-07-11",
+        per_page: 25,
+        page: 1,
+      });
+    });
+
+    // sort after hand-off: range must survive, direction flips to asc.
+    await userEvent.click(screen.getByRole("button", { name: /^tanggal$/i }));
+    await waitFor(() => {
+      expect(mockedList).toHaveBeenLastCalledWith({
+        date_from: "2026-07-11",
+        date_to: "2026-07-11",
+        per_page: 25,
+        sort: "report_date",
+        direction: "asc",
+        page: 1,
+      });
+    });
+  });
 });
 
 describe("MonitoringPage — ekspor PDF tim", () => {
@@ -507,6 +553,27 @@ describe("MonitoringPage — Semua Laporan", () => {
         date_to: "2026-07-31",
         page: 1,
       });
+    });
+  });
+
+  it("Terapkan menghapus per_page terpilih (reset yang disengaja)", async () => {
+    // Ship review #33 T10: the reset is deliberate (footer select must not
+    // lie), so the negative behaviour needs a pin — a future "preserve
+    // per_page" merge should break this test, not silently ship.
+    renderPageAs();
+    await openReportsTab();
+
+    await pickSelect("Per halaman", "25");
+    await waitFor(() => {
+      expect(mockedList).toHaveBeenLastCalledWith({ per_page: 25, page: 1 });
+    });
+
+    await openFilter();
+    await pickSelect("Status", "approved");
+    await userEvent.click(screen.getByRole("button", { name: /terapkan/i }));
+
+    await waitFor(() => {
+      expect(mockedList).toHaveBeenLastCalledWith({ status: "approved", page: 1 });
     });
   });
 

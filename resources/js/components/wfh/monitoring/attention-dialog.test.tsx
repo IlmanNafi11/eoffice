@@ -279,4 +279,47 @@ describe("AttentionDialog", () => {
     ).toBe(true);
     expect(screen.queryByRole("status")).toBeNull();
   });
+
+  it("renders an empty selection table without crashing", async () => {
+    // Ship review #33 T5: the dialog was never opened with users=[].
+    const store = makeStore();
+    render(
+      <Provider store={store}>
+        <AttentionDialog open onOpenChange={vi.fn()} users={[]} date="2026-11-28" />
+      </Provider>,
+    );
+
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    // Only the header select-all survives; no user rows are rendered.
+    expect(screen.queryAllByText("Belum lapor")).toHaveLength(0);
+    expect(screen.getAllByRole("checkbox")).toHaveLength(1);
+    expect(
+      (screen.getByRole("button", { name: "Kirim Pengingat (0)" }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+  });
+
+  it("an error resolving after close never leaks into the next session", async () => {
+    // Ship review #33 T6: the session token discards stale successes, but
+    // only the success path was covered — a rejected promise resolving after
+    // close must not paint the next session's error region either.
+    renderControlled();
+    const { promise, reject } = Promise.withResolvers<never>();
+    mockedRemind.mockImplementation(() => promise);
+
+    await userEvent.click(screen.getByText("Buka detail"));
+    await userEvent.click(screen.getByLabelText(/pilih andi prasetyo/i));
+    await userEvent.click(screen.getByRole("button", { name: "Kirim Pengingat (1)" }));
+    expect(mockedRemind).toHaveBeenCalledTimes(1);
+
+    await userEvent.click(screen.getByRole("button", { name: "Tutup" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    reject(new ApiError("server", "kirim gagal", { status: 500 }));
+
+    await Promise.resolve();
+    await userEvent.click(screen.getByText("Buka detail"));
+
+    expect(screen.queryByRole("alert")).toBeNull();
+    const send = screen.getByRole("button", { name: "Kirim Pengingat (0)" }) as HTMLButtonElement;
+    expect(send.disabled).toBe(true);
+  });
 });

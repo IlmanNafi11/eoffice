@@ -322,6 +322,27 @@ class WfhMonitoringTest extends TestCase
         );
     }
 
+    public function test_weekend_date_keeps_param_but_trend_ends_on_last_workday(): void
+    {
+        // Ship review #33 (test-engineer, Medium): all trend fixtures pinned
+        // a Monday. A Saturday date must echo back as `data.date` (the UI's
+        // card label) while the trend window closes on the last workday, the
+        // same rule DashboardAttentionTest pins for the dashboard.
+        $field = Field::factory()->create();
+        $team = Team::factory()->create(['field_id' => $field->id]);
+        $admin = User::factory()->create(['team_id' => $team->id]);
+        $admin->assignRole('admin');
+
+        Sanctum::actingAs($admin);
+
+        $response = $this->getJson('/api/admin/wfh/monitoring?date=2026-07-18')->assertOk(); // Saturday
+
+        $this->assertSame('2026-07-18', $response->json('data.date'));
+
+        $trend = $response->json('data.trend');
+        $this->assertSame('2026-07-17', end($trend)['date'], 'Tren berakhir di hari kerja terakhir (Jumat)');
+    }
+
     public function test_trend_respects_wfh_allowed_days_setting(): void
     {
         Carbon::setTestNow(Carbon::parse('2026-07-20 10:00:00', 'Asia/Jakarta'));
@@ -549,5 +570,24 @@ class WfhMonitoringTest extends TestCase
 
         $this->assertCount(1, $response->json('data.teams'), 'User tanpa tim tidak dapat kartu sintetis');
         $this->assertSame(2, $response->json('data.stats.total_members'), 'Tetap terhitung di stats');
+    }
+
+    public function test_team_with_zero_active_members_has_no_card(): void
+    {
+        // Ship review #33 T7: teams with no active members are absent from
+        // the aggregate (the roster group-by simply has no row) — pin the
+        // "no zero cards" behaviour explicitly.
+        $field = Field::factory()->create();
+        $teamA = Team::factory()->create(['field_id' => $field->id, 'name' => 'Tim A']);
+        Team::factory()->create(['field_id' => $field->id, 'name' => 'Tim B kosong']);
+        $admin = User::factory()->create(['team_id' => $teamA->id]);
+        $admin->assignRole('admin');
+
+        Sanctum::actingAs($admin);
+
+        $teams = collect($this->getJson('/api/admin/wfh/monitoring')->assertOk()->json('data.teams'));
+
+        $this->assertSame(['Tim A'], $teams->pluck('name')->all());
+        $this->assertNull($teams->firstWhere('name', 'Tim B kosong'));
     }
 }
