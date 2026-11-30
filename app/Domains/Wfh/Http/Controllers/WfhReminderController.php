@@ -74,7 +74,7 @@ class WfhReminderController extends Controller
                 // row can never produce a partial reminder batch.
                 $outside = array_values(array_diff($requestedIds, $eligibleIds));
                 if ($outside !== []) {
-                    return ['rejection' => $this->rejectionFor($outside, $requestedIds, $teamId, $fieldId)];
+                    return ['rejection' => $this->rejectionFor($outside, $teamId, $fieldId)];
                 }
 
                 // Per-recipient cap: a user with an audit row for this date
@@ -155,7 +155,7 @@ class WfhReminderController extends Controller
      * actor's scope is never distinguishable from an inactive account
      * (security review #29).
      */
-    private function rejectionFor(array $outsideIds, array $requestedIds, ?int $teamId, ?int $fieldId): JsonResponse
+    private function rejectionFor(array $outsideIds, ?int $teamId, ?int $fieldId): JsonResponse
     {
         $rejected = User::query()
             ->whereIn('id', $outsideIds)
@@ -169,18 +169,13 @@ class WfhReminderController extends Controller
             return ApiResponse::fail('Ada user yang tidak ditemukan.', 422);
         }
 
-        // Same scope classification as EloquentWfhRepository::applyMonitoringScope
-        // (team match, else field match, admin sees all) — evaluated through
-        // the same shared primitive the eligibility query used.
-        $outOfScope = $rejected->first(function (User $user) use ($teamId, $fieldId): bool {
-            if ($teamId !== null) {
-                return $user->team_id !== $teamId;
-            }
+        // Same scope classification as the eligibility query, through the
+        // shared primitive so the 403/422 boundary cannot drift (ship #34).
+        $outOfScope = $rejected->contains(
+            fn (User $user): bool => ! self::userInMonitoringScope($user, $teamId, $fieldId),
+        );
 
-            return $fieldId !== null && $user->team?->field_id !== $fieldId;
-        });
-
-        if ($outOfScope !== null) {
+        if ($outOfScope) {
             return ApiResponse::fail('User berada di luar cakupan monitoring Anda.', 403);
         }
 

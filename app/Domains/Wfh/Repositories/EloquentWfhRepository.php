@@ -704,7 +704,7 @@ class EloquentWfhRepository extends EloquentRepository implements WfhRepositoryI
      *
      * @param  Builder<User>  $query
      */
-    private function applyMonitoringScope($query, ?int $teamId, ?int $fieldId)
+    private function applyMonitoringScope(Builder $query, ?int $teamId, ?int $fieldId): Builder
     {
         if ($teamId) {
             return $query->where('team_id', $teamId);
