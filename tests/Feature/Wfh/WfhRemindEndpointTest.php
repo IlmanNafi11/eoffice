@@ -397,6 +397,13 @@ class WfhRemindEndpointTest extends TestCase
             ->assertJsonPath('data.sent', 1);
 
         Notification::assertSentTimes(WfhReminderNotification::class, 1);
+        // Identity, not just the count (ship review #36): the kept row is
+        // index 0 = the FIRST user, the materialized "winner" is the last.
+        // An implementation that mails the wrong recipient while keeping
+        // the count at 1 — or the old existence re-query that re-mailed
+        // the winner's recipient — must fail here.
+        Notification::assertSentTo($users->first(), WfhReminderNotification::class);
+        Notification::assertNotSentTo($users->last(), WfhReminderNotification::class);
         $this->assertDatabaseCount('wfh_reminder_sends', 2);
         $this->assertDatabaseHas('wfh_reminder_sends', ['user_id' => $users->first()->id]);
     }

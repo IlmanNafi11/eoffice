@@ -43,6 +43,69 @@ class WfhMonitoringTest extends TestCase
             ->assertJsonStructure(['success', 'data' => ['date', 'team_id', 'not_checked_in', 'no_report']]);
     }
 
+    public function test_monitoring_lists_carry_identity_only(): void
+    {
+        // Ship review #35 Medium → #36 closeout: the board identifies people
+        // as non-compliant, so the response must stay identity-only. This is
+        // the runtime guard for the OpenAPI 6.17.5 narrowing — a refactor
+        // that re-adds a column (or selects `*`) fails here, not in prod.
+        $field = Field::factory()->create();
+        $team = Team::factory()->create(['field_id' => $field->id]);
+        $admin = User::factory()->create(['team_id' => $team->id]);
+        $admin->assignRole('admin');
+        $user = User::factory()->create([
+            'team_id' => $team->id,
+            'nip' => '198805012020011003',
+            'email' => 'budi@kominfo.go.id',
+            'phone' => '082156789012',
+        ]);
+
+        Sanctum::actingAs($admin);
+
+        $response = $this->getJson('/api/admin/wfh/monitoring')->assertOk();
+
+        $row = collect($response->json('data.no_report'))
+            ->first(fn (array $item) => $item['id'] === $user->id);
+        $this->assertNotNull($row, 'The non-compliant user must be listed.');
+        $this->assertSame($user->name, $row['name']);
+        foreach (['nip', 'email', 'phone', 'is_active'] as $field) {
+            $this->assertArrayNotHasKey($field, $row, "PII column {$field} leaked back into the board payload.");
+        }
+    }
+
+    public function test_team_id_validation_rejects_malformed_values_without_an_existence_oracle(): void
+    {
+        // Ship review #36 (test-engineer gap + security L1): malformed
+        // team_id values must be 422 — 0/negative (the falsy own-team
+        // branch) and a value beyond bigint that used to reach Postgres as
+        // a 500 (22003 out of range). A well-formed UNKNOWN id must NOT be
+        // distinguishable from an out-of-scope one (that 422-vs-403 split
+        // was the existence oracle): both answer 403 for a non-admin, and
+        // an admin simply ignores the filter.
+        $field = Field::factory()->create();
+        $team = Team::factory()->create(['field_id' => $field->id]);
+        $otherTeam = Team::factory()->create(['field_id' => Field::factory()->create()->id]);
+        $admin = User::factory()->create(['team_id' => $team->id]);
+        $admin->assignRole('admin');
+        $kepalaBidang = User::factory()->create(['team_id' => $team->id]);
+        $kepalaBidang->assignRole('kepala_bidang');
+
+        Sanctum::actingAs($admin);
+        foreach ([0, -1, PHP_INT_MAX] as $teamId) {
+            $this->getJson("/api/admin/wfh/monitoring?team_id={$teamId}")
+                ->assertStatus(422)
+                ->assertJsonValidationErrors('team_id');
+        }
+        // Unknown team is indistinguishable from out-of-scope: admin ignores
+        // the filter entirely, so both ids answer 200 with the org-wide board.
+        $this->getJson("/api/admin/wfh/monitoring?team_id={$otherTeam->id}")->assertOk();
+        $this->getJson('/api/admin/wfh/monitoring?team_id=999999')->assertOk();
+
+        Sanctum::actingAs($kepalaBidang);
+        $this->getJson("/api/admin/wfh/monitoring?team_id={$otherTeam->id}")->assertForbidden();
+        $this->getJson('/api/admin/wfh/monitoring?team_id=999999')->assertForbidden();
+    }
+
     public function test_kepala_bidang_can_view_monitoring(): void
     {
         // RED: previously crashed with "Call to undefined method User::ledTeams()"

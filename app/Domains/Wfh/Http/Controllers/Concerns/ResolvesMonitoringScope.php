@@ -35,9 +35,18 @@ trait ResolvesMonitoringScope
         // loose `date` rule) keeps non-Y-m-d strings out of the date columns:
         // the remind endpoint inserts the raw string via `insert()`, which
         // bypasses the column cast (ship closeout B1).
+
+        // No `exists:teams,id` (ship review #36): a 422 for an unknown team
+        // vs the 403 below for a known-but-out-of-scope one is a team-existence
+        // oracle for every `wfh.monitoring.view` holder, and the remind
+        // endpoint discards team_id anyway. The scope check already rejects
+        // unknown teams uniformly (Team::find → null → 403). `min:1` keeps
+        // 0/negatives from falling into the falsy own-team branch; the upper
+        // bound keeps a huge id from reaching Postgres as an out-of-range
+        // bigint (500 instead of 422) while leaving room for real ids.
         $validated = $request->validate([
             'date' => ['nullable', 'date_format:Y-m-d'],
-            'team_id' => ['nullable', 'integer', 'min:1', 'exists:teams,id'],
+            'team_id' => ['nullable', 'integer', 'min:1', 'max:2147483647'],
         ]);
 
         $user = $request->user();
