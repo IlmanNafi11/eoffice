@@ -291,7 +291,9 @@ describe("AttentionDialog", () => {
 
     // Overlay click is the remaining Radix close path (after Esc and the
     // Tutup button): it routes through the same onOpenChange handler.
-    await userEvent.click(document.querySelector("[data-slot='dialog-overlay']"));
+    const overlay = document.querySelector("[data-slot='dialog-overlay']");
+    expect(overlay).not.toBeNull();
+    await userEvent.click(overlay as Element);
     await userEvent.click(screen.getByText("Buka detail"));
 
     expect(

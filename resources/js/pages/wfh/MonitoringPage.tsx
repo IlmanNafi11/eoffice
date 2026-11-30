@@ -33,7 +33,7 @@
  */
 import { useEffect, useState } from "react";
 import { nextSortDirection } from "@/lib/sort-direction";
-import { formatLocalYmd } from "@/lib/utils";
+import { formatLocalYmd, formatLongDate } from "@/lib/utils";
 import type { FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { ListFilter, Monitor } from "lucide-react";
@@ -105,12 +105,7 @@ interface RecentReportsState {
 
 /** Subtitle kartu Laporan Terbaru: "hari ini" bila tanggal board = hari ini. */
 function recentSubtitle(date: string, total: number): string {
-  const label =
-    date === formatLocalYmd()
-      ? "hari ini"
-      : new Intl.DateTimeFormat("id-ID", { dateStyle: "long" }).format(
-          new Date(`${date}T00:00:00`),
-        );
+  const label = date === formatLocalYmd() ? "hari ini" : formatLongDate(date);
   return `${total} laporan masuk ${label}`;
 }
 

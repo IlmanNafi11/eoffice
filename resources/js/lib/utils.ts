@@ -21,9 +21,13 @@ export function initials(name: string): string {
     .join("");
 }
 
-/** `2026-11-28` → "28 November 2026" (gaya panjang id-ID). */
+/**
+ * `2026-11-28` → "28 November 2026" (gaya panjang id-ID). Input kosong
+ * atau tidak valid dikembalikan apa adanya agar UI tidak pernah merender
+ * "Invalid Date" saat tanggal board belum termuat.
+ */
 export function formatLongDate(date: string): string {
-  return new Intl.DateTimeFormat("id-ID", { dateStyle: "long" }).format(
-    new Date(`${date}T00:00:00`),
-  );
+  const parsed = new Date(`${date}T00:00:00`);
+  if (date === "" || Number.isNaN(parsed.getTime())) return date;
+  return new Intl.DateTimeFormat("id-ID", { dateStyle: "long" }).format(parsed);
 }
