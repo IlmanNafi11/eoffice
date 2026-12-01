@@ -78,9 +78,10 @@ trait ResolvesMonitoringScope
                 // Explicit team filter. A kepala_tim may only open their own
                 // first led team (the same team DashboardScope/remind use);
                 // a kepala_bidang may open any team inside their field. The
-                // role check (ship review #37) matches the docblock intent:
-                // a staf holding wfh.monitoring.view must fall back to their
-                // own-team scope instead of passing any in-field team id.
+                // role check (ship review #37, confirmed #38) is fail
+                // closed: any other actor holding wfh.monitoring.view gets
+                // 403 for EVERY explicit id, own team included — the
+                // own-team board is the no-filter branch below.
                 $team = Team::find($teamId);
                 $allowed = $team !== null
                     && $actorFieldId !== null

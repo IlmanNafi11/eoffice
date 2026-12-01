@@ -30,8 +30,9 @@ Rilis internal dibatasi oleh modul; lihat `SPEC-*.md` untuk kontrak tiap modul.
   `wfh.monitoring.view`.
 - Filter `team_id` eksplisit di monitoring kini di-role-gate sesuai
   docblock: hanya kepala_bidang (tim mana pun di bidangnya) dan kepala_tim
-  (tim terpimpin pertamanya) yang boleh menetapkan `team_id`; aktor
-  lain jatuh ke cakupan timnya sendiri.
+  (tim terpimpin pertamanya) yang boleh menetapkan `team_id`; aktor lain
+  mendapat 403 untuk SETIAP `team_id` eksplisit — termasuk timnya sendiri
+  (fail closed; papan tim sendiri dicapai dengan mengosongkan filter).
 - OpenAPI naik ke 6.17.6 (semantik penolakan remind + rule `team_id`
   reports). `npm audit fix` untuk rantai dev (`cross-spawn`, `minimatch`
   via `shadcn`→`ts-morph`); `npm audit --omit=dev` tetap nol.
