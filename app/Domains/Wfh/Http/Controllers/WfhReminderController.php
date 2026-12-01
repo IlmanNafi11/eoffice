@@ -155,5 +155,4 @@ class WfhReminderController extends Controller
 
         return ApiResponse::ok(['sent' => count($result['sent'])]);
     }
-
 }
