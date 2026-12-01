@@ -1,8 +1,22 @@
 openapi: 3.0.3
 info:
   title: Intern Kominfo API
-  version: 6.17.5
+  version: 6.17.6
   description: |
+    **v6.17.6 — WFH rejection uniformity and reports team_id (ship review #37):**
+    - All audience-guard rejections on `POST /api/admin/wfh/remind` now answer
+      the SAME `422` with one generic message, whichever reason triggered
+      them (out of scope, inactive, already submitted, nonexistent or
+      soft-deleted). The previous split (403 out-of-scope vs 422
+      not-found/inactive) let any `wfh.monitoring.view` holder probe user-id
+      existence and account state. A 403 is now reserved for the actor-level
+      scope refusal in `resolveMonitoringScope` (no team/field) and for
+      missing permission.
+    - `GET /api/admin/wfh/reports` drops `exists:teams,id` on `team_id` (the
+      last team-existence oracle under `wfh.monitoring.view`): an unknown
+      team answers 200 with an empty, scope-bounded list instead of 422.
+      Malformed values (0, negative, above int4) still answer 422.
+
     API for the Intern Kominfo application — a government intern management
     platform with Work-From-Home (WFH) reporting, change management workflows,
     and user administration.

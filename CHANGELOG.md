@@ -5,14 +5,48 @@ Rilis internal dibatasi oleh modul; lihat `SPEC-*.md` untuk kontrak tiap modul.
 
 ## [Unreleased]
 
+### Fixed (full-stack, 2026-12-01 — closeout ship review #37)
+- Cron `wfh:send-reminders`: klaim harian kini punya siklus hidup penuh.
+  Kolom `completed_at` (migration baru) membedakan hari yang SELESAI dari
+  klaim yatim yang ditinggal proses mati keras (OOM/kill -9/restart deploy)
+  di antara klaim dan pengiriman — sebelumnya hari itu tertutup permanen
+  tanpa kirim dan tanpa error. Klaim yatim (`completed_at` NULL, lebih tua
+  dari 15 menit) diambil alih lewat compare-and-swap pada `dispatched_at`,
+  sehingga hari tetap terkirim; klaim segar tidak pernah dicuri dan hari
+  selesai tidak pernah dibuka ulang. Kegagalan kirim tetap melepas klaim
+  (token-scoped) — at-least-once untuk kegagalan terkontrol dipertahankan.
+- Klaim SQL dipindah ke `WfhRepositoryInterface::claimDispatchDate`
+  (berdampingan dengan `insertOrIgnoreReminderSends`): command tidak lagi
+  memegang salinan kedua pola raw-SQL `ON CONFLICT ... RETURNING`.
+- `POST /admin/wfh/reports` tidak lagi memakai `exists:teams,id` — oracle
+  eksistensi tim terakhir pada permission `wfh.monitoring.view` ditutup
+  (endpoint monitoring/remind sudah ditutup di #36). Tim tak-dikenal kini
+  menjawab 200 dengan daftar kosong, bukan 422; nilai 0/negatif/di atas
+  int4 tetap 422.
+- Penolakan guard `POST /admin/wfh/remind` diseragamkan: satu status (422)
+  dan satu pesan untuk semua alasan (luar cakupan, tidak aktif, sudah
+  mengirim, tidak ditemukan/soft-deleted). Perbedaan status/pesan antar
+  cabang sebelumnya adalah oracle state user-id bagi pemegang
+  `wfh.monitoring.view`.
+- Filter `team_id` eksplisit di monitoring kini di-role-gate sesuai
+  docblock: hanya kepala_bidang (tim mana pun di bidangnya) dan kepala_tim
+  (tim terpimpin pertamanya) yang boleh menetapkan `team_id`; aktor
+  lain jatuh ke cakupan timnya sendiri.
+- OpenAPI naik ke 6.17.6 (semantik penolakan remind + rule `team_id`
+  reports). `npm audit fix` untuk rantai dev (`cross-spawn`, `minimatch`
+  via `shadcn`→`ts-morph`); `npm audit --omit=dev` tetap nol.
+
 ### Fixed (full-stack, 2026-11-30 — closeout ship review #36)
 - Cron `wfh:send-reminders` single-flight kini klaim atomik pada slot
   `wfh_reminder_dispatches` (`ON CONFLICT DO NOTHING RETURNING`) yang
   ditulis SEBELUM pengiriman, bukan `Cache::lock` ber-TTL 60 detik yang
   host-local dan bisa kadaluarsa di tengah kirim lambat: satu worker
-  pemenang pada skala berapa pun dan cache driver mana pun, dan kegagalan
-  kirim tetap melepas klaim agar run berikutnya mencoba ulang seluruh
-  audiens (at-least-once dipertahankan).
+  pemenang pada skala berapa pun dan cache driver mana pun. Klaim dilepas
+  bila kirim melempar exception, sehingga run berikutnya mencoba ulang
+  audiens (at-least-once untuk kegagalan terkontrol). CATATAN: klaim yang
+  ditinggal proses mati keras (OOM/kill -9/restart) TIDAK dilepas pada
+  revisi ini — hari tertutup tanpa kirim; diperbaiki di closeout #37
+  (`completed_at` + pengambilalihan klaim yatim).
 - `team_id` pada monitoring/remind tidak lagi memakai `exists:teams,id`:
   422 untuk tim tak-dikenal vs 403 untuk tim luar-cakupan adalah oracle
   eksistensi tim bagi setiap pemegang `wfh.monitoring.view` (dan remind
