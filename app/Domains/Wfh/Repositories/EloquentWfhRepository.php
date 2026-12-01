@@ -4,6 +4,7 @@ namespace App\Domains\Wfh\Repositories;
 
 use App\Domains\Dashboard\Services\WorkdayWindow;
 use App\Domains\Wfh\Models\WfhAttendance;
+use App\Domains\Wfh\Models\WfhReminderDispatch;
 use App\Domains\Wfh\Models\WfhReminderSend;
 use App\Domains\Wfh\Models\WfhReport;
 use App\Domains\Wfh\Models\WfhReportActivity;
@@ -568,6 +569,76 @@ class EloquentWfhRepository extends EloquentRepository implements WfhRepositoryI
             fn (object $row): int => (int) $row->user_id,
             DB::select($sql, $bindings),
         );
+    }
+
+    /**
+     * {@inheritdoc}
+     *
+     * Insert-only claim (ON CONFLICT DO NOTHING RETURNING). When the day is
+     * already taken, one narrow case is retried: a claim whose `completed_at`
+     * is still NULL and whose `dispatched_at` is older than the staleness
+     * bound was left behind by a process that died between the claim and the
+     * send. It is re-owned with a compare-and-swap on the OLD `dispatched_at`
+     * — the CAS is the race guard, so two late runs cannot both win, a live
+     * run inside the window is never stolen, and a completed day is never
+     * reopened (ship review #37 High: the post-send guard row self-healed on
+     * a crash, the pre-send claim did not).
+     */
+    public function claimDispatchDate(string $date, \DateTimeInterface $at, \DateInterval $staleAfter): ?string
+    {
+        $query = WfhReminderDispatch::query()->getQuery();
+        $token = $at->format('Y-m-d H:i:s');
+        $sql = DB::getQueryGrammar()->compileInsert($query, [[
+            'dispatch_date' => $date,
+            'dispatched_at' => $token,
+            'created_at' => $token,
+            'updated_at' => $token,
+        ]]).' on conflict (dispatch_date) do nothing returning dispatched_at';
+
+        $row = DB::selectOne($sql, [$date, $token, $token, $token]);
+        if ($row !== null) {
+            return (string) $row->dispatched_at;
+        }
+
+        // Loser path: take over a stale claim from a dead run (compare-and-
+        // swap on the previous token), otherwise leave the slot alone.
+        $staleBefore = (clone Carbon::parse($token))->sub($staleAfter)->format('Y-m-d H:i:s');
+
+        $reclaimed = DB::table('wfh_reminder_dispatches')
+            ->where('dispatch_date', $date)
+            ->whereNull('completed_at')
+            ->where('dispatched_at', '<', $staleBefore)
+            ->update([
+                'dispatched_at' => $token,
+                'updated_at' => $token,
+            ]);
+
+        return $reclaimed === 0 ? null : $token;
+    }
+
+    /**
+     * {@inheritdoc}
+     */
+    public function releaseDispatchClaim(string $date, string $token): void
+    {
+        DB::table('wfh_reminder_dispatches')
+            ->where('dispatch_date', $date)
+            ->where('dispatched_at', $token)
+            ->delete();
+    }
+
+    /**
+     * {@inheritdoc}
+     */
+    public function completeDispatch(string $date, string $token): void
+    {
+        DB::table('wfh_reminder_dispatches')
+            ->where('dispatch_date', $date)
+            ->where('dispatched_at', $token)
+            ->update([
+                'completed_at' => $token,
+                'updated_at' => $token,
+            ]);
     }
 
     /**

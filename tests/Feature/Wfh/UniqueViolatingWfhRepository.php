@@ -10,6 +10,7 @@ use App\Domains\Wfh\Repositories\WfhRepositoryInterface;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\QueryException;
+use Illuminate\Support\Carbon;
 
 /**
  * Delegating repository double for DuplicateRecoveryTest: forwards everything
@@ -31,6 +32,16 @@ class UniqueViolatingWfhRepository implements RepositoryInterface, WfhRepository
     /** When set, rows the predicate rejects are INSERTED by the double first, standing in for the concurrent winner that committed them. */
     private bool $materializeConflicts = false;
 
+    /**
+     * When set, claimDispatchDate inserts the concurrent winner's claim
+     * through the real repository BEFORE attempting this run's own claim.
+     * This is the only way to exercise the loser path of the atomic claim:
+     * a row seeded before handle() starts would be seen by the old
+     * exists()-based guard too, so a seeded test proves nothing about the
+     * ON CONFLICT mechanism itself (ship review #37 H-1).
+     */
+    private bool $claimLostToConcurrentRun = false;
+
     public function __construct(private WfhRepositoryInterface $real) {}
 
     /**
@@ -49,6 +60,18 @@ class UniqueViolatingWfhRepository implements RepositoryInterface, WfhRepository
     {
         $this->insertRowFilter = $predicate(...);
         $this->materializeConflicts = $materializeConflicts;
+
+        return $this;
+    }
+
+    /**
+     * Make claimDispatchDate lose to a concurrent run: the double inserts
+     * the winner's claim through the real repository first, so this run's
+     * ON CONFLICT insert hits a live conflict instead of an empty table.
+     */
+    public function loseClaimToConcurrentRun(): static
+    {
+        $this->claimLostToConcurrentRun = true;
 
         return $this;
     }
@@ -196,6 +219,36 @@ class UniqueViolatingWfhRepository implements RepositoryInterface, WfhRepository
         }
 
         return $this->real->insertOrIgnoreReminderSends($rows);
+    }
+
+    public function claimDispatchDate(string $date, \DateTimeInterface $at, \DateInterval $staleAfter): ?string
+    {
+        $this->raiseIfConfigured(__FUNCTION__);
+
+        if ($this->claimLostToConcurrentRun) {
+            // The concurrent winner committed its claim between this run's
+            // start and its claim attempt: insert it through the real
+            // repository so the conflict is materialized.
+            $this->real->claimDispatchDate(
+                $date,
+                Carbon::createFromInterface($at)->subMinute(),
+                $staleAfter,
+            );
+        }
+
+        return $this->real->claimDispatchDate($date, $at, $staleAfter);
+    }
+
+    public function releaseDispatchClaim(string $date, string $token): void
+    {
+        $this->raiseIfConfigured(__FUNCTION__);
+        $this->real->releaseDispatchClaim($date, $token);
+    }
+
+    public function completeDispatch(string $date, string $token): void
+    {
+        $this->raiseIfConfigured(__FUNCTION__);
+        $this->real->completeDispatch($date, $token);
     }
 
     public function addActivityToReport(WfhReport $report, array $data): WfhReportActivity

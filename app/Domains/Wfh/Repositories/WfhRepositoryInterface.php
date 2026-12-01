@@ -69,6 +69,39 @@ interface WfhRepositoryInterface extends RepositoryInterface
     public function insertOrIgnoreReminderSends(array $rows): array;
 
     /**
+     * Insert-only claim of the daily dispatch slot (ON CONFLICT
+     * (dispatch_date) DO NOTHING RETURNING dispatched_at): the unique
+     * index — not a cache lock — is the single-flight primitive, so the
+     * winner wins at any scale and on any cache driver.
+     *
+     * A row whose `completed_at` is NULL but whose `dispatched_at` is older
+     * than $staleAfter is a claim left behind by a hard crash (OOM, kill
+     * -9, deploy restart): it is reclaimed via a compare-and-swap on
+     * `dispatched_at` and returned as this run's own claim. A fresh
+     * in-flight claim, or a day already stamped `completed_at`, is NOT
+     * stealable — the method returns null and the caller skips.
+     *
+     * @return string|null The claimed row's `dispatched_at` token (also the
+     *                     release/complete ownership token), or null when
+     *                     another run owns the slot.
+     */
+    public function claimDispatchDate(string $date, \DateTimeInterface $at, \DateInterval $staleAfter): ?string;
+
+    /**
+     * Release a claim whose send threw: deletes ONLY the row matching the
+     * $token this call received from claimDispatchDate, so a concurrent
+     * winner's claim can never be deleted by a loser (at-least-once retry).
+     */
+    public function releaseDispatchClaim(string $date, string $token): void;
+
+    /**
+     * Stamp the day as finished: the audience was queued (or was empty) and
+     * no further run may re-send. The stamp matches the $token so only the
+     * owning run can complete its own claim.
+     */
+    public function completeDispatch(string $date, string $token): void;
+
+    /**
      * Per-team aggregates, compliance stats, 7-workday trend and its delta
      * for the selected date, over active users in the given scope.
      *
