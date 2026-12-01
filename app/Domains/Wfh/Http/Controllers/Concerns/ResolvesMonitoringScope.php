@@ -43,7 +43,8 @@ trait ResolvesMonitoringScope
         // unknown teams uniformly (Team::find → null → 403). `min:1` keeps
         // 0/negatives from falling into the falsy own-team branch; the upper
         // bound keeps a huge id from reaching Postgres as an out-of-range
-        // bigint (500 instead of 422) while leaving room for real ids.
+        // int4 comparison (22003, 500 instead of 422) while leaving room for
+        // real ids.
         $validated = $request->validate([
             'date' => ['nullable', 'date_format:Y-m-d'],
             'team_id' => ['nullable', 'integer', 'min:1', 'max:2147483647'],
@@ -76,13 +77,19 @@ trait ResolvesMonitoringScope
             if ($teamId !== null) {
                 // Explicit team filter. A kepala_tim may only open their own
                 // first led team (the same team DashboardScope/remind use);
-                // a kepala_bidang may open any team inside their field.
+                // a kepala_bidang may open any team inside their field. The
+                // role check (ship review #37) matches the docblock intent:
+                // a staf holding wfh.monitoring.view must fall back to their
+                // own-team scope instead of passing any in-field team id.
                 $team = Team::find($teamId);
                 $allowed = $team !== null
                     && $actorFieldId !== null
                     && $team->field_id === $actorFieldId
-                    && (! $user->hasRole(Roles::KEPALA_TIM)
-                        || (int) $user->ledTeams()->orderBy('id')->value('id') === $teamId);
+                    && match (true) {
+                        $user->hasRole(Roles::KEPALA_BIDANG) => true,
+                        $user->hasRole(Roles::KEPALA_TIM) => (int) $user->ledTeams()->orderBy('id')->value('id') === $teamId,
+                        default => false,
+                    };
 
                 if (! $allowed) {
                     return ApiResponse::fail('Tim tidak berada dalam cakupan monitoring Anda.', 403);

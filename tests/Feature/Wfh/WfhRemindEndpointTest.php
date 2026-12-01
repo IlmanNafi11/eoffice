@@ -109,7 +109,7 @@ class WfhRemindEndpointTest extends TestCase
         Notification::fake();
 
         $this->postJson('/api/admin/wfh/remind', ['user_ids' => [$target->id]])
-            ->assertStatus(403)
+            ->assertStatus(422)
             ->assertJsonPath('success', false);
 
         Notification::assertNothingSent();
@@ -227,7 +227,7 @@ class WfhRemindEndpointTest extends TestCase
         Notification::fake();
 
         $this->postJson('/api/admin/wfh/remind', ['user_ids' => [$sibling->id]])
-            ->assertStatus(403)
+            ->assertStatus(422)
             ->assertJsonPath('success', false);
 
         Notification::assertNothingSent();
@@ -253,10 +253,11 @@ class WfhRemindEndpointTest extends TestCase
         Notification::assertSentTo($member, WfhReminderNotification::class);
     }
 
-    public function test_scope_rejection_precedes_inactive_rejection(): void
+    public function test_out_of_scope_and_inactive_selection_is_one_uniform_refusal(): void
     {
-        // Precedence is scope → inactive → submitted so an out-of-scope id
-        // is never distinguishable from an inactive one (security finding).
+        // Ship review #37: the old split (403 out-of-scope vs 422 inactive
+        // vs 422 nonexistent) was a state oracle. Every rejected selection
+        // now answers identically, whichever reason triggered it.
         $fieldA = Field::factory()->create();
         $teamA = Team::factory()->create(['field_id' => $fieldA->id]);
         $kb = User::factory()->create(['team_id' => $teamA->id]);
@@ -272,13 +273,14 @@ class WfhRemindEndpointTest extends TestCase
         Notification::fake();
 
         $this->postJson('/api/admin/wfh/remind', ['user_ids' => [$inactive->id, $outside->id]])
-            ->assertStatus(403);
+            ->assertStatus(422)
+            ->assertJsonPath('message', 'Beberapa pengguna tidak dapat diingatkan. Muat ulang papan monitoring.');
 
         Notification::assertNothingSent();
         $this->assertDatabaseCount('wfh_reminder_sends', 0);
     }
 
-    public function test_inactive_rejection_precedes_submitted_rejection(): void
+    public function test_inactive_and_submitted_selection_is_one_uniform_refusal(): void
     {
         $this->actingAsAdmin();
         $inactive = User::factory()->create(['is_active' => false]);
@@ -291,21 +293,26 @@ class WfhRemindEndpointTest extends TestCase
 
         $this->postJson('/api/admin/wfh/remind', ['user_ids' => [$submitted->id, $inactive->id]])
             ->assertStatus(422)
-            ->assertJsonPath('message', 'Ada user yang tidak aktif dan tidak dapat diingatkan.');
+            ->assertJsonPath('message', 'Beberapa pengguna tidak dapat diingatkan. Muat ulang papan monitoring.');
 
         Notification::assertNothingSent();
     }
 
-    public function test_unknown_user_id_is_reported_as_not_found(): void
+    public function test_unknown_and_soft_deleted_ids_report_the_same_refusal_as_out_of_scope(): void
     {
-        // Previously a nonexistent/soft-deleted id fell through to the
-        // "sudah mengirimkan laporan" branch, which was factually wrong.
+        // Ship review #37 (security Low, user-id existence oracle): a
+        // nonexistent/soft-deleted id and an existing out-of-scope id must be
+        // indistinguishable — same status, same message.
         $this->actingAsAdmin();
+        $gone = User::factory()->create();
+        $gone->delete();
         Notification::fake();
 
-        $this->postJson('/api/admin/wfh/remind', ['user_ids' => [PHP_INT_MAX]])
-            ->assertStatus(422)
-            ->assertJsonPath('message', 'Ada user yang tidak ditemukan.');
+        foreach ([PHP_INT_MAX, $gone->id] as $id) {
+            $this->postJson('/api/admin/wfh/remind', ['user_ids' => [$id]])
+                ->assertStatus(422)
+                ->assertJsonPath('message', 'Beberapa pengguna tidak dapat diingatkan. Muat ulang papan monitoring.');
+        }
 
         Notification::assertNothingSent();
         $this->assertDatabaseCount('wfh_reminder_sends', 0);
@@ -564,22 +571,22 @@ class WfhRemindEndpointTest extends TestCase
         $this->assertNotSame($first->id, $second->id);
     }
 
-    public function test_soft_deleted_user_id_is_reported_as_not_found(): void
+    public function test_remind_rejects_malformed_team_id_before_scope(): void
     {
-        // Ship review #34 (Low): only a nonexistent PHP_INT_MAX id was
-        // covered. A soft-deleted user must hit the same "tidak ditemukan"
-        // branch, never the factually wrong "sudah mengirimkan laporan".
+        // Ship review #37 L-3: the trait's team_id rule is shared, but the
+        // remind endpoint had no test of its own — a regression to a looser
+        // rule would only fail the board tests. team_id is discarded by the
+        // remind endpoint, so any value the rule accepts is dead input.
         $this->actingAsAdmin();
-        $gone = User::factory()->create();
-        $gone->delete();
         Notification::fake();
 
-        $this->postJson('/api/admin/wfh/remind', ['user_ids' => [$gone->id]])
-            ->assertStatus(422)
-            ->assertJsonPath('message', 'Ada user yang tidak ditemukan.');
-
-        Notification::assertNothingSent();
-        $this->assertDatabaseCount('wfh_reminder_sends', 0);
+        foreach ([0, -1, PHP_INT_MAX] as $teamId) {
+            $this->postJson('/api/admin/wfh/remind', [
+                'user_ids' => [User::factory()->create()->id],
+                'team_id' => $teamId,
+            ])->assertStatus(422)
+                ->assertJsonValidationErrors('team_id');
+        }
     }
 
     public function test_client_team_filter_is_ignored_by_remind(): void
@@ -607,7 +614,7 @@ class WfhRemindEndpointTest extends TestCase
         $this->postJson('/api/admin/wfh/remind', [
             'user_ids' => [$siblingMember->id],
             'team_id' => $siblingTeam->id,
-        ])->assertStatus(403);
+        ])->assertStatus(422);
 
         $this->assertDatabaseCount('wfh_reminder_sends', 1);
         $this->assertDatabaseHas('wfh_reminder_sends', ['user_id' => $ownMember->id]);

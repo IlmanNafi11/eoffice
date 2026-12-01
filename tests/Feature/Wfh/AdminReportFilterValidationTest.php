@@ -50,13 +50,36 @@ class AdminReportFilterValidationTest extends TestCase
     {
         return [
             'team_id not numeric' => ['team_id', 'abc'],
-            'team_id numeric but absent' => ['team_id', '999999'],
+            // No `exists:teams,id` (ship review #37): with the shared
+            // wfh.monitoring.view permission a 422 for an unknown team was a
+            // team-existence oracle. An unknown id now matches nothing (the
+            // scope check still bounds the list) — pinned separately below.
+            'team_id zero' => ['team_id', '0'],
+            'team_id beyond int4' => ['team_id', (string) PHP_INT_MAX],
             'status invented' => ['status', 'sudah-disetujui'],
             'status injection attempt' => ['status', "draft' OR 1=1 --"],
             'date garbage' => ['date', 'kemarin'],
             'month wrong shape' => ['month', '2026-13'],
             'date_from garbage' => ['date_from', 'not-a-date'],
         ];
+    }
+
+    public function test_unknown_team_id_returns_a_scoped_empty_list_not_a_422(): void
+    {
+        // Ship review #37: unknown team must be indistinguishable from an
+        // out-of-scope one — a valid-shaped id that matches nothing answers
+        // 200 with an empty list, not a 422 existence signal.
+        $report = WfhReport::factory()->create([
+            'user_id' => $this->admin->id,
+            'report_date' => now()->toDateString(),
+        ]);
+
+        $response = $this->getJson('/api/admin/wfh/reports?team_id=999999')->assertOk();
+        $this->assertSame([], collect($response->json('data'))->all());
+        $this->assertSame(0, $response->json('meta.total'));
+
+        // The report still exists and the filter remains functional.
+        $this->getJson('/api/admin/wfh/reports?team_id=0')->assertStatus(422);
     }
 
     #[DataProvider('rejectedFilters')]

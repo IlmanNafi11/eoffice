@@ -64,12 +64,17 @@ class WfhMonitoringTest extends TestCase
 
         $response = $this->getJson('/api/admin/wfh/monitoring')->assertOk();
 
-        $row = collect($response->json('data.no_report'))
-            ->first(fn (array $item) => $item['id'] === $user->id);
-        $this->assertNotNull($row, 'The non-compliant user must be listed.');
-        $this->assertSame($user->name, $row['name']);
-        foreach (['nip', 'email', 'phone', 'is_active'] as $field) {
-            $this->assertArrayNotHasKey($field, $row, "PII column {$field} leaked back into the board payload.");
+        // BOTH lists carry identity rows; a regression can leak through
+        // either one (ship review #37 L-1: the guard only covered
+        // no_report and shadowed the Field variable).
+        foreach (['no_report', 'not_checked_in'] as $list) {
+            $row = collect($response->json("data.{$list}"))
+                ->first(fn (array $item) => $item['id'] === $user->id);
+            $this->assertNotNull($row, "The non-compliant user must be listed under {$list}.");
+            $this->assertSame($user->name, $row['name']);
+            foreach (['nip', 'email', 'phone', 'is_active', 'signature_path', 'photo_path'] as $piiField) {
+                $this->assertArrayNotHasKey($piiField, $row, "PII column {$piiField} leaked back into the {$list} payload.");
+            }
         }
     }
 
@@ -104,6 +109,36 @@ class WfhMonitoringTest extends TestCase
         Sanctum::actingAs($kepalaBidang);
         $this->getJson("/api/admin/wfh/monitoring?team_id={$otherTeam->id}")->assertForbidden();
         $this->getJson('/api/admin/wfh/monitoring?team_id=999999')->assertForbidden();
+
+        // Same uniformity for kepala_tim (ship review #37 M-3): an unknown
+        // id must answer exactly like an out-of-scope one, so the oracle
+        // cannot come back through the KT branch alone.
+        $kepalaTim = User::factory()->create(['team_id' => $team->id]);
+        $kepalaTim->assignRole('kepala_tim');
+        Sanctum::actingAs($kepalaTim);
+        $this->getJson('/api/admin/wfh/monitoring?team_id=999999')->assertForbidden();
+    }
+
+    public function test_staf_with_permission_cannot_filter_another_team_in_their_field(): void
+    {
+        // Ship review #37 (security Low): the explicit team_id branch checked
+        // field membership only, so a staf holding wfh.monitoring.view could
+        // open any in-field team's board — beyond the docblock's "KT opens
+        // own team, KB opens any team in field". The role gate now falls a
+        // non-KB/KT actor back to their own-team scope.
+        $field = Field::factory()->create();
+        $ownTeam = Team::factory()->create(['field_id' => $field->id, 'name' => 'Tim A']);
+        $sibling = Team::factory()->create(['field_id' => $field->id, 'name' => 'Tim B']);
+        $staf = User::factory()->create(['team_id' => $ownTeam->id]);
+        $staf->assignRole('staf');
+        $staf->givePermissionTo('wfh.monitoring.view');
+
+        Sanctum::actingAs($staf);
+
+        $this->getJson("/api/admin/wfh/monitoring?team_id={$sibling->id}")
+            ->assertForbidden();
+        $this->getJson("/api/admin/wfh/monitoring?team_id={$ownTeam->id}")
+            ->assertForbidden();
     }
 
     public function test_kepala_bidang_can_view_monitoring(): void

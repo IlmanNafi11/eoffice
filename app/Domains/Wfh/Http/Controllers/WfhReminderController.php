@@ -147,41 +147,20 @@ class WfhReminderController extends Controller
     }
 
     /**
-     * All-or-nothing guard response: classify why the requested ids are not
-     * remindable, so the actor sees the actual reason instead of a generic
-     * refusal. Precedence: out-of-scope → inactive → submitted. Out-of-scope
-     * must be reported before account state so probing an id outside the
-     * actor's scope is never distinguishable from an inactive account
-     * (security review #29).
+     * All-or-nothing guard response. Ship review #37: the previous split
+     * answered 422 "tidak ditemukan" for a nonexistent/soft-deleted id but
+     * 403 for an existing out-of-scope one — a user-id existence oracle for
+     * any wfh.monitoring.view holder probing ids. Every rejection now
+     * carries the SAME refusal shape and status, so no branch tells the
+     * caller whether an id exists, is out of scope, inactive or already
+     * submitted. The board the actor loaded already shows who is
+     * remindable; a stale selection just needs a reload.
      */
     private function rejectionFor(array $outsideIds, ?int $teamId, ?int $fieldId): JsonResponse
     {
-        $rejected = User::query()
-            ->whereIn('id', $outsideIds)
-            ->with('team:id,field_id')
-            ->get(['id', 'is_active', 'team_id']);
-
-        // Soft-deleted or nonexistent ids are excluded by the global scope:
-        // detect them explicitly instead of letting them fall through to the
-        // "already submitted" branch with a factually wrong message.
-        if ($rejected->count() !== count($outsideIds)) {
-            return ApiResponse::fail('Ada user yang tidak ditemukan.', 422);
-        }
-
-        // Same scope classification as the eligibility query, through the
-        // shared primitive so the 403/422 boundary cannot drift (ship #34).
-        $outOfScope = $rejected->contains(
-            fn (User $user): bool => ! self::userInMonitoringScope($user, $teamId, $fieldId),
+        return ApiResponse::fail(
+            'Beberapa pengguna tidak dapat diingatkan. Muat ulang papan monitoring.',
+            422,
         );
-
-        if ($outOfScope) {
-            return ApiResponse::fail('User berada di luar cakupan monitoring Anda.', 403);
-        }
-
-        if ($rejected->contains(fn (User $user) => ! $user->is_active)) {
-            return ApiResponse::fail('Ada user yang tidak aktif dan tidak dapat diingatkan.', 422);
-        }
-
-        return ApiResponse::fail('Ada user yang sudah mengirimkan laporan untuk tanggal tersebut.', 422);
     }
 }

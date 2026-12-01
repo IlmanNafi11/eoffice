@@ -73,7 +73,14 @@ class ReportController extends Controller
             // Passed raw into whereHas() below; unvalidated garbage reaches
             // Postgres as a bigint cast and 500s (22P02). Ship review SEC-01.
             'status' => ['nullable', Rule::in(WfhReportStatus::ALL)],
-            'team_id' => ['nullable', 'integer', 'exists:teams,id'],
+            // No `exists:teams,id` (ship review #37): with the shared
+            // wfh.monitoring.view permission, a 422 for an unknown team vs a
+            // scoped answer for a known one is a team-existence oracle — the
+            // same channel removed from the monitoring/remind endpoints in
+            // the same review. An unknown id simply matches nothing; the
+            // upper bound keeps a huge id from reaching Postgres as an
+            // out-of-range int4 comparison (500 instead of 422).
+            'team_id' => ['nullable', 'integer', 'min:1', 'max:2147483647'],
             // No `string` rule: see index() — invalid sort is a silent fallback.
             'sort' => ['nullable'],
             'direction' => ['nullable'],
