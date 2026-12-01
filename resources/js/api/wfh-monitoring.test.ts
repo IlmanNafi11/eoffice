@@ -65,13 +65,6 @@ beforeEach(() => {
 
 const ok = (body: unknown) => queue.push({ status: 200, body });
 
-const staffA: MonitoringUser = {
-  id: 7,
-  name: "Budi Santoso",
-  team_id: 3,
-  team: { id: 3, name: "Tim Aplikasi Informatika" },
-};
-
 const staffB: MonitoringUser = {
   id: 9,
   name: "Sari Dewi",
@@ -101,8 +94,12 @@ describe("api/wfh-monitoring — getWfhMonitoring (board)", () => {
         date: "2026-07-15",
         team_id: 3,
         field_id: null,
-        not_checked_in: [staffA],
         no_report: [staffB],
+        teams: [{ id: 3, name: "Tim Aplikasi Informatika", member_count: 9, submitted: 7, not_submitted: 2 }],
+        stats: { total_members: 9, compliant: 7, non_compliant: 2, not_checked_in: 3 },
+        trend: [{ date: "2026-07-15", count: 7 }],
+        trend_delta: 12.5,
+        attention_total: 2,
       },
       message: null,
       meta: null,
@@ -116,8 +113,15 @@ describe("api/wfh-monitoring — getWfhMonitoring (board)", () => {
     expect(out.date).toBe("2026-07-15");
     expect(out.team_id).toBe(3);
     expect(out.field_id).toBeNull();
-    expect(out.not_checked_in).toEqual([staffA]);
     expect(out.no_report).toEqual([staffB]);
+    // Ship review #39 (test-engineer Info): pin the enriched fields at the
+    // client layer too — a fixture missing one of them must turn red here,
+    // not only in the slice tests with a mocked API.
+    expect(out.teams).toHaveLength(1);
+    expect(out.stats.not_checked_in).toBe(3);
+    expect(out.trend).toEqual([{ date: "2026-07-15", count: 7 }]);
+    expect(out.trend_delta).toBe(12.5);
+    expect(out.attention_total).toBe(2);
   });
 
   it("tanpa query mengirim tanpa params; envelope tanpa data dianggap bug dan gagal", async () => {
@@ -135,7 +139,6 @@ describe("api/wfh-monitoring — getWfhMonitoring (board)", () => {
         date: "2026-07-15",
         team_id: null,
         field_id: 1,
-        not_checked_in: [],
         no_report: [],
       },
       message: null,

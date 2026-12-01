@@ -41,8 +41,6 @@ interface WfhRepositoryInterface extends RepositoryInterface
      */
     public function getTeamReportDetailData(int $teamId, string $date): array;
 
-    public function getUsersWithoutAttendance(string $date, ?int $teamId = null, ?int $fieldId = null): array;
-
     /**
      * Users with no SUBMITTED report (pending/approved) for the date; active
      * users in scope only. Draft/rejected/no report = belum lapor.
@@ -97,7 +95,9 @@ interface WfhRepositoryInterface extends RepositoryInterface
     /**
      * Stamp the day as finished: the audience was queued (or was empty) and
      * no further run may re-send. The stamp matches the $token so only the
-     * owning run can complete its own claim.
+     * owning run can complete its own claim. `completed_at` records the
+     * completion time (not the claim time) so a diagnostic reader can tell
+     * how long the day stayed claimed.
      */
     public function completeDispatch(string $date, string $token): void;
 

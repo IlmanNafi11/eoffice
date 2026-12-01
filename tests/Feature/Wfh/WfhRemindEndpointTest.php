@@ -210,6 +210,31 @@ class WfhRemindEndpointTest extends TestCase
         $this->assertDatabaseCount('wfh_reminder_sends', 0);
     }
 
+    public function test_remind_rejects_a_future_date(): void
+    {
+        // Ship review #39 (security Medium): the per-recipient cap is
+        // (user_id, report_date)-scoped, so an unbounded `date` let a
+        // privileged insider drip one reminder per distinct future date
+        // into the same inbox forever. Today itself stays allowed.
+        $this->actingAsAdmin();
+        $user = User::factory()->create();
+        Notification::fake();
+
+        $this->postJson('/api/admin/wfh/remind', [
+            'user_ids' => [$user->id],
+            'date' => '2026-12-01',
+        ])->assertStatus(422);
+
+        Notification::assertNothingSent();
+        $this->assertDatabaseCount('wfh_reminder_sends', 0);
+
+        // Today (the frozen clock) is still accepted.
+        $this->postJson('/api/admin/wfh/remind', [
+            'user_ids' => [$user->id],
+            'date' => '2026-11-30',
+        ])->assertStatus(200)->assertJsonPath('data.sent', 1);
+    }
+
     public function test_kepala_tim_cannot_remind_user_from_sibling_team(): void
     {
         // Regression (ship closeout B6): only the cross-field KB branch was
@@ -303,12 +328,17 @@ class WfhRemindEndpointTest extends TestCase
         // Ship review #37 (security Low, user-id existence oracle): a
         // nonexistent/soft-deleted id and an existing out-of-scope id must be
         // indistinguishable — same status, same message.
+        //
+        // Ship review #39: the id must stay inside int4 — since `user_ids.*`
+        // carries `max:2147483647`, a beyond-int4 value is rejected by
+        // validation ("Data yang diberikan tidak valid.") before the oracle
+        // check, which is a different (and desirable) answer.
         $this->actingAsAdmin();
         $gone = User::factory()->create();
         $gone->delete();
         Notification::fake();
 
-        foreach ([PHP_INT_MAX, $gone->id] as $id) {
+        foreach ([2147483647, $gone->id] as $id) {
             $this->postJson('/api/admin/wfh/remind', ['user_ids' => [$id]])
                 ->assertStatus(422)
                 ->assertJsonPath('message', 'Beberapa pengguna tidak dapat diingatkan. Muat ulang papan monitoring.');
@@ -422,8 +452,12 @@ class WfhRemindEndpointTest extends TestCase
         $users = User::factory()->count(2)->create()->values();
         Notification::fake();
 
+        // Ship review #39: `materializeConflicts: true` — without it the
+        // double drops the rows without inserting, so an implementation
+        // that derived `sent` from an existence re-query would also answer
+        // 0 and pass. The conflicts must actually be in the table.
         $double = (new UniqueViolatingWfhRepository(app(WfhRepositoryInterface::class)))
-            ->insertRowsKeptBy(fn (int $index): bool => false);
+            ->insertRowsKeptBy(fn (int $index): bool => false, materializeConflicts: true);
         $this->instance(WfhRepositoryInterface::class, $double);
 
         $this->postJson('/api/admin/wfh/remind', ['user_ids' => $users->pluck('id')->all()])
@@ -431,7 +465,9 @@ class WfhRemindEndpointTest extends TestCase
             ->assertJsonPath('data.sent', 0);
 
         Notification::assertNothingSent();
-        $this->assertDatabaseCount('wfh_reminder_sends', 0);
+        // The loser never wrote a row of its own; the materialized winners'
+        // rows are the only ones present (ship review #39).
+        $this->assertDatabaseCount('wfh_reminder_sends', 2);
     }
 
     public function test_insert_or_ignore_returns_only_rows_this_call_inserted(): void

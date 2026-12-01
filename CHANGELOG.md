@@ -5,6 +5,23 @@ Rilis internal dibatasi oleh modul; lihat `SPEC-*.md` untuk kontrak tiap modul.
 
 ## [Unreleased]
 
+### Fixed (full-stack, 2026-12-02 — closeout ship review #39)
+- Monitoring payload narrowed: `GET /api/admin/wfh/monitoring` no longer
+  returns the `not_checked_in` user roster (the board only used the count in
+  `stats.not_checked_in`). This removes an unbounded query and a PII-adjacent
+  name+team list per load. OpenAPI bumped to 6.17.8; clients must switch to
+  `data.stats.not_checked_in`.
+- `POST /api/admin/wfh/remind` now rejects a future `date` with 422
+  (`before_or_equal:today`), and `user_ids.*` is bounded to 1..2147483647
+  so out-of-range ids answer 422 instead of reaching PostgreSQL as a 22003.
+- Reminder dialog: client selection is capped at 100 recipients (matching
+  the server limit) with a visible warning, and a `sent=0` result now shows
+  a dedicated "already reminded" message instead of "0 reminders sent".
+- Date navigation: the board date can no longer move past today (picker
+  `maxDate`, next-day disabled, "Hari ini" re-reads today at click time).
+- Cron diagnostics: `completed_at` is stamped with the actual completion
+  time instead of the claim token.
+
 ### Fixed (full-stack, 2026-12-01 — closeout ship review #38)
 - Kontrak OpenAPI kini cocok dengan perilaku v6.17.6 (naik ke 6.17.7, docs
   only): blok `403` endpoint remind hanya mendokumentasikan permission dan

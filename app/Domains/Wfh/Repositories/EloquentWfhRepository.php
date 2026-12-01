@@ -517,13 +517,6 @@ class EloquentWfhRepository extends EloquentRepository implements WfhRepositoryI
 
     // === Monitoring ===
 
-    public function getUsersWithoutAttendance(string $date, ?int $teamId = null, ?int $fieldId = null): array
-    {
-        return $this->monitoringUserQuery(function () use ($date) {
-            return User::whereDoesntHave('wfhAttendances', fn ($q) => $q->where('date', $date));
-        }, $teamId, $fieldId);
-    }
-
     /**
      * "Belum lapor" = no report in a submitted state (pending/approved) for
      * the date. A draft-only or rejected-only user is still in this list;
@@ -636,8 +629,8 @@ class EloquentWfhRepository extends EloquentRepository implements WfhRepositoryI
             ->where('dispatch_date', $date)
             ->where('dispatched_at', $token)
             ->update([
-                'completed_at' => $token,
-                'updated_at' => $token,
+                'completed_at' => now(),
+                'updated_at' => now(),
             ]);
     }
 

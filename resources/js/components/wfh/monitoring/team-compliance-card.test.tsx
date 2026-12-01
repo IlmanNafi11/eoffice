@@ -76,4 +76,43 @@ describe("TeamComplianceCard", () => {
     expect(URL.createObjectURL).toHaveBeenCalledWith(new Blob(["pdf"]));
     expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:rekap");
   });
+
+  it("renders 0% segments and full-width bar when the team has no members", () => {
+    // Ship review #39 (test-engineer Low): `member_count === 0` is the
+    // divide-by-zero guard with no test; also pin the contract that the two
+    // segments always add up to the member count.
+    render(
+      <TeamComplianceCard
+        team={team({ member_count: 0, submitted: 0, not_submitted: 0 })}
+        date="2026-11-30"
+        canExportPdf={false}
+      />,
+    );
+
+    expect(screen.getByText("0 anggota")).toBeTruthy();
+    expect(screen.getByTestId("team-submitted-segment").style.width).toBe("0%");
+    expect(screen.getByTestId("team-not-submitted-segment").style.width).toBe("0%");
+  });
+
+  it("keeps the segments proportional when submitted + not_submitted equals member_count", () => {
+    // Ship review #39 (test-engineer Low): the api/types.ts contract
+    // `submitted + not_submitted === member_count` had no rendered proof —
+    // a mismatch would break the two-segment bar silently.
+    render(
+      <TeamComplianceCard
+        team={team({ member_count: 12, submitted: 5, not_submitted: 7 })}
+        date="2026-11-30"
+        canExportPdf={false}
+      />,
+    );
+
+    expect(screen.getByText("12 anggota")).toBeTruthy();
+    expect(screen.getByText("5 Sudah lapor")).toBeTruthy();
+    expect(screen.getByText("7 Belum lapor")).toBeTruthy();
+    // 5 + 7 = 12 → the two segments fill the bar exactly.
+    expect(
+      parseFloat(screen.getByTestId("team-submitted-segment").style.width) +
+        parseFloat(screen.getByTestId("team-not-submitted-segment").style.width),
+    ).toBeCloseTo(100, 5);
+  });
 });

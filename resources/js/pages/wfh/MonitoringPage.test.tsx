@@ -69,20 +69,6 @@ const mockedListTeams = wfhTeamApi.listTeams as unknown as Mock;
 
 const meta: PaginationMeta = { current_page: 1, last_page: 2, per_page: 15, total: 12 };
 
-const timA: MonitoringUser = {
-  id: 1,
-  name: "Andi Prasetyo",
-  team_id: 3,
-  team: { id: 3, name: "Tim Aplikasi" },
-};
-
-const timAKedua: MonitoringUser = {
-  id: 2,
-  name: "Citra Dewi",
-  team_id: 3,
-  team: { id: 3, name: "Tim Aplikasi" },
-};
-
 const tanpaTim: MonitoringUser = {
   id: 3,
   name: "Budi Santoso",
@@ -101,7 +87,6 @@ const boardData: WfhMonitoringData = {
   date: todayLocal(),
   team_id: null,
   field_id: null,
-  not_checked_in: [timA, timAKedua],
   no_report: [belumLaporanTimA, tanpaTim],
   teams: [{ id: 3, name: "Tim Aplikasi", member_count: 2, submitted: 1, not_submitted: 1 }],
   stats: { total_members: 4, compliant: 2, non_compliant: 2, not_checked_in: 2 },
@@ -538,6 +523,53 @@ describe("MonitoringPage — Laporan Terbaru", () => {
 
     const subtitle = await screen.findByText(/laporan masuk/);
     expect(subtitle.textContent).toContain("11 Juli 2026");
+  });
+
+  it("respons recent yang datang terlambat untuk tanggal lama tidak menimpa kartu", async () => {
+    // Ship review #39 (test-engineer Medium): the `cancelled` cleanup flag in
+    // the recent effect is the same out-of-order class pinned for the slice
+    // list, but it had no test. Resolve the OLD date's request only after
+    // the board moved on; the card must keep the newer date's reports.
+    const pending: {
+      resolve?: (value: { reports: WfhReport[]; meta: PaginationMeta }) => void;
+    } = {};
+    mockedList.mockImplementation((query: ListAdminReportsQuery = {}) => {
+      if (query.date === todayLocal()) {
+        return new Promise<{ reports: WfhReport[]; meta: PaginationMeta }>((resolve) => {
+          pending.resolve = resolve;
+        });
+      }
+      if (query.date !== undefined) {
+        return Promise.resolve({
+          reports: [{ ...reportA, id: 999, report_date: "2026-07-11" }],
+          meta: recentMeta,
+        });
+      }
+      return Promise.resolve({ reports: [reportA], meta });
+    });
+
+    renderPageAs();
+    // Board refetch melaporkan tanggal terpilih (subtitle + kartu tim),
+    // seperti test tetangga "subtitle recent ...".
+    mockedBoard.mockResolvedValue({ ...boardData, date: "2026-07-11" });
+    // Tunggu papan ter-mount: label baru ada setelah board succeeded.
+    await pickDate(await screen.findByLabelText("Tanggal papan"), "2026-07-11");
+    await waitFor(() => {
+      expect(mockedList).toHaveBeenLastCalledWith({
+        per_page: 10,
+        sort: "report_date",
+        direction: "desc",
+        date: "2026-07-11",
+      });
+    });
+
+    // The stale (today) response lands last; the card must NOT show it.
+    pending.resolve?.({ reports: recentReports, meta: recentMeta });
+
+    const row = await screen.findByTestId("wfh-report-row-999");
+    expect(row).toBeTruthy();
+    expect(screen.queryByTestId("wfh-report-row-20")).toBeNull();
+    expect(screen.getByText(/laporan masuk/).textContent).toContain("11 Juli 2026");
   });
 });
 

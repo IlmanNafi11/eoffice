@@ -30,10 +30,16 @@ class WfhReminderController extends Controller
     {
         $this->authorize('wfh.monitoring.view');
 
+        // `date` is bounded to today (ship review #39 security Medium): the
+        // per-recipient cap is (user_id, report_date)-scoped, so without an
+        // upper bound a superior could drip one reminder per distinct future
+        // date into the same inbox forever. `user_ids.*` carries the same
+        // int4 bound as every other id input in the monitoring surface, so
+        // an out-of-range id cannot reach PostgreSQL as a 22003.
         $validated = $request->validate([
             'user_ids' => ['required', 'array', 'min:1', 'max:100'],
-            'user_ids.*' => ['integer', 'distinct'],
-            'date' => ['nullable', 'date_format:Y-m-d'],
+            'user_ids.*' => ['integer', 'min:1', 'max:2147483647', 'distinct'],
+            'date' => ['nullable', 'date_format:Y-m-d', 'before_or_equal:today'],
         ]);
 
         // Same scope resolution as the monitoring board; no team filter —

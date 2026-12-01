@@ -40,7 +40,11 @@ class WfhMonitoringTest extends TestCase
 
         $this->getJson('/api/admin/wfh/monitoring')
             ->assertStatus(200)
-            ->assertJsonStructure(['success', 'data' => ['date', 'team_id', 'not_checked_in', 'no_report']]);
+            ->assertJsonStructure(['success', 'data' => ['date', 'team_id', 'no_report', 'teams', 'stats', 'trend', 'trend_delta', 'attention_total']])
+            // Ship review #39: the unused `not_checked_in` roster is gone —
+            // only the count survives in stats. Pin the removal so a
+            // re-added unbounded array fails here.
+            ->assertJsonMissingPath('data.not_checked_in');
     }
 
     public function test_monitoring_lists_carry_identity_only(): void
@@ -64,17 +68,14 @@ class WfhMonitoringTest extends TestCase
 
         $response = $this->getJson('/api/admin/wfh/monitoring')->assertOk();
 
-        // BOTH lists carry identity rows; a regression can leak through
-        // either one (ship review #37 L-1: the guard only covered
-        // no_report and shadowed the Field variable).
-        foreach (['no_report', 'not_checked_in'] as $list) {
-            $row = collect($response->json("data.{$list}"))
-                ->first(fn (array $item) => $item['id'] === $user->id);
-            $this->assertNotNull($row, "The non-compliant user must be listed under {$list}.");
-            $this->assertSame($user->name, $row['name']);
-            foreach (['nip', 'email', 'phone', 'is_active', 'signature_path', 'photo_path'] as $piiField) {
-                $this->assertArrayNotHasKey($piiField, $row, "PII column {$piiField} leaked back into the {$list} payload.");
-            }
+        // Ship review #39: `not_checked_in` is no longer in the payload, so
+        // `no_report` is the only identity list left to guard.
+        $row = collect($response->json('data.no_report'))
+            ->first(fn (array $item) => $item['id'] === $user->id);
+        $this->assertNotNull($row, 'The non-compliant user must be listed under no_report.');
+        $this->assertSame($user->name, $row['name']);
+        foreach (['nip', 'email', 'phone', 'is_active', 'signature_path', 'photo_path'] as $piiField) {
+            $this->assertArrayNotHasKey($piiField, $row, "PII column {$piiField} leaked back into the no_report payload.");
         }
     }
 
@@ -250,12 +251,29 @@ class WfhMonitoringTest extends TestCase
         $kb->assignRole('kepala_bidang');
         $field->update(['head_id' => $kb->id]);
 
+        // Ship review #39 (test-engineer Medium): the old assertion only
+        // echoed `data.team_id`, so a regression that forwarded the filter
+        // but computed the whole field stayed green. Pin the CONTENT under
+        // an explicit team filter: only team A's members are counted and
+        // listed; team B's member must never appear.
+        $aMember = User::factory()->create(['team_id' => $teamA->id]);
+        $bMember = User::factory()->create(['team_id' => $teamB->id]);
+
         Sanctum::actingAs($kb);
 
-        // KB filter tim di bidang sendiri → 200, team_id set
-        $this->getJson("/api/admin/wfh/monitoring?team_id={$teamA->id}")
+        $response = $this->getJson("/api/admin/wfh/monitoring?team_id={$teamA->id}")
             ->assertStatus(200)
             ->assertJsonPath('data.team_id', $teamA->id);
+
+        // Scope = team A, whose active members are the KB itself plus the
+        // seeded member (2). Team B's member must never enter any of these.
+        $this->assertSame(2, $response->json('data.stats.total_members'));
+        $this->assertSame(2, $response->json('data.attention_total'));
+        $this->assertSame([$teamA->id], collect($response->json('data.teams'))->pluck('id')->all());
+
+        $ids = collect($response->json('data.no_report'))->pluck('id');
+        $this->assertTrue($ids->contains($aMember->id));
+        $this->assertFalse($ids->contains($bMember->id), 'A team filter must not include a sibling-team member.');
     }
 
     public function test_kepala_tim_cannot_view_sibling_team_via_query_param(): void
@@ -401,12 +419,13 @@ class WfhMonitoringTest extends TestCase
 
         $response = $this->getJson('/api/admin/wfh/monitoring')->assertOk();
 
-        $notCheckedIn = collect($response->json('data.not_checked_in'))->pluck('id');
         $noReport = collect($response->json('data.no_report'))->pluck('id');
 
-        $this->assertFalse($notCheckedIn->contains($inactive->id));
+        // Ship review #39: the `not_checked_in` roster is gone; the count
+        // in stats still excludes the inactive user.
         $this->assertFalse($noReport->contains($inactive->id));
         $this->assertSame(1, $response->json('data.teams.0.member_count'));
+        $this->assertSame(1, $response->json('data.stats.not_checked_in'));
         $this->assertSame(1, $response->json('data.stats.total_members'));
     }
 
@@ -770,12 +789,10 @@ class WfhMonitoringTest extends TestCase
         $response = $this->getJson('/api/admin/wfh/monitoring')->assertOk();
 
         // Admin has no attendance either, so the count is admin + absent;
-        // the checked-in user is the one the branch must drop.
+        // the checked-in user is the one the branch must drop. Ship review
+        // #39 removed the roster, so the count is the remaining signal:
+        // a regression counting every active user would answer 3 here.
         $this->assertSame(2, $response->json('data.stats.not_checked_in'));
-
-        $ids = collect($response->json('data.not_checked_in'))->pluck('id');
-        $this->assertFalse($ids->contains($checkedIn->id), 'Checked-in user must be excluded from the list.');
-        $this->assertTrue($ids->contains($absent->id));
     }
 
     public function test_kepala_bidang_sees_all_teams_of_their_field(): void

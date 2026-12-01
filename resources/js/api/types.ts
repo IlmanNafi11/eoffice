@@ -429,12 +429,14 @@ export interface MonitoringTrendDay {
  * terisi (`team_id` null), kepala tim = `team_id` terisi (`field_id` null).
  * `trend_delta` = persentase perubahan vs jendela sebelumnya; `null` bila
  * jendela sebelumnya kosong; `attention_total` = panjang `no_report`.
+ * Tidak ada lagi array `not_checked_in` (ship review #39): kartu hanya
+ * memakai angka `stats.not_checked_in`, sehingga roster user yang tak pernah
+ * dirender tidak ikut dikirim.
  */
 export interface WfhMonitoringData {
   date: string;
   team_id: number | null;
   field_id: number | null;
-  not_checked_in: MonitoringUser[];
   no_report: MonitoringUser[];
   teams: MonitoringTeam[];
   stats: MonitoringStats;

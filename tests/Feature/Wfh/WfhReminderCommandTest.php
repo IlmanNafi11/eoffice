@@ -13,6 +13,7 @@ use App\Notifications\WfhReminderNotification;
 use Illuminate\Console\Command;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 use Symfony\Component\Console\Application;
 use Symfony\Component\Console\Input\ArrayInput;
@@ -65,35 +66,59 @@ class WfhReminderCommandTest extends TestCase
         Notification::assertSentTo($userB, WfhReminderNotification::class);
     }
 
-    public function test_two_stale_reclaimers_cannot_both_win_the_same_claim(): void
+    public function test_stale_reclaim_is_one_conditional_update_on_the_previous_token(): void
     {
-        // Ship review #38 (test-engineer Important): the interface docblock
-        // stakes "two late runs cannot both win" on the CAS being one
-        // conditional UPDATE. A refactor to read-then-update (exists() then
-        // update by dispatch_date) passes the stale single-run test and lets
-        // two late runs both win — double-mailing the audience. Pin the race
-        // directly: after the first late run re-owns the claim, the second
-        // late run MUST lose (its CAS sees a fresh dispatched_at).
+        // Ship review #39 (test-engineer Medium): the previous version of this
+        // test called claimDispatchDate twice sequentially, which a
+        // read-then-update refactor (exists() → update by dispatch_date)
+        // passes too — the second call then reads the already-fresh
+        // dispatched_at and backs off. It proved sequential-loser behaviour,
+        // not the compare-and-swap. Pin the mechanism itself: the reclaim
+        // must be ONE UPDATE whose WHERE carries the staleness predicate
+        // (dispatched_at < staleBefore) and the lifecycle guards, so the
+        // loser of a real race is rejected by the database re-evaluating
+        // that predicate, not by a preceding read.
         Notification::fake();
 
         User::factory()->create();
 
+        $staleAt = now()->subMinutes(30);
         WfhReminderDispatch::create([
             'dispatch_date' => now()->toDateString(),
-            'dispatched_at' => now()->subMinutes(30),
+            'dispatched_at' => $staleAt,
         ]);
 
         $repo = app(WfhRepositoryInterface::class);
         $date = now()->toDateString();
         $staleAfter = new \DateInterval('PT15M');
 
-        $firstToken = $repo->claimDispatchDate($date, now(), $staleAfter);
-        $this->assertNotNull($firstToken, 'The first late run takes the stale claim over.');
+        $updates = [];
+        DB::listen(function ($query) use (&$updates): void {
+            if (str_starts_with(strtolower(ltrim($query->sql)), 'update')) {
+                $updates[] = $query;
+            }
+        });
 
-        $secondToken = $repo->claimDispatchDate($date, now()->addSecond(), $staleAfter);
-        $this->assertNull(
-            $secondToken,
-            'The second late run must lose the CAS: the slot is fresh now, not stale.',
+        $token = $repo->claimDispatchDate($date, now(), $staleAfter);
+        $this->assertNotNull($token, 'The late run takes the stale claim over.');
+
+        // The claim INSERT advanced the row, so the reclaim path ran exactly
+        // once and it was a single UPDATE (no SELECT-then-UPDATE pair).
+        $this->assertCount(1, $updates, 'The takeover must be one UPDATE.');
+
+        $sql = strtolower($updates[0]->sql);
+        $this->assertStringContainsString('"wfh_reminder_dispatches"', $sql);
+        $this->assertStringContainsString('"dispatched_at" < ?', $sql);
+        $this->assertStringContainsString('"completed_at" is null', $sql);
+        $this->assertStringNotContainsString('select', $sql);
+
+        // The staleness bound is bound (not interpolated) and equals
+        // token − staleAfter.
+        $staleBefore = now()->sub($staleAfter)->format('Y-m-d H:i:s');
+        $this->assertContains(
+            $staleBefore,
+            array_map(fn ($binding) => (string) $binding, $updates[0]->bindings),
+            'The CAS predicate must bind the staleness boundary.',
         );
     }
 

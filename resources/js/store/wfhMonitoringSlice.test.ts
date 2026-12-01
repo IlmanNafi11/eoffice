@@ -48,13 +48,6 @@ const mockedRemind = wfhMonitoringApi.remindWfhUsers as unknown as Mock;
 
 const meta: PaginationMeta = { current_page: 1, last_page: 3, per_page: 15, total: 25 };
 
-const userA: MonitoringUser = {
-  id: 1,
-  name: "Andi",
-  team_id: 3,
-  team: { id: 3, name: "Tim A" },
-};
-
 const userB: MonitoringUser = {
   id: 2,
   name: "Budi",
@@ -66,7 +59,6 @@ const boardData: WfhMonitoringData = {
   date: "2025-07-11",
   team_id: null,
   field_id: null,
-  not_checked_in: [userA],
   no_report: [userB],
   teams: [],
   stats: { total_members: 2, compliant: 1, non_compliant: 1, not_checked_in: 1 },
@@ -80,7 +72,6 @@ const enrichedBoardData: WfhMonitoringData = {
   date: "2025-07-11",
   team_id: null,
   field_id: null,
-  not_checked_in: [],
   no_report: [userB],
   teams: [{ id: 3, name: "Tim A", member_count: 9, submitted: 7, not_submitted: 2 }],
   stats: { total_members: 9, compliant: 7, non_compliant: 2, not_checked_in: 3 },

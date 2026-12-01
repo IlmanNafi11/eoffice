@@ -31,7 +31,6 @@ class WfhMonitoringController extends Controller
         }
         [$date, $teamId, $fieldId] = $resolved;
 
-        $notCheckedIn = $this->wfhRepository->getUsersWithoutAttendance($date, $teamId, $fieldId);
         $noReport = $this->wfhRepository->getUsersWithoutReport($date, $teamId, $fieldId);
         $overview = $this->wfhRepository->getMonitoringOverview($date, $teamId, $fieldId);
 
@@ -39,7 +38,11 @@ class WfhMonitoringController extends Controller
             'date' => $date,
             'team_id' => $teamId,
             'field_id' => $fieldId,
-            'not_checked_in' => $notCheckedIn,
+            // No `not_checked_in` array: the board renders only the count in
+            // `stats.not_checked_in` (ship review #39 code Medium). Shipping
+            // the roster cost an extra unbounded user query plus a
+            // PII-adjacent name+team list per load that the single client
+            // ignored — the same residual-PII class `a7f83e4` removed.
             'no_report' => $noReport,
             'teams' => $overview['teams'],
             'stats' => $overview['stats'],

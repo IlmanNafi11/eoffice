@@ -3,7 +3,6 @@
 namespace App\Domains\Wfh\Http\Controllers\Concerns;
 
 use App\Models\Team;
-use App\Models\User;
 use App\Support\Constants\Roles;
 use App\Support\Http\ApiResponse;
 use App\Support\Organization\FieldLeadership;
@@ -108,24 +107,5 @@ trait ResolvesMonitoringScope
         }
 
         return [$date, $teamId, $fieldId];
-    }
-
-    /**
-     * Whether $user falls inside an already-resolved monitoring scope.
-     * Mirrors EloquentWfhRepository::applyMonitoringScope (team match, else
-     * field match, admin sees all) as a single primitive so the rejection
-     * reason and the eligibility query cannot drift apart (ship review #34).
-     */
-    protected static function userInMonitoringScope(User $user, ?int $teamId, ?int $fieldId): bool
-    {
-        if ($teamId !== null) {
-            return $user->team_id === $teamId;
-        }
-
-        if ($fieldId !== null) {
-            return $user->team?->field_id === $fieldId;
-        }
-
-        return true;
     }
 }

@@ -26,6 +26,9 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 
+/** Batas `user_ids` per request di server (`max:100`); seleksi klien mengikuti. */
+const REMIND_MAX = 100;
+
 interface AttentionDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -63,13 +66,19 @@ function AttentionDialog({ open, onOpenChange, users, date }: AttentionDialogPro
   // R1/R2; diuji oleh test "double send ..." dan "reopening after close ...").
 
   const dateLabel = formatLongDate(date);
-  const allSelected = users.length > 0 && selected.size === users.length;
+  const allSelected =
+    users.length > 0 && selected.size === Math.min(users.length, REMIND_MAX);
 
+  /**
+   * Server menolak `user_ids` > 100 dengan 422 (ship review #39). Tanpa cap
+   * di klien, "pilih semua" pada tim dengan > 100 "belum lapor" selalu
+   * berakhir di pesan "muat ulang" yang tak pernah memperbaikinya.
+   */
   function toggle(id: number, checked: boolean) {
     setSelected((prev) => {
       const next = new Set(prev);
       if (checked) {
-        next.add(id);
+        if (next.size < REMIND_MAX) next.add(id);
       } else {
         next.delete(id);
       }
@@ -78,7 +87,7 @@ function AttentionDialog({ open, onOpenChange, users, date }: AttentionDialogPro
   }
 
   function toggleAll(checked: boolean) {
-    setSelected(checked ? new Set(users.map((user) => user.id)) : new Set());
+    setSelected(checked ? new Set(users.slice(0, REMIND_MAX).map((user) => user.id)) : new Set());
   }
 
   /**
@@ -147,13 +156,22 @@ function AttentionDialog({ open, onOpenChange, users, date }: AttentionDialogPro
             role="status"
             className="rounded-md bg-green-100 px-3 py-2 text-sm text-green-800 dark:bg-green-950 dark:text-green-300"
           >
-            {sentCount} pengingat terkirim
+            {sentCount === 0
+              ? "Tidak ada pengingat baru — semua penerima sudah diingatkan untuk tanggal ini."
+              : `${sentCount} pengingat terkirim`}
           </p>
         )}
 
         {error !== null && (
           <p role="alert" className="rounded-md bg-red-100 px-3 py-2 text-sm text-red-800 dark:bg-red-950 dark:text-red-300">
             {error}
+          </p>
+        )}
+
+        {users.length > REMIND_MAX && (
+          <p className="rounded-md bg-amber-100 px-3 py-2 text-sm text-amber-800 dark:bg-amber-950 dark:text-amber-300">
+            Maksimal {REMIND_MAX} penerima per pengiriman. Sisanya akan tetap
+            tampil setelah dikirim.
           </p>
         )}
 

@@ -42,12 +42,15 @@ interface DateInputProps
   clearable?: boolean;
   /** Teks placeholder saat value kosong. */
   placeholder?: string;
+  /** Tanggal terakhir yang boleh dipilih (inklusif); sesudahnya disabled. */
+  maxDate?: Date;
 }
 
 function DateInput({
   value,
   onChange,
   clearable = true,
+  maxDate,
   placeholder = "Pilih tanggal",
   className,
   disabled,
@@ -80,6 +83,7 @@ function DateInput({
             mode="single"
             selected={date}
             defaultMonth={date}
+            disabled={maxDate ? { after: maxDate } : undefined}
             onSelect={(selected) => {
               if (selected) {
                 onChange(toDateString(selected));

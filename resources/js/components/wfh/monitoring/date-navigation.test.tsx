@@ -8,10 +8,9 @@ import { describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
-import {
-  DateNavigation,
-  dateLabel,
-} from "@/components/wfh/monitoring/date-navigation";
+import { DateNavigation } from "@/components/wfh/monitoring/date-navigation";
+import { formatLongDate } from "@/lib/utils";
+
 
 /** Tanggal hari ini dalam zona waktu lokal, format yyyy-MM-dd. */
 function todayLocal(): string {
@@ -95,12 +94,19 @@ describe("DateNavigation", () => {
   });
 });
 
-describe("dateLabel", () => {
-  it("shows Hari ini for today (local)", () => {
-    expect(dateLabel(todayLocal())).toBe("Hari ini");
-  });
+describe("date label", () => {
+  it("renders the picker label as the long id-ID date", () => {
+    render(
+      <DateNavigation
+        date="2026-11-01"
+        notCheckedIn={0}
+        notSubmitted={0}
+        onChange={vi.fn()}
+      />,
+    );
 
-  it("shows id-ID long format otherwise", () => {
-    expect(dateLabel("2026-11-01")).toBe("1 November 2026");
+    expect(screen.getByLabelText("Tanggal papan").textContent).toBe(
+      formatLongDate("2026-11-01"),
+    );
   });
 });

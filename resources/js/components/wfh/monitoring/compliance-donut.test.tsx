@@ -45,4 +45,13 @@ describe("ComplianceDonut", () => {
 
     expect(screen.getByText("0%")).toBeTruthy();
   });
+
+  it("renders 0% when the team has no members (0 + 0)", () => {
+    // Ship review #39 (test-engineer Low): the `total === 0 ? 0` guard had
+    // no test, so a divide-by-zero NaN could ship unnoticed.
+    render(<ComplianceDonut compliant={0} nonCompliant={0} />);
+
+    expect(screen.getByText("0%")).toBeTruthy();
+    expect(screen.queryByText("NaN%")).toBeNull();
+  });
 });

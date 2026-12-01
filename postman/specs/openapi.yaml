@@ -1,8 +1,21 @@
 openapi: 3.0.3
 info:
   title: Intern Kominfo API
-  version: 6.17.7
+  version: 6.17.8
   description: |
+    **v6.17.8 — monitoring payload narrowing + reminder date bound (ship review #39):**
+    - `GET /api/admin/wfh/monitoring` no longer returns the `not_checked_in`
+      user array. The board renders only the `stats.not_checked_in` count, so
+      the roster cost an extra unbounded query plus a name+team list the
+      single client ignored. This is a removal, not a rename — any client
+      reading `data.not_checked_in` must switch to `data.stats.not_checked_in`.
+    - `POST /api/admin/wfh/remind` rejects a `date` later than today with 422
+      (`before_or_equal:today`). The per-recipient cap is (user, date)-scoped,
+      so an unbounded date let a privileged actor stack reminders on one
+      inbox across arbitrary future dates. `user_ids.*` is now also bounded
+      to 1..2147483647 like every other id input, so an out-of-range id
+      answers 422 instead of reaching PostgreSQL as a 22003.
+
     **v6.17.7 — contract alignment (ship review #38, docs only):**
     - `POST /api/admin/wfh/remind` responses now match the v6.17.6
       behaviour: the `403` block documents only the permission and
@@ -1822,7 +1835,7 @@ components:
           example: true
         data:
           type: object
-          required: [date, team_id, field_id, not_checked_in, no_report, teams, stats, trend, trend_delta, attention_total]
+          required: [date, team_id, field_id, no_report, teams, stats, trend, trend_delta, attention_total]
           properties:
             date:
               type: string
@@ -1842,10 +1855,8 @@ components:
                 Field (bidang) filter used. Set when actor is field head (kepala_bidang).
                 Null for admin (all) or kepala_tim (team scope). Since v5.0.0.
               example: 2
-            not_checked_in:
-              type: array
-              items:
-                $ref: "#/components/schemas/MonitoringUser"
+            # `not_checked_in` roster removed in v6.17.8 (ship review #39):
+            # only the count survives in stats.not_checked_in.
             no_report:
               type: array
               description: |
@@ -1882,19 +1893,6 @@ components:
           date: "2026-07-25"
           team_id: null
           field_id: 2
-          not_checked_in:
-            - id: 7
-              name: Ahmad Wijaya
-              nip: "198811202020011003"
-              email: ahmad@kominfo.go.id
-              rank: Penata Muda
-              position: Staf Pelaksana
-              phone: "082156789012"
-              is_active: true
-              team_id: 3
-              team:
-                id: 3
-                name: Tim Aplikasi
           no_report:
             - id: 9
               name: Rudi Hartono
@@ -6353,8 +6351,12 @@ paths:
         in `wfh_reminder_sends`, which carries a unique (user_id, report_date)
         constraint: a user already reminded for the date is silently skipped
         (one reminder per user per date — `data.sent` counts only the users
-        actually queued), so repeats cannot stack emails on one inbox. There
-        is no time-window guard — the cron command owns that.
+        actually queued), so repeats cannot stack emails on one inbox. The
+        optional `date` must not be in the future (`before_or_equal:today`;
+        v6.17.8): the cap is (user, date)-scoped, so an unbounded date would
+        let one actor drip reminders onto the same inbox across arbitrary
+        future dates. There is no time-window guard beyond that — the cron
+        command owns the working-hours rule.
       requestBody:
         required: true
         content:

@@ -132,6 +132,21 @@ describe("AttentionDialog", () => {
     expect(onOpenChange).not.toHaveBeenCalledWith(false);
   });
 
+  it("a sent=0 answer (everyone already reminded) reads as a skip, not a count", async () => {
+    // Ship review #39 (test-engineer Low): the server returns sent=0 when
+    // the whole selection was already reminded for the date; "0 pengingat
+    // terkirim" reads like a failure. Pin the dedicated message.
+    renderDialog();
+    mockedRemind.mockResolvedValue({ sent: 0 });
+
+    await userEvent.click(screen.getByLabelText(/pilih andi prasetyo/i));
+    await userEvent.click(screen.getByRole("button", { name: "Kirim Pengingat (1)" }));
+
+    expect((await screen.findByRole("status")).textContent).toBe(
+      "Tidak ada pengingat baru — semua penerima sudah diingatkan untuk tanggal ini.",
+    );
+  });
+
   it("failed send shows the server message and keeps the dialog open", async () => {
     const { onOpenChange } = renderDialog();
     mockedRemind.mockRejectedValue(
@@ -311,6 +326,35 @@ describe("AttentionDialog", () => {
     expect(
       (screen.getByRole("button", { name: "Kirim Pengingat (0)" }) as HTMLButtonElement).disabled,
     ).toBe(true);
+  });
+
+  it("select-all dan toggle per baris berhenti di batas 100 penerima", async () => {
+    // Ship review #39 (code Medium): the server rejects user_ids > 100 with
+    // 422, so an uncapped "select all" on a large team could only ever fail
+    // with an unfixable "reload" message. Pin both the bulk and the
+    // per-row path against the cap, and the over-cap hint.
+    const many: MonitoringUser[] = Array.from({ length: 105 }, (_, index) => ({
+      id: 1000 + index,
+      name: `Pengguna ${index + 1}`,
+      team_id: 3,
+      team: { id: 3, name: "Tim Besar" },
+    }));
+    const store = makeStore();
+    render(
+      <Provider store={store}>
+        <AttentionDialog open onOpenChange={vi.fn()} users={many} date="2026-11-28" />
+      </Provider>,
+    );
+
+    expect(screen.getByText(/Maksimal 100 penerima per pengiriman/)).toBeTruthy();
+
+    await userEvent.click(screen.getByLabelText(/pilih semua/i));
+    expect(screen.getByRole("button", { name: "Kirim Pengingat (100)" })).toBeTruthy();
+
+    // A further per-row check cannot push past the cap.
+    await userEvent.click(screen.getByLabelText("Pilih Pengguna 105"));
+    expect(screen.getByRole("button", { name: "Kirim Pengingat (100)" })).toBeTruthy();
+    expect(screen.getByLabelText("Pilih Pengguna 105").getAttribute("data-state")).toBe("unchecked");
   });
 
   it("an error resolving after close never leaks into the next session", async () => {

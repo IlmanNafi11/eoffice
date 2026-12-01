@@ -173,11 +173,6 @@ class UniqueViolatingWfhRepository implements RepositoryInterface, WfhRepository
         return $this->real->getTeamReportDetailData($teamId, $date);
     }
 
-    public function getUsersWithoutAttendance(string $date, ?int $teamId = null, ?int $fieldId = null): array
-    {
-        return $this->real->getUsersWithoutAttendance($date, $teamId, $fieldId);
-    }
-
     public function getUsersWithoutReport(string $date, ?int $teamId = null, ?int $fieldId = null): array
     {
         return $this->real->getUsersWithoutReport($date, $teamId, $fieldId);
