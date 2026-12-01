@@ -5,6 +5,27 @@ Rilis internal dibatasi oleh modul; lihat `SPEC-*.md` untuk kontrak tiap modul.
 
 ## [Unreleased]
 
+### Fixed (full-stack, 2026-12-01 — closeout ship review #38)
+- Kontrak OpenAPI kini cocok dengan perilaku v6.17.6 (naik ke 6.17.7, docs
+  only): blok `403` endpoint remind hanya mendokumentasikan permission dan
+  penolakan scope level-aktor, sedangkan `422` mendokumentasikan satu pesan
+  penolakan audiens yang seragam; docblock `team_id` monitoring
+  mendokumentasikan role gate fail-closed (non-KB/KT → 403 untuk setiap id
+  eksplisit).
+- Wording "aktor lain jatuh ke cakupan timnya sendiri" dikoreksi di CHANGELOG,
+  docblock trait scope, dan komentar test: perilakunya fail closed, bukan
+  fallback — papan tim sendiri dicapai dengan mengosongkan filter `team_id`.
+- Gap test ship review #38 ditutup: race dua reclaimer klaim yatim (mem-pin
+  CAS sebagai satu UPDATE, mutan untuk refactor read-then-update), batas
+  keusangan 15 menit persis (strict `<`), `completed_at` pada run audiens
+  kosong, uniformity non-admin unknown-vs-out-of-scope di
+  `/admin/wfh/reports`, papan tim sendiri positif untuk staf, pin unique
+  index `wfh_reminder_dispatches.dispatch_date`, dan guard kontrak
+  `ShouldQueue` yang menjadi dasar batas 15 menit.
+- `rejectionFor` yang tidak lagi memakai parameternya di-inline ke call-site
+  (obral satu query dihapus), dan `clone` redundan pada perhitungan token
+  kedaluwarsa dihapus.
+
 ### Fixed (full-stack, 2026-12-01 — closeout ship review #37)
 - Cron `wfh:send-reminders`: klaim harian kini punya siklus hidup penuh.
   Kolom `completed_at` (migration baru) membedakan hari yang SELESAI dari
