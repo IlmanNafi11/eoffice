@@ -1,8 +1,18 @@
 openapi: 3.0.3
 info:
   title: Intern Kominfo API
-  version: 6.17.6
+  version: 6.17.7
   description: |
+    **v6.17.7 — contract alignment (ship review #38, docs only):**
+    - `POST /api/admin/wfh/remind` responses now match the v6.17.6
+      behaviour: the `403` block documents only the permission and
+      actor-level scope refusals, and the `422` block documents the single
+      uniform audience-guard message for every rejection reason.
+    - `GET /api/admin/wfh/monitoring` `team_id` documentation now matches
+      the v6.17.6 role gate: kepala_bidang any team in their field,
+      kepala_tim first led team, every other actor 403 for any explicit id.
+    No endpoint behaviour changed in this version.
+
     **v6.17.6 — WFH rejection uniformity and reports team_id (ship review #37):**
     - All audience-guard rejections on `POST /api/admin/wfh/remind` now answer
       the SAME `422` with one generic message, whichever reason triggered
@@ -6271,7 +6281,10 @@ paths:
         - admin → all users (team_id=null, field_id=null)
         - kepala_bidang (field head) → entire field (field_id set, team_id=null)
         - kepala_tim / others → own team (team_id set, field_id=null)
-        If team_id is passed explicitly, it must belong to the actor's field (cross-field → 403).
+        Since v6.17.6 an explicit team_id is role-gated: kepala_bidang may
+        open any team in their field, kepala_tim only their first led team,
+        and any other actor gets 403 for EVERY explicit id — including their
+        own team (fail closed; omit team_id to get the own-team board).
       parameters:
         - name: date
           in: query
@@ -6287,9 +6300,11 @@ paths:
             minimum: 1
             maximum: 2147483647
           description: |
-            Filter by specific team. Must belong to actor's field — cross-field
-            attempts return 403. If omitted: admin sees all, KB sees entire field,
-            others default to own team.
+            Filter by specific team. Since v6.17.6 role-gated: kepala_bidang
+            may pass any team inside their field, kepala_tim only their
+            first led team, and every other actor gets 403 for any explicit
+            id (their own team included). If omitted: admin sees all, KB sees
+            entire field, others default to own team.
             Since v6.17.5 malformed values (0, negative, non-integer) answer 422.
             An unknown team id is NOT distinguishable from an out-of-scope one:
             non-admins get 403 for both, admin ignores the filter (no existence
@@ -6364,27 +6379,33 @@ paths:
                 message: Unauthenticated.
         "403":
           description: |
-            Missing permission `wfh.monitoring.view`, or a requested user is
-            outside the actor's monitoring scope (cross-field/cross-team).
+            Missing permission `wfh.monitoring.view`, or the actor-level
+            scope refusal (the actor is connected to neither a team nor a
+            field). Audience-guard rejections do NOT use 403 since v6.17.6:
+            an out-of-scope user id answers the same 422 as every other
+            rejection reason (no user-id state oracle).
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
               example:
                 success: false
-                message: User berada di luar cakupan monitoring Anda.
+                message: Akun Anda tidak terhubung ke tim atau bidang.
         "422":
           description: |
             Validation failure (user_ids empty/over 100, bad date) or the
-            all-or-nothing audience guard rejecting a user who already
-            submitted, is inactive, or does not exist / was soft-deleted.
+            all-or-nothing audience guard. Since v6.17.6 every guard
+            rejection — a user outside the actor's scope, inactive,
+            already submitted, nonexistent or soft-deleted — answers the
+            SAME 422 with ONE generic message, so the response reveals
+            nothing about why an id was rejected.
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
               example:
                 success: false
-                message: Ada user yang sudah mengirimkan laporan untuk tanggal tersebut.
+                message: Beberapa pengguna tidak dapat diingatkan. Muat ulang papan monitoring.
         "429":
           description: Rate limit exceeded (6 requests/minute per actor; `throttle:wfh-remind`).
           content:
