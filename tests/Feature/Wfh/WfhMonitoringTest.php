@@ -124,8 +124,9 @@ class WfhMonitoringTest extends TestCase
         // Ship review #37 (security Low): the explicit team_id branch checked
         // field membership only, so a staf holding wfh.monitoring.view could
         // open any in-field team's board — beyond the docblock's "KT opens
-        // own team, KB opens any team in field". The role gate now falls a
-        // non-KB/KT actor back to their own-team scope.
+        // own team, KB opens any team in field". Ship review #38: the gate is
+        // fail closed for any other actor — 403 for every explicit id, own
+        // team included; the own-team board is the no-filter path.
         $field = Field::factory()->create();
         $ownTeam = Team::factory()->create(['field_id' => $field->id, 'name' => 'Tim A']);
         $sibling = Team::factory()->create(['field_id' => $field->id, 'name' => 'Tim B']);
@@ -139,6 +140,26 @@ class WfhMonitoringTest extends TestCase
             ->assertForbidden();
         $this->getJson("/api/admin/wfh/monitoring?team_id={$ownTeam->id}")
             ->assertForbidden();
+    }
+
+    public function test_staf_without_explicit_filter_sees_own_team_board(): void
+    {
+        // Ship review #38 (test-engineer Low): the role gate answers 403 for
+        // every explicit team_id from a non-KB/KT actor, while the NO-filter
+        // path still answers 200 with their own-team scope. Pin the positive
+        // half of that asymmetry so the fallback branch cannot silently
+        // break while its negative half (the test above) stays green.
+        $field = Field::factory()->create();
+        $ownTeam = Team::factory()->create(['field_id' => $field->id]);
+        $staf = User::factory()->create(['team_id' => $ownTeam->id]);
+        $staf->assignRole('staf');
+        $staf->givePermissionTo('wfh.monitoring.view');
+
+        Sanctum::actingAs($staf);
+
+        $this->getJson('/api/admin/wfh/monitoring')
+            ->assertOk()
+            ->assertJsonPath('data.team_id', $ownTeam->id);
     }
 
     public function test_kepala_bidang_can_view_monitoring(): void

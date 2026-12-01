@@ -82,6 +82,34 @@ class AdminReportFilterValidationTest extends TestCase
         $this->getJson('/api/admin/wfh/reports?team_id=0')->assertStatus(422);
     }
 
+    public function test_unknown_team_is_not_distinguishable_from_out_of_scope_for_a_non_admin(): void
+    {
+        // Ship review #38 (test-engineer Low): the oracle-closure rationale
+        // names "any wfh.monitoring.view holder", but the unknown-team test
+        // above only acts as admin — for an admin no out-of-scope team
+        // exists, so the uniformity claim was unpinned. A kepala_bidang
+        // must answer IDENTICALLY for an unknown id and an out-of-scope id:
+        // 200 with an empty, field-bounded list.
+        $field = Field::factory()->create();
+        $ownTeam = Team::factory()->create(['field_id' => $field->id]);
+        $kb = User::factory()->create(['team_id' => $ownTeam->id]);
+        $kb->assignRole('kepala_bidang');
+        $field->update(['head_id' => $kb->id]);
+
+        WfhReport::factory()->create([
+            'user_id' => $kb->id,
+            'report_date' => now()->toDateString(),
+        ]);
+
+        Sanctum::actingAs($kb);
+
+        $foreignTeam = Team::factory()->create(['field_id' => Field::factory()->create()->id]);
+        foreach ([999999, $foreignTeam->id] as $teamId) {
+            $response = $this->getJson("/api/admin/wfh/reports?team_id={$teamId}")->assertOk();
+            $this->assertSame(0, $response->json('meta.total'));
+        }
+    }
+
     #[DataProvider('rejectedFilters')]
     public function test_garbage_filter_is_a_422_never_a_500(string $key, string $value): void
     {

@@ -602,7 +602,7 @@ class EloquentWfhRepository extends EloquentRepository implements WfhRepositoryI
 
         // Loser path: take over a stale claim from a dead run (compare-and-
         // swap on the previous token), otherwise leave the slot alone.
-        $staleBefore = (clone Carbon::parse($token))->sub($staleAfter)->format('Y-m-d H:i:s');
+        $staleBefore = Carbon::parse($token)->sub($staleAfter)->format('Y-m-d H:i:s');
 
         $reclaimed = DB::table('wfh_reminder_dispatches')
             ->where('dispatch_date', $date)

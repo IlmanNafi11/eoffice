@@ -65,6 +65,57 @@ class WfhReminderCommandTest extends TestCase
         Notification::assertSentTo($userB, WfhReminderNotification::class);
     }
 
+    public function test_two_stale_reclaimers_cannot_both_win_the_same_claim(): void
+    {
+        // Ship review #38 (test-engineer Important): the interface docblock
+        // stakes "two late runs cannot both win" on the CAS being one
+        // conditional UPDATE. A refactor to read-then-update (exists() then
+        // update by dispatch_date) passes the stale single-run test and lets
+        // two late runs both win — double-mailing the audience. Pin the race
+        // directly: after the first late run re-owns the claim, the second
+        // late run MUST lose (its CAS sees a fresh dispatched_at).
+        Notification::fake();
+
+        User::factory()->create();
+
+        WfhReminderDispatch::create([
+            'dispatch_date' => now()->toDateString(),
+            'dispatched_at' => now()->subMinutes(30),
+        ]);
+
+        $repo = app(WfhRepositoryInterface::class);
+        $date = now()->toDateString();
+        $staleAfter = new \DateInterval('PT15M');
+
+        $firstToken = $repo->claimDispatchDate($date, now(), $staleAfter);
+        $this->assertNotNull($firstToken, 'The first late run takes the stale claim over.');
+
+        $secondToken = $repo->claimDispatchDate($date, now()->addSecond(), $staleAfter);
+        $this->assertNull(
+            $secondToken,
+            'The second late run must lose the CAS: the slot is fresh now, not stale.',
+        );
+    }
+
+    public function test_claim_at_exactly_the_staleness_bound_is_not_stolen(): void
+    {
+        // Ship review #38 (test-engineer Low): the takeover uses a strict
+        // `dispatched_at < staleBefore`. Flipping it to `<=` would steal a
+        // claim at exactly the boundary. Pin the operator by seeding a claim
+        // exactly 15 minutes old.
+        $date = now()->toDateString();
+        WfhReminderDispatch::create([
+            'dispatch_date' => $date,
+            'dispatched_at' => now()->subMinutes(15),
+        ]);
+
+        $repo = app(WfhRepositoryInterface::class);
+        $this->assertNull(
+            $repo->claimDispatchDate($date, now(), new \DateInterval('PT15M')),
+            'A claim exactly at the staleness bound is still live (strict <).',
+        );
+    }
+
     public function test_cron_skips_user_with_submitted_report(): void
     {
         Notification::fake();
@@ -302,6 +353,14 @@ class WfhReminderCommandTest extends TestCase
 
         Notification::assertNothingSent();
         $this->assertDatabaseCount('wfh_reminder_dispatches', 1);
+        // Ship review #38 (test-engineer Low): an empty audience must still
+        // STAMP the day, not just leave the claim row — a regression that
+        // skips completeDispatch on this path keeps the count green while
+        // the day never closes (every later tick retries the whole claim).
+        $this->assertNotNull(
+            WfhReminderDispatch::first()->completed_at,
+            'An empty audience closes the day via completeDispatch.',
+        );
     }
 
     public function test_skips_if_before_start_time(): void

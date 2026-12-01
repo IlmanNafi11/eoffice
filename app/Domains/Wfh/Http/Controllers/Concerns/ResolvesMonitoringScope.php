@@ -25,8 +25,9 @@ trait ResolvesMonitoringScope
      *                                scope (the board). The reminder endpoint passes false: its audience is
      *                                guarded per user id, so a team filter would only shrink it silently.
      * @return array{0: string, 1: int|null, 2: int|null}|JsonResponse
-     *                                                                 [date, teamId, fieldId], or the 403 response for a cross-field
-     *                                                                 team_id.
+     *                                                                 [date, teamId, fieldId], or the 403 response for an
+     *                                                                 explicit team_id the actor may not open (cross-field,
+     *                                                                 or a non-KB/KT actor passing any id at all).
      */
     private function resolveMonitoringScope(Request $request, bool $withTeamFilter = true): array|JsonResponse
     {

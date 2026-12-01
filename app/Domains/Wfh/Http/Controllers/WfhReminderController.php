@@ -75,10 +75,20 @@ class WfhReminderController extends Controller
                     ->all();
 
                 // All-or-nothing: one bad id sends nothing, so a stale board
-                // row can never produce a partial reminder batch.
+                // row can never produce a partial reminder batch. Ship
+                // review #37: every rejection — out of scope, inactive,
+                // already submitted, nonexistent/soft-deleted — answers the
+                // SAME 422 with ONE generic message, so no branch tells the
+                // caller whether an id exists or what state it is in (the
+                // old per-reason split was a user-id state oracle). The
+                // board the actor loaded already shows who is remindable; a
+                // stale selection just needs a reload.
                 $outside = array_values(array_diff($requestedIds, $eligibleIds));
                 if ($outside !== []) {
-                    return ['rejection' => $this->rejectionFor($outside, $teamId, $fieldId)];
+                    return ['rejection' => ApiResponse::fail(
+                        'Beberapa pengguna tidak dapat diingatkan. Muat ulang papan monitoring.',
+                        422,
+                    )];
                 }
 
                 // Per-recipient cap: a user with an audit row for this date
@@ -146,21 +156,4 @@ class WfhReminderController extends Controller
         return ApiResponse::ok(['sent' => count($result['sent'])]);
     }
 
-    /**
-     * All-or-nothing guard response. Ship review #37: the previous split
-     * answered 422 "tidak ditemukan" for a nonexistent/soft-deleted id but
-     * 403 for an existing out-of-scope one — a user-id existence oracle for
-     * any wfh.monitoring.view holder probing ids. Every rejection now
-     * carries the SAME refusal shape and status, so no branch tells the
-     * caller whether an id exists, is out of scope, inactive or already
-     * submitted. The board the actor loaded already shows who is
-     * remindable; a stale selection just needs a reload.
-     */
-    private function rejectionFor(array $outsideIds, ?int $teamId, ?int $fieldId): JsonResponse
-    {
-        return ApiResponse::fail(
-            'Beberapa pengguna tidak dapat diingatkan. Muat ulang papan monitoring.',
-            422,
-        );
-    }
 }
