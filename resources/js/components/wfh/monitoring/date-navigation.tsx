@@ -1,6 +1,6 @@
 /**
  * Kartu navigasi tanggal papan monitoring (Task 5, plan
- * wfh-monitoring-dashboard): ringkasan "N belum absen · M belum lapor",
+ * wfh-monitoring-dashboard): ringkasan "M belum lapor",
  * tombol prev/next ±1 hari, `DateInput` kalender, dan tombol "Hari ini".
  */
 import { addDays, format, parseISO } from "date-fns";
@@ -13,17 +13,11 @@ import { formatLocalYmd } from "@/lib/utils";
 
 interface DateNavigationProps {
   date: string;
-  notCheckedIn: number;
   notSubmitted: number;
   onChange: (date: string) => void;
 }
 
-function DateNavigation({
-  date,
-  notCheckedIn,
-  notSubmitted,
-  onChange,
-}: DateNavigationProps) {
+function DateNavigation({ date, notSubmitted, onChange }: DateNavigationProps) {
   /**
    * Tanggal papan tidak boleh melewati hari ini: server menolak `date`
    * reminder > hari ini (ship review #39), jadi papan pun tidak boleh
@@ -42,7 +36,7 @@ function DateNavigation({
     <Card>
       <CardContent className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-muted-foreground">
-          {notCheckedIn} belum absen · {notSubmitted} belum lapor
+          {notSubmitted} belum lapor
         </p>
         <div className="flex items-center gap-2">
           <Button

@@ -502,7 +502,6 @@ export function MonitoringPage() {
             <>
               <DateNavigation
                 date={boardDate}
-                notCheckedIn={board.data.stats.not_checked_in}
                 notSubmitted={board.data.stats.non_compliant}
                 onChange={changeBoardDate}
               />

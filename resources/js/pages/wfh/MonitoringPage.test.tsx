@@ -252,8 +252,8 @@ describe("MonitoringPage — tab & papan harian", () => {
   it("board renders date navigation with summary counts", async () => {
     renderPageAs();
 
-    // Ringkasan dari stats: 2 belum absen · 2 belum lapor.
-    expect(await screen.findByText("2 belum absen · 2 belum lapor")).toBeTruthy();
+    // Ringkasan dari stats: 2 belum lapor.
+    expect(await screen.findByText("2 belum lapor")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Hari sebelumnya" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Hari berikutnya" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Hari ini" })).toBeTruthy();

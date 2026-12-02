@@ -1,6 +1,6 @@
 /**
  * Unit test kartu navigasi tanggal papan monitoring (Task 5,
- * plan wfh-monitoring-dashboard). Kontrak: ringkasan "N belum absen · M
+ * plan wfh-monitoring-dashboard). Kontrak: ringkasan "M
  * belum lapor", prev/next ±1 hari, `DateInput` meneruskan perubahan,
  * tombol "Hari ini" kembali ke tanggal hari ini (lokal).
  */
@@ -23,26 +23,16 @@ function todayLocal(): string {
 describe("DateNavigation", () => {
   it("renders summary counts", () => {
     render(
-      <DateNavigation
-        date="2026-11-29"
-        notCheckedIn={5}
-        notSubmitted={3}
-        onChange={vi.fn()}
-      />,
+      <DateNavigation date="2026-11-29" notSubmitted={3} onChange={vi.fn()} />,
     );
-    expect(screen.getByText("5 belum absen · 3 belum lapor")).toBeTruthy();
+    expect(screen.getByText("3 belum lapor")).toBeTruthy();
   });
 
   it("prev and next buttons step one day", async () => {
     const user = userEvent.setup();
     const onChange = vi.fn();
     render(
-      <DateNavigation
-        date="2026-11-02"
-        notCheckedIn={0}
-        notSubmitted={0}
-        onChange={onChange}
-      />,
+      <DateNavigation date="2026-11-02" notSubmitted={0} onChange={onChange} />,
     );
 
     await user.click(screen.getByRole("button", { name: /sebelumnya/i }));
@@ -56,12 +46,7 @@ describe("DateNavigation", () => {
     const user = userEvent.setup();
     const onChange = vi.fn();
     render(
-      <DateNavigation
-        date="2026-11-01"
-        notCheckedIn={0}
-        notSubmitted={0}
-        onChange={onChange}
-      />,
+      <DateNavigation date="2026-11-01" notSubmitted={0} onChange={onChange} />,
     );
 
     await user.click(screen.getByRole("button", { name: "Hari ini" }));
@@ -72,12 +57,7 @@ describe("DateNavigation", () => {
     const user = userEvent.setup();
     const onChange = vi.fn();
     render(
-      <DateNavigation
-        date="2026-08-12"
-        notCheckedIn={0}
-        notSubmitted={0}
-        onChange={onChange}
-      />,
+      <DateNavigation date="2026-08-12" notSubmitted={0} onChange={onChange} />,
     );
 
     // Calendar dibuka pada bulan value — defaultMonth ter-pin (pola
@@ -97,12 +77,7 @@ describe("DateNavigation", () => {
 describe("date label", () => {
   it("renders the picker label as the long id-ID date", () => {
     render(
-      <DateNavigation
-        date="2026-11-01"
-        notCheckedIn={0}
-        notSubmitted={0}
-        onChange={vi.fn()}
-      />,
+      <DateNavigation date="2026-11-01" notSubmitted={0} onChange={vi.fn()} />,
     );
 
     expect(screen.getByLabelText("Tanggal papan").textContent).toBe(
