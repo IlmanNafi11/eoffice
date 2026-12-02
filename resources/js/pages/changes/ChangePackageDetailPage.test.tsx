@@ -240,6 +240,17 @@ describe("ChangePackageDetailPage — render dua kartu + lampiran", () => {
     // Lampiran dirender via AttachmentList (testid per lampiran).
     expect(screen.getByTestId("attachment-item-15")).toBeTruthy();
   });
+
+  it("menampilkan biaya dalam format Rupiah yang readable", async () => {
+    renderDetail();
+
+    await waitFor(() => {
+      expect(mockedShow).toHaveBeenCalledWith(12);
+    });
+
+    expect(await screen.findByText("Rp 15.000.000,00")).toBeTruthy();
+    expect(screen.queryByText("Rp 15000000.00")).toBeNull();
+  });
 });
 
 describe("ChangePackageDetailPage — matriks tombol (permission × status × ownership)", () => {

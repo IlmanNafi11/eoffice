@@ -29,7 +29,8 @@ RUN docker-php-ext-configure gd --with-jpeg --with-freetype --with-webp \
     mbstring \
     xml \
     dom \
-    zip
+    zip \
+    intl
 
 COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
 COPY --from=assets /app/public/build /app/public/build

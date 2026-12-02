@@ -4,6 +4,12 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/en/1.1.0).
 Rilis internal dibatasi oleh modul; lihat `SPEC-*.md` untuk kontrak tiap modul.
 
 ## [Unreleased]
+### Fixed (full-stack, 2026-11-30 — format biaya Rupiah)
+- Nilai biaya paket perubahan kini memakai satu helper format Rupiah yang sama
+  di detail UI dan PDF implementasi, sehingga `15000000.00` tampil sebagai
+  `Rp 15.000.000,00` dan mudah dibaca. Formatnya memakai `NumberFormatter`,
+  sehingga image produksi kini meng-install ekstensi `intl` dan composer
+  mendeklarasikan `ext-intl`.
 
 ### Fixed (full-stack, 2026-12-02 — closeout ship review #39)
 - Monitoring payload narrowed: `GET /api/admin/wfh/monitoring` no longer

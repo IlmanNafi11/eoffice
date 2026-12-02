@@ -117,6 +117,18 @@ class ChangeFormPdfTemplateTest extends TestCase
         ];
     }
 
+    public function test_implementation_template_renders_formatted_cost_amount(): void
+    {
+        $data = $this->implementationData();
+        $data['costNeeded'] = 'Ada';
+        $data['costAmount'] = 'Rp 15.000.000,00';
+
+        $html = view('pdf.change-implementation', $data)->render();
+
+        $this->assertStringContainsString('Ada  — Rp 15.000.000,00', $html);
+        $this->assertStringNotContainsString('Rp. 15000000.00', $html);
+    }
+
     public function test_implementation_template_is_two_pages_with_logo_and_checkboxes(): void
     {
         $html = view('pdf.change-implementation', $this->implementationData())->render();

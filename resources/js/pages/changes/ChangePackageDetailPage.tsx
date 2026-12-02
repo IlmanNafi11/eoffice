@@ -35,6 +35,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { toast } from "sonner";
 import { toUiError } from "@/lib/ui-errors";
+import { formatRupiah } from "@/lib/currency";
 import { ArrowLeft, Check, Pencil, Send, Trash2, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -346,7 +347,7 @@ export function ChangePackageDetailPage() {
                 label="Biaya"
                 value={
                   impl.cost_needed
-                    ? `Rp ${impl.cost_amount ?? "-"}`
+                    ? formatRupiah(impl.cost_amount)
                     : "Tidak perlu biaya"
                 }
               />

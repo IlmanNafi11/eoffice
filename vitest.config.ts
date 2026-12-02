@@ -12,6 +12,7 @@ export default defineConfig({
   test: {
     environment: "jsdom",
     include: ["resources/js/**/*.test.{ts,tsx}"],
+    maxWorkers: 4,
     setupFiles: ["resources/js/test/setup.ts"],
     // Form/table tests drive real user-event interactions through Radix
     // portals (date pickers navigate months, one click at a time); a single
