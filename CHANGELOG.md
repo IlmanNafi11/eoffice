@@ -4,6 +4,35 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/en/1.1.0).
 Rilis internal dibatasi oleh modul; lihat `SPEC-*.md` untuk kontrak tiap modul.
 
 ## [Unreleased]
+
+### Added (full-stack, 2026-12-03 — profile self-service & user actions)
+- Jabatan kini admin-only: `PUT /api/profile` hanya menerima `phone` dan
+  `rank`; payload yang membawa `position` (termasuk `null` eksplisit) dijawab
+  422 dengan pesan domain — klien usang melihat perubahan kontrak, bukan
+  sukses palsu. Kontrak OpenAPI naik ke **v6.18.0** (breaking removal).
+- Endpoint baru `DELETE /api/profile/signature` (idempoten, selalu 200
+  `{signature_url: null}`) meniru pola aman `deletePhoto`: pointer
+  `signature_path` dinullkan dan di-commit lebih dulu dalam transaksi; unlink
+  hanya sesudah commit dan bila pointer masih null (hapus yang balapan dengan
+  unggah ulang tidak menghapus bytes baru); path tamper dilog, tidak pernah
+  dihapus; file yang sudah hilang ditoleransi.
+- Halaman Profil dibangun ulang menjadi satu lembar (layout mengikuti frame
+  Pencil `j31QGi`, konsep saja — komponen tetap animate-ui/shadcn): header
+  identitas (avatar + nama + peran·tim + NIP), daftar definisi, dua seksi
+  media berdampingan (foto + tanda tangan, masing-masing preview, unggah,
+  hapus), dan footer aksi. Alur view-then-edit: "Perbarui Profil" mengubah
+  HANYA Telepon dan Pangkat/Golongan menjadi input; "Batal" memulihkan nilai
+  server terbaru tanpa request; simpan mengirim `{phone, rank}` saja
+  (string kosong → `null`).
+- Kolom Aksi Manajemen User kini dropdown (pola TeamsPage): "Perbarui"
+  (gate `user.update`, navigasi ke form edit) dan "Hapus" (gate
+  `user.delete`, dialog konfirmasi yang sama); kolom tampil bila pemegang
+  salah satu permission, item hanya bila permissionnya dipegang. Link nama
+  ke edit dipertahankan.
+- Bukti: PHPUnit 1328 passed / 4 pre-existing env failures (`NumberFormatter`
+  tanpa `ext-intl` di workstation) + Pint clean; Vitest 1107/1107,
+  typecheck + build hijau.
+
 ### Fixed (full-stack, 2026-11-30 — format biaya Rupiah)
 - Nilai biaya paket perubahan kini memakai satu helper format Rupiah yang sama
   di detail UI dan PDF implementasi, sehingga `15000000.00` tampil sebagai

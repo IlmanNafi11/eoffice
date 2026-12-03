@@ -177,3 +177,19 @@ T9 komposisi board → T10 closeout.
 | 2026-11-29 | `profile-photo` (ship review #29/#30) | 3 blocker PR #4 + 8 temuan baru: global `InvalidArgumentException`→422 bocor internals, 422 tanpa `errors.photo`, throttle memakai bucket `api`, `deletePhoto` dangling pointer, stream sibling-directory, MIME dari ekstensi, pointer media soft-deleted tidak dikosongkan, prune tanpa `--dry-run`/grace/filter | `Ship30RegressionTest`, `Ship30ReadPathTest`, `Ship30RetentionTest`, `ErrorContractTest`, `ProfilePhotoFailureTest`, `ProfilePhotoUploadTest`, `ProfilePhotoAccessTest`, `ProfilePhotoPruneCommandTest`, `RouteModelBindingContractTest`, `use-authorized-image-object-url.test.ts`, `ProfilePage.test.tsx`; OpenAPI v6.15.2 |
 | 2026-11-29 | `profile-photo` (ship review #31) | symlink sibling di dalam disk privat (baca/hapus/erasure), SOF JPEG terpotong diterima structural check, test double-submit FE vacuous, plus rekomendasi: grace prune, jadwal harian, pixel-bomb byte lengkap, eksklusi bucket POST-only, fallback MIME GIF | `ProfilePhotoPathTest`, `Ship30ReadPathTest`, `ProfilePhotoFailureTest`, `UserPhotoErasureTest`, `ImageStructureTest`, `ProfilePhotoUploadTest`, `ProfilePhotoPruneCommandTest`, `ProfilePhotoScheduleTest`, `Ship30RegressionTest`, `ProfilePage.test.tsx` (mutasi RED terverifikasi); Pint + tsc clean |
 | 2026-11-29 | `profile-photo` (integrasi cabang PR #4) | Konflik dengan modul `sort-by` v6.16.0 diselesaikan: root `SPEC.md` diisi initiative foto profil (spec sort-by dipindah ke `SPEC-sort-by.md`), section capability map dan `CHANGELOG.md` kedua initiative digabung, kontrak `postman/specs/openapi.yaml` digabung menjadi v6.16.1 (param sort + endpoint foto profil), assertion versi `OpenApiProfilePhotoContractTest` disesuaikan | Konflik hanya di 5 file dokumentasi/kontrak; file kode dan test kedua initiative auto-merge. Verifikasi: YAML parse, test kontrak OpenAPI, PHPUnit modul foto profil + sort, Pint, typecheck |
+
+## Capability Map: Profil Self-Service & Aksi User Management (2026-12-03)
+
+> Spec: `SPEC.md` root (approved 2026-12-03). Design:
+> `docs/superpowers/specs/2026-12-03-profile-self-service-and-user-actions-design.md`.
+> Plan: `tasks/plan.md` (T1–T6, TDD: `docs/superpowers/plans/2026-12-03-profile-self-service-and-user-actions.md`).
+
+| Module id | Responsibility | Depends on | Status |
+|---|---|---|---|
+| `profile-self-service` | Jabatan admin-only (`PUT /profile` menolak `position` 422 eksplisit), hapus tanda tangan (`DELETE /profile/signature` idempoten pointer-dulu), rebuild halaman profil satu lembar view-then-edit (frame Pencil `j31QGi`), dropdown aksi Perbarui/Hapus di Manajemen User dengan gate per-item | — | **CLOSED 2026-12-03** (T1–T6, `355c311`…closeout; OpenAPI **v6.18.0** breaking removal; PHPUnit 1328 passed (4 pre-existing env `NumberFormatter` failures, bukan regresi) + Pint clean; Vitest 1107/1107 + typecheck + build hijau) |
+
+## Closure log (Profil Self-Service & Aksi User Management)
+
+| Date | Module | Findings closed | Evidence |
+|---|---|---|---|
+| 2026-12-03 | `profile-self-service` | T1 `PUT /profile` menyempit + v6.18.0; T2 `DELETE /profile/signature` (race re-upload aman, tamper dilog); T3 client `deleteSignature()`; T4 ProfilePage view-then-edit + `profile-signature-delete`; T5 kolom Aksi dropdown `user-actions-{id}`/`edit-user-{id}`/`delete-user-{id}`; T6 gate + closeout | `ProfileUpdateTest`, `SignatureDeletionTest`, `OpenApiProfilePhotoContractTest` (pin 6.18.0), `profile.test.ts`, `ProfilePage.test.tsx` (33 tests), `UsersPage.test.tsx` (25 tests); commit T3 `1e9600e`, T4 `4af1531`, T5 `eb81d1a` |
