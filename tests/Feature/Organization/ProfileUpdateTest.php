@@ -179,6 +179,7 @@ class ProfileUpdateTest extends TestCase
             'position' => 'Staf Pelaksana',
         ]);
     }
+
     public function test_unauthenticated_request_is_rejected(): void
     {
         $this->putJson('/api/profile', ['phone' => '0812'])->assertUnauthorized();
