@@ -59,8 +59,18 @@ class ProfileController extends Controller
         // Same per-user lock as deleteSignature: the delete's unlink must not
         // race this pointer commit. Unique filenames (ImageSignatureService)
         // already make the bytes race-safe; the lock keeps the pointer and
-        // the old-file cleanup serialized.
-        return Cache::lock("signature:{$user->id}", 5)->block(3, function () use ($user, $file) {
+        // the old-file cleanup serialized. TTL 30s > normalize() runtime so
+        // the lock cannot expire mid-image-processing; block(3) is the client
+        // waiting, not the lock lifetime (ship review #41: 5s was shorter
+        // than a slow decode).
+        //
+        // Single-node assumption: with CACHE_DRIVER=file the lock lives on
+        // local disk, so it serializes per app node only. Unique filenames
+        // keep the bytes race-safe even across nodes; only the pointer
+        // commit ordering degrades. Move to a shared cache store before any
+        // multi-node deployment (same lesson as ship review #36's Postgres
+        // claim swap).
+        return Cache::lock("signature:{$user->id}", 30)->block(3, function () use ($user, $file) {
             $path = $this->signatureService->normalize(
                 $file->getRealPath(),
                 $user->id,
@@ -74,7 +84,7 @@ class ProfileController extends Controller
                 Storage::disk('local')->delete($path);
                 Log::warning('signature.upload.failed', [
                     'user_id' => $user->id,
-                    'path' => $path,
+                    'path' => addcslashes($path, "\0..\37\\"),
                     'error' => $e->getMessage(),
                 ]);
 
@@ -84,7 +94,7 @@ class ProfileController extends Controller
             if (SignaturePath::owned($user->id, $oldPath) && ! Storage::disk('local')->delete($oldPath)) {
                 Log::warning('signature.upload.old_file_unremovable', [
                     'user_id' => $user->id,
-                    'path' => $oldPath,
+                    'path' => addcslashes($oldPath, "\0..\37\\"),
                 ]);
             }
 
@@ -168,14 +178,19 @@ class ProfileController extends Controller
     public function deleteSignature(Request $request): JsonResponse
     {
         $user = $request->user();
-        $path = $user->signature_path;
 
-        // Signature files reuse the fixed `signatures/{id}.png` name, so a
-        // delete racing a re-upload could erase the newly uploaded bytes.
-        // The per-user lock serializes both pointer commits (delete and
-        // upload), closing the TOCTOU window between the null re-check and
-        // the unlink (ship review #40).
-        return Cache::lock("signature:{$user->id}", 5)->block(3, function () use ($user, $path) {
+        // Unique per-upload filenames (ImageSignatureService) make the
+        // delete's unlink unable to erase bytes a re-upload just wrote —
+        // names never collide, so the byte race is structurally impossible.
+        // The per-user lock serializes the pointer commits (delete nulls,
+        // upload commits) so the delete's stale-pointer check below cannot
+        // interleave with an upload's commit (ship review #40/#41).
+        return Cache::lock("signature:{$user->id}", 30)->block(3, function () use ($user) {
+            // Read the pointer INSIDE the lock: a pointer read before the
+            // lock could be replaced by a racing upload's commit, and the
+            // delete would then null the fresh pointer (ship review #41).
+            $path = $user->fresh()->signature_path;
+
             // Commit the pointer change first: a DB failure must leave the
             // file intact, otherwise a restored pointer references deleted
             // bytes (same ordering as deletePhoto).
@@ -200,7 +215,7 @@ class ProfileController extends Controller
                 && ! Storage::disk('local')->delete($path)) {
                 Log::warning('signature.delete.unremovable_file', [
                     'user_id' => $user->id,
-                    'path' => $path,
+                    'path' => addcslashes($path, "\0..\37\\"),
                 ]);
             }
 

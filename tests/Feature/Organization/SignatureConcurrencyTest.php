@@ -45,7 +45,7 @@ class SignatureConcurrencyTest extends TestCase
 
         $res->assertStatus(409)
             ->assertJsonPath('success', false)
-            ->assertJsonPath('message', 'Sedang ada proses lain pada tanda tangan Anda. Coba beberapa saat lagi.');
+            ->assertJsonPath('message', 'Sedang ada proses lain pada data Anda. Coba beberapa saat lagi.');
     }
 
     public function test_upload_while_another_process_holds_the_lock_answers_409(): void
@@ -61,13 +61,13 @@ class SignatureConcurrencyTest extends TestCase
 
         $res->assertStatus(409)
             ->assertJsonPath('success', false)
-            ->assertJsonPath('message', 'Sedang ada proses lain pada tanda tangan Anda. Coba beberapa saat lagi.');
+            ->assertJsonPath('message', 'Sedang ada proses lain pada data Anda. Coba beberapa saat lagi.');
     }
 
     public function test_lock_is_released_after_a_successful_delete(): void
     {
         // A completed request must not leave the per-user lock owned, or the
-        // next upload would spuriously 409 until the 5s TTL expires.
+        // next upload would spuriously 409 until the 30s TTL expires.
         $this->actingAs(Sanctum::actingAs($this->user))
             ->deleteJson('/api/profile/signature')
             ->assertOk();

@@ -111,7 +111,7 @@ class Handler extends ExceptionHandler
             $e instanceof NotFoundHttpException => 'Data tidak ditemukan.',
             $e instanceof ThrottleRequestsException => 'Terlalu banyak permintaan. Coba lagi nanti.',
             $e instanceof MethodNotAllowedHttpException => 'Metode tidak diizinkan.',
-            $e instanceof LockTimeoutException => 'Sedang ada proses lain pada tanda tangan Anda. Coba beberapa saat lagi.',
+            $e instanceof LockTimeoutException => 'Sedang ada proses lain pada data Anda. Coba beberapa saat lagi.',
             $e instanceof HttpExceptionInterface => 'Permintaan tidak dapat diproses.',
             default => 'Terjadi kesalahan pada server.',
         };
