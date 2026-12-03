@@ -8,6 +8,7 @@ use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Testing\TestResponse;
 use Laravel\Sanctum\Sanctum;
@@ -211,7 +212,6 @@ class SignatureDeletionTest extends TestCase
         Storage::fake('local');
         $this->actingAs(Sanctum::actingAs($this->user));
         $legacy = "signatures/{$this->user->id}.png";
-        $legacy = "signatures/{$this->user->id}.png";
         Storage::disk('local')->put($legacy, 'legacy-bytes');
         $this->user->update(['signature_path' => $legacy]);
 
@@ -238,5 +238,113 @@ class SignatureDeletionTest extends TestCase
         ])->assertOk();
 
         Storage::disk('local')->assertExists('signatures/999.png');
+    }
+
+    public function test_delete_logs_a_quarantined_tampered_pointer(): void
+    {
+        // A tampered row naming another user's file is evidence: the delete
+        // must leave the bytes and log the quarantine (ship review #41 — the
+        // pre-change branch silently skipped it with no log at all).
+        Storage::fake('local');
+        Log::spy();
+        Storage::disk('local')->put('signatures/999-victim.png', 'other-user-bytes');
+        $this->user->update(['signature_path' => 'signatures/999-victim.png']);
+
+        $this->deleteSignature()->assertOk();
+
+        Log::shouldHaveReceived('warning')
+            ->withArgs(fn (string $message, array $context) => $message === 'signature.delete.skipped_tampered_path'
+                && $context['user_id'] === $this->user->id
+                && str_contains((string) $context['path'], '999-victim.png'));
+    }
+
+    public function test_upload_logs_a_quarantined_tampered_pointer_and_keeps_it(): void
+    {
+        // Mirror of the delete-side quarantine on the upload's old-file
+        // cleanup: a tampered pointer must not be unlinked by the next
+        // upload either.
+        Storage::fake('local');
+        Log::spy();
+        $this->actingAs(Sanctum::actingAs($this->user));
+        Storage::disk('local')->put('signatures/999-victim.png', 'other-user-bytes');
+        $this->user->update(['signature_path' => 'signatures/999-victim.png']);
+
+        $this->postJson('/api/profile/signature', [
+            'signature' => UploadedFile::fake()->image('sig.png', 300, 100),
+        ])->assertOk();
+
+        Log::shouldHaveReceived('warning')
+            ->withArgs(fn (string $message, array $context) => $message === 'signature.upload.skipped_tampered_path'
+                && str_contains((string) $context['path'], '999-victim.png'));
+        Storage::disk('local')->assertExists('signatures/999-victim.png');
+    }
+
+    public function test_upload_reads_the_old_pointer_inside_the_lock(): void
+    {
+        // The upload's old-file unlink must read the pointer AFTER acquiring
+        // the per-user lock, from a FRESH row. Under the pre-change read of
+        // the stale hydrated model, a racing upload that committed first is
+        // invisible and the cleanup would unlink the WRONG bytes (ship
+        // review #41).
+        Storage::fake('local');
+
+        $stale = "signatures/{$this->user->id}-stale.png";
+        $fresh = "signatures/{$this->user->id}-fresh.png";
+        Storage::disk('local')->put($stale, 'stale');
+        Storage::disk('local')->put($fresh, 'fresh');
+        $this->user->update(['signature_path' => $stale]);
+
+        // Hydrate the acting user BEFORE the racing commit, exactly like a
+        // request whose auth ran before the competing upload committed: the
+        // in-memory model says $stale while the row already says $fresh.
+        $staleModel = $this->user->fresh();
+        $this->user->update(['signature_path' => $fresh]);
+        Sanctum::actingAs($staleModel);
+
+        $this->postJson('/api/profile/signature', [
+            'signature' => UploadedFile::fake()->image('sig.png', 300, 100),
+        ])->assertOk();
+
+        // The fresh read unlinked the row's real old file, not the stale
+        // in-memory snapshot.
+        Storage::disk('local')->assertMissing($fresh);
+        Storage::disk('local')->assertExists($stale);
+    }
+
+    public function test_delete_spares_the_file_when_a_racing_upload_recommits_a_pointer(): void
+    {
+        // The pointer double-check invariant: between the delete's commit
+        // (pointer → null) and the unlink, a racing upload may commit a new
+        // pointer. The delete must then NOT unlink the old file — it is live
+        // again. The pre-change unconditional unlink erases it.
+        Storage::fake('local');
+        $path = $this->setUserSignature($this->user)->signature_path;
+
+        DB::shouldReceive('transaction')->once()->andReturnUsing(function () use ($path) {
+            // After the delete's pointer commit, a racing upload commits a
+            // fresh pointer. The invariant is the non-null check, not the
+            // file name.
+            User::query()->whereKey($this->user->id)->update(['signature_path' => $path]);
+
+            return true;
+        });
+
+        $this->deleteSignature()->assertOk();
+
+        Storage::disk('local')->assertExists($path);
+    }
+
+    public function test_password_change_gate_answers_403_on_delete(): void
+    {
+        // Same group middleware as upload; the contract documents 403 on
+        // DELETE too (ship review #41).
+        Storage::fake('local');
+        $this->user->update(['must_change_password' => true]);
+
+        $res = $this->deleteSignature();
+
+        $res->assertStatus(403)
+            ->assertJsonPath('message', 'Password harus diubah sebelum mengakses fitur ini.');
+        $this->assertNull($this->user->fresh()->signature_path);
     }
 }

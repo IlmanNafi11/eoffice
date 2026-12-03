@@ -127,4 +127,63 @@ class SignatureUploadTest extends TestCase
             ->assertJsonValidationErrors('signature')
             ->assertJsonPath('errors.signature.0', 'File tanda tangan wajib diunggah.');
     }
+
+    public function test_fake_header_pixel_bomb_is_rejected_without_writing_a_file(): void
+    {
+        // HTTP-level mirror of the photo-path guard (ship review #41 M-Sec):
+        // a claimed 5000x5000 header must die in the FormRequest, never
+        // reach Intervention and never write bytes.
+        Storage::fake('local');
+
+        $bytes = "\x89PNG\r\n\x1a\n"
+            .pack('N', 13).'IHDR'
+            .pack('NNCCCCC', 5000, 5000, 8, 6, 0, 0, 0)
+            .pack('N', 0);
+        $file = $this->realUpload($bytes, 'bom.png', 'image/png');
+
+        $res = $this->upload($file);
+
+        $res->assertStatus(422)
+            ->assertJsonValidationErrors('signature')
+            ->assertJsonPath('errors.signature.0', 'Gambar terlalu besar untuk diproses.');
+        $this->assertSame([], Storage::disk('local')->files('signatures'));
+        $this->assertNull($this->user->fresh()->signature_path);
+    }
+
+    public function test_truncated_png_stream_is_rejected_with_422_and_writes_nothing(): void
+    {
+        // Signature + IHDR only: getimagesize() returns a header without
+        // usable dimensions for some builds, so the ImageStructure check and
+        // the dimension guard must reject it before GD (a 500 here would be
+        // the CPU-amplification loop ship review #41 closed).
+        Storage::fake('local');
+
+        $bytes = "\x89PNG\r\n\x1a\n"
+            .pack('N', 13).'IHDR'
+            .pack('NNCCCCC', 2, 2, 8, 6, 0, 0, 0)
+            .pack('N', 0);
+        $file = $this->realUpload($bytes, 'truncated.png', 'image/png');
+
+        $res = $this->upload($file);
+
+        $res->assertStatus(422)
+            ->assertJsonValidationErrors('signature');
+        $this->assertSame([], Storage::disk('local')->files('signatures'));
+        $this->assertNull($this->user->fresh()->signature_path);
+    }
+
+    public function test_password_change_gate_answers_403_on_upload(): void
+    {
+        // The route group carries `password.changed`; the contract documents
+        // 403 on POST (ship review #41) — pin it behaviorally.
+        Storage::fake('local');
+        $this->user->update(['must_change_password' => true]);
+
+        $res = $this->upload(UploadedFile::fake()->image('sig.png', 300, 100));
+
+        $res->assertStatus(403)
+            ->assertJsonPath('message', 'Password harus diubah sebelum mengakses fitur ini.');
+        $this->assertNull($this->user->fresh()->signature_path);
+        $this->assertSame([], Storage::disk('local')->files('signatures'));
+    }
 }

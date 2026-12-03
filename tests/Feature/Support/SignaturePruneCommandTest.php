@@ -111,6 +111,30 @@ class SignaturePruneCommandTest extends TestCase
         $this->assertTrue(Storage::disk('local')->exists($trashed));
     }
 
+    public function test_it_skips_files_contained_rejects_or_names(): void
+    {
+        // Edge cases around the candidate regex (ship review #41): a token
+        // with a percent-encoded segment is rejected by contained() even
+        // though the bare regex would accept it; a nested directory file is
+        // not in the prunable universe at all.
+        $encoded = 'signatures/7-%2e%2e.png';
+        $nested = 'signatures/archive/8-x.png';
+        $dot = 'signatures/9-.png';
+
+        foreach ([$encoded, $nested, $dot] as $p) {
+            Storage::disk('local')->put($p, 'bytes');
+            touch(Storage::disk('local')->path($p), time() - 120);
+        }
+
+        $this->artisan('signatures:prune')
+            ->expectsOutputToContain('0 berkas tanda tangan yatim dihapus')
+            ->assertSuccessful();
+
+        foreach ([$encoded, $nested, $dot] as $p) {
+            $this->assertTrue(Storage::disk('local')->exists($p));
+        }
+    }
+
     public function test_dry_run_reports_without_deleting(): void
     {
         $orphan = 'signatures/5-orphan.png';

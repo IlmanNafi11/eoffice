@@ -105,6 +105,19 @@ class SignatureAccessTest extends TestCase
         $this->getJson("/api/signatures/{$user->id}")->assertStatus(404);
     }
 
+    public function test_dangling_pointer_to_a_missing_file_returns_404(): void
+    {
+        // A scoped, owned pointer whose bytes vanished (e.g. an interrupted
+        // write before the DB transaction committed) must read as "missing"
+        // at HTTP level — not 500 and not an empty 200 stream.
+        Storage::fake('local');
+        $owner = User::factory()->create(['team_id' => $this->team->id]);
+        $owner->update(['signature_path' => "signatures/{$owner->id}-gone.png"]);
+        Sanctum::actingAs($owner);
+
+        $this->getJson("/api/signatures/{$owner->id}")->assertStatus(404);
+    }
+
     public function test_owner_cannot_read_a_tampered_row_outside_the_signature_directory(): void
     {
         // The delete path treats a tampered row as untrusted; the read path
