@@ -3600,7 +3600,7 @@ paths:
                 $ref: "#/components/schemas/ErrorResponse"
               example:
                 success: false
-                message: Sedang ada proses lain pada tanda tangan Anda. Coba beberapa saat lagi.
+                message: Sedang ada proses lain pada data Anda. Coba beberapa saat lagi.
         "429":
           description: Too many requests (dedicated 10/min profile-signature-upload bucket)
     delete:
@@ -3656,7 +3656,7 @@ paths:
                 $ref: "#/components/schemas/ErrorResponse"
               example:
                 success: false
-                message: Sedang ada proses lain pada tanda tangan Anda. Coba beberapa saat lagi.
+                message: Sedang ada proses lain pada data Anda. Coba beberapa saat lagi.
         "429":
           description: Too many requests (shared 60/min api bucket)
   /api/profile/photo:

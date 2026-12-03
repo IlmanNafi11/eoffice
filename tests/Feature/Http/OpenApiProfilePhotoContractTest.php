@@ -131,5 +131,16 @@ class OpenApiProfilePhotoContractTest extends TestCase
                 "POST /api/profile/signature must document {$status}",
             );
         }
+        // Handler maps LockTimeoutException to a generic "data Anda" message
+        // (the same per-user lock guards photo uploads), so the examples must
+        // pin that exact string on both verbs.
+        $this->assertSame(
+            'Sedang ada proses lain pada data Anda. Coba beberapa saat lagi.',
+            $uploadSignature['responses']['409']['content']['application/json']['example']['message'],
+        );
+        $this->assertSame(
+            'Sedang ada proses lain pada data Anda. Coba beberapa saat lagi.',
+            $deleteSignature['responses']['409']['content']['application/json']['example']['message'],
+        );
     }
 }
