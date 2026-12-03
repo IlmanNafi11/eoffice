@@ -5,7 +5,7 @@
  * jangan set `Content-Type` manual (perlu boundary yang dibuat browser).
  */
 
-import { api, httpClient, Messaged, requireData } from "@/api/client";
+import { api, Messaged, requireData } from "@/api/client";
 import type { ProfileData, UpdateProfileRequest } from "@/api/types";
 
 /** `#/components/schemas/SignatureUploadResponse` */
@@ -58,16 +58,3 @@ export async function deleteSignature(): Promise<Messaged<{ signature_url: null 
   return { ...requireData(res.data, "profile/signature"), message: res.message ?? "" };
 }
 
-/**
- * Ambil bytes tanda tangan lewat client ber-otorisasi, lalu jadikan object URL.
- *
- * `signature_url` menunjuk `/api/signatures/{user}` yang wajib bearer token.
- * `<img src={signature_url}>` TIDAK membawa header `Authorization`, jadi
- * permintaan itu dijawab 401 dan preview tampil kosong. Karena itu bytes diambil
- * lewat axios (interceptor menempelkan token), bukan dengan mengandalkan
- * elemen gambar.
- */
-export async function fetchSignatureObjectUrl(url: string): Promise<string> {
-  const res = await httpClient.get<Blob>(url, { responseType: "blob" });
-  return URL.createObjectURL(res.data);
-}

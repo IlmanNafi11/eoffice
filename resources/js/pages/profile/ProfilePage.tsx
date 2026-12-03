@@ -8,14 +8,14 @@
  *   Footer berganti `[Simpan Perubahan] [Batal]`. Batal memulihkan nilai dari
  *   `user` store terbaru tanpa request; Simpan mengirim `{phone, rank}` saja
  *   (string kosong → null).
- * - Foto profil & tanda tangan: preview ber-otorisasi (bearer) via hook /
- *   `fetchSignatureObjectUrl`; hapus foto (`deleteProfilePhoto`) dan hapus
- *   tanda tangan (`deleteSignature`) idempoten, kedua tombol hanya tampil bila
+ * - Foto profil & tanda tangan: preview ber-otorisasi (bearer) via hook
+ *   `useAuthorizedImageObjectUrl` (race-safe); hapus foto (`deleteProfilePhoto`)
+ *   dan hapus tanda tangan (`deleteSignature`) idempoten, kedua tombol hanya
  *   media ada.
  * - Error 422 per-field tampil di `FieldError` via seam `toUiError`; error
  *   non-field → banner inline + toast. Sukses → toast + `setUser`.
  */
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { Loader2, Pencil, Trash2 } from "lucide-react";
 import { toast } from "sonner";
@@ -41,7 +41,6 @@ import { Separator } from "@/components/ui/separator";
 import {
   uploadSignature,
   updateProfile,
-  fetchSignatureObjectUrl,
   uploadProfilePhoto,
   deleteProfilePhoto,
   deleteSignature,
@@ -94,33 +93,14 @@ export function ProfilePage() {
   const [photoUploading, setPhotoUploading] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string[]>>({});
-  // Preview berupa object URL dari bytes yang diambil lewat client
-  // ber-otorisasi (bearer). `<img src="/api/...">` polos tidak membawa token
-  // dan selalu 401 — lihat `fetchSignatureObjectUrl`.
-  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   // Foto profil memakai hook bersama (revoke saat URL berubah/unmount, T7).
   const photoPreviewUrl = useAuthorizedImageObjectUrl(user?.photo_url);
-
-  // Object URL preview disimpan di ref agar lifecycle-nya terpusat: setiap
-  // URL baru me-revoke URL sebelumnya, dan cleanup unmount me-revoke URL
-  // terakhir — tanpa race antara promise `.then` dan re-render berikutnya
-  // (ship review: kebocoran object URL pada upload berulang/efek lama).
-  const previewUrlRef = useRef<string | null>(null);
-
-  const setAndTrackPreviewUrl = useCallback((next: string | null) => {
-    if (previewUrlRef.current && previewUrlRef.current !== next) {
-      URL.revokeObjectURL(previewUrlRef.current);
-    }
-    previewUrlRef.current = next;
-    setPreviewUrl(next);
-  }, []);
-
-  useEffect(
-    () => () => {
-      if (previewUrlRef.current) URL.revokeObjectURL(previewUrlRef.current);
-    },
-    [],
-  );
+  // Tanda tangan memakai hook yang sama: respons fetch yang terlambat tidak
+  // pernah menimpa preview yang lebih baru (upload/hapus menyelesaikan
+  // setelah fetch awal) dan object URL di-revoke saat URL berubah/unmount.
+  // Ref + callback manual di sini tidak menegakkan urutan itu — hook foto
+  // sudah melakukannya dengan benar (ship review #41).
+  const signaturePreviewUrl = useAuthorizedImageObjectUrl(user?.signature_url);
 
   // Sinkronkan form saat user terisi/berubah (mis. setelah rehidrasi atau
   // `setUser` dari simpan/upload). Saat TIDAK sedang edit, input mengikuti
@@ -131,22 +111,10 @@ export function ProfilePage() {
       setPhone(user.phone ?? "");
       setRank(user.rank ?? "");
     }
-
-    if (user.signature_url) {
-      // Promise lama yang menyelesaikan setelah URL yang lebih baru sudah
-      // diset tidak boleh menimpa; URL tertinggal akan di-revoke oleh
-      // setAndTrackPreviewUrl saat URL berikutnya masuk, dan cleanup unmount
-      // me-revoke yang tersisa.
-      fetchSignatureObjectUrl(user.signature_url)
-        .then(setAndTrackPreviewUrl)
-        .catch(() => setAndTrackPreviewUrl(null));
-    } else {
-      setAndTrackPreviewUrl(null);
-    }
   // Deps disengaja sempit: `user?.id` (bukan objek `user`) agar re-render
   // akibat `setUser` dengan id sama tidak memicu ulang efek (field edit tidak
   // tertimpa); nilai form terbaru diambil ulang saat `startEditing`.
-  }, [user?.id, setAndTrackPreviewUrl]);
+  }, [user?.id, isEditing]);
 
   function startEditing() {
     // Seed dari `user` terkini, bukan state lama: setUser dengan id sama
@@ -214,9 +182,11 @@ export function ProfilePage() {
 
     try {
       const result = await uploadSignature(form);
-      setAndTrackPreviewUrl(await fetchSignatureObjectUrl(result.signature_url));
       // Reducer sempit (cermin setPhotoUrl): tidak menyebarkan snapshot
       // `user` closure yang bisa usang bila respons tiba setelah save profil.
+      // Preview disegarkan oleh hook dari `user.signature_url` yang di-set
+      // reducer ini — tidak ada fetch manual yang bisa menimpa preview
+      // lebih baru.
       dispatch(setSignatureUrl(result.signature_url));
       // Sukses → toast saja (S8).
       toast.success(result.message);
@@ -275,7 +245,6 @@ export function ProfilePage() {
     setMessage(null);
     try {
       const result = await deleteSignature();
-      setAndTrackPreviewUrl(null);
       // Reducer sempit (cermin setPhotoUrl): delete yang selesai setelah save
       // tidak boleh menimpa phone/rank yang lebih baru.
       dispatch(setSignatureUrl(result.signature_url));
@@ -496,9 +465,9 @@ export function ProfilePage() {
           </CardHeader>
           <CardContent>
             <div className="flex flex-col gap-4">
-              {previewUrl ? (
+              {signaturePreviewUrl ? (
                 <img
-                  src={previewUrl}
+                  src={signaturePreviewUrl}
                   alt="Pratinjau tanda tangan"
                   className="h-24 w-auto rounded border bg-white object-contain p-2"
                 />

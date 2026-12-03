@@ -4,7 +4,7 @@
  * Kontrak data: server hanya mengirim `{id, url, sort_order}` (AttachmentResource,
  * tanpa mime/nama asli). Tipe berkas dideteksi dari header `Content-Type`
  * respons unduhan — tetap lewat endpoint ber-otorisasi (bearer), bukan
- * `<img src>` telanjang (pola `fetchSignatureObjectUrl`/`attendance-upload`).
+ * `<img src>` telanjang (pola `useAuthorizedImageObjectUrl`/`attendance-upload`).
  *
  * Alur:
  * - bytes tiap lampiran difetch `httpClient` (interceptor menempel bearer) →

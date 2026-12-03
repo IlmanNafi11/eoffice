@@ -4,7 +4,7 @@
  * Preview `photo_url` menunjuk endpoint yang wajib bearer token; `<img src>`
  * polos TIDAK membawa header `Authorization` (regresi Phase 1 0d51f6f6), maka
  * bytes diambil lewat `httpClient` lalu dijadikan object URL — pola persis
- * `fetchSignatureObjectUrl` di `api/profile.ts`.
+ * `useAuthorizedImageObjectUrl` di `lib/use-authorized-image-object-url.ts`.
  *
  * Layout: kartu sesi mengalir HORIZONTAL (`→`, gaya `|Pagi|Siang|Sore|`) dan
  * membungkus ke baris berikutnya saat ruang habis. Label sesi berada di ATAS

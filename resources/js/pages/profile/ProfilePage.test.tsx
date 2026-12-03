@@ -3,10 +3,11 @@
  * module API profile sudah teruji, tapi komponen halaman (save → PUT,
  * upload → FormData + preview, error per-field 422, fallback preview) tidak
  * punya test. Kontrak yang dijaga:
- * - Save mengirim phone/position/rank; field kosong dikirim sebagai `null`;
+ * - Save mengirim phone/rank; field kosong dikirim sebagai `null`;
  *   sukses → `setUser` menyegarkan user di sidebar/header.
  * - Upload signature memakai `uploadSignature(FormData)` dan preview diambil
- *   lewat `fetchSignatureObjectUrl` (ber-otorisasi), bukan `<img src>` polos.
+ *   lewat `useAuthorizedImageObjectUrl(user?.signature_url)` (ber-otorisasi
+ *   + race-safe), bukan `<img src>` polos dan bukan fetch manual.
  * - Preview gagal diambil → kembali ke placeholder "Belum ada tanda tangan".
  * - 422 menampilkan error per-field via FieldError; input file dikosongkan
  *   setelah upload agar file sama bisa dipilih ulang.
@@ -16,7 +17,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Mock } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import type { RenderResult } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Provider } from "react-redux";
 import { MemoryRouter } from "react-router-dom";
@@ -25,7 +25,6 @@ import type { AuthUser } from "@/api/types";
 vi.mock("@/api/profile", () => ({
   updateProfile: vi.fn(),
   uploadSignature: vi.fn(),
-  fetchSignatureObjectUrl: vi.fn(),
   uploadProfilePhoto: vi.fn(),
   deleteProfilePhoto: vi.fn(),
   deleteSignature: vi.fn(),
@@ -45,15 +44,13 @@ import { setPhotoUrl, setToken, setUser } from "@/store/authSlice";
 
 const mockedUpdate = profileApi.updateProfile as unknown as Mock;
 const mockedUpload = profileApi.uploadSignature as unknown as Mock;
-const mockedFetchUrl = profileApi.fetchSignatureObjectUrl as unknown as Mock;
 const mockedUploadPhoto = profileApi.uploadProfilePhoto as unknown as Mock;
 const mockedDeleteSignature = profileApi.deleteSignature as unknown as Mock;
 const mockedDeletePhoto = profileApi.deleteProfilePhoto as unknown as Mock;
 const mockedUsePhotoUrl = useAuthorizedImageObjectUrl as unknown as Mock;
 
-// jsdom tidak menyediakan URL.createObjectURL/revokeObjectURL — dua-duanya
-// dipakai ProfilePage untuk preview tanda tangan (fetchSignatureObjectUrl dan
-// lifecycle cleanup).
+// jsdom tidak menyediakan URL.createObjectURL/revokeObjectURL — stub untuk
+// lifecycle preview tanda tangan (hook mengambil bytes + revoke object URL).
 const originalCreateObjectURL = URL.createObjectURL;
 const originalRevokeObjectURL = URL.revokeObjectURL;
 
@@ -102,7 +99,12 @@ function renderProfile() {
 beforeEach(() => {
   vi.clearAllMocks();
   window.localStorage.clear();
-  mockedFetchUrl.mockResolvedValue("blob:preview-1");
+  // Subjek sungguhan (hook) punya test sendiri di
+  // `use-authorized-image-object-url.test.ts`; di sini perilaku preview
+  // dikendalikan lewat mock per test.
+  mockedUsePhotoUrl.mockImplementation((url: string | null | undefined) =>
+    url ? "blob:preview-1" : null,
+  );
   // Sonner menyimpan toast di store modul-level; bersihkan antar test agar
   // asersi "tanpa toast" tidak melihat toast dari test sebelumnya.
   toast.dismiss();
@@ -290,11 +292,10 @@ describe("ProfilePage — hapus tanda tangan", () => {
 });
 
 describe("ProfilePage — upload tanda tangan", () => {
-  it("upload memakai FormData lalu preview lewat fetch ber-otorisasi", async () => {
+  it("upload memakai FormData lalu preview lewat hook ber-otorisasi", async () => {
     mockedUpload.mockResolvedValueOnce({
       signature_url: "/api/signatures/1",
     });
-    mockedFetchUrl.mockResolvedValueOnce("blob:new-signature");
 
     renderProfile();
 
@@ -303,7 +304,11 @@ describe("ProfilePage — upload tanda tangan", () => {
 
     await waitFor(() => expect(mockedUpload).toHaveBeenCalledTimes(1));
     expect(mockedUpload.mock.calls[0]![0]).toBeInstanceOf(FormData);
-    await waitFor(() => expect(mockedFetchUrl).toHaveBeenCalledWith("/api/signatures/1"));
+    // Preview tidak di-fetch manual: halaman menyerahkan `signature_url` ke
+    // hook, hook yang mengambil bytes + revoke object URL (ship review #41).
+    await waitFor(() =>
+      expect(mockedUsePhotoUrl).toHaveBeenCalledWith("/api/signatures/1"),
+    );
     await waitFor(() => expect(screen.getByAltText(/pratinjau tanda tangan/i)).toBeTruthy());
   });
 
@@ -311,7 +316,7 @@ describe("ProfilePage — upload tanda tangan", () => {
     mockedUpload.mockResolvedValueOnce({
       signature_url: "/api/signatures/1",
     });
-    mockedFetchUrl.mockRejectedValueOnce(new Error("network"));
+    mockedUsePhotoUrl.mockImplementation(() => null);
 
     renderProfile();
 
@@ -344,62 +349,23 @@ describe("ProfilePage — upload tanda tangan", () => {
     expect(signatureInput().value).toBe("");
   });
 });
-describe("ProfilePage — revoke object URL preview (ship review #41)", () => {
-  /** Render langsung (bukan helper `renderProfile`) agar unmount bisa dipanggil. */
-  function renderProfileForUnmount(): RenderResult {
-    const store = makeStore();
-    store.dispatch(setToken("tok-profile"));
-    store.dispatch(setUser(user));
-
-    return render(
-      <Provider store={store}>
-        <MemoryRouter initialEntries={["/profile"]}>
-          <ProfilePage />
-        </MemoryRouter>
-      </Provider>,
-    );
-  }
-
-  it("mengganti preview → URL lama di-revoke, URL baru tidak", async () => {
-    const revoke = URL.revokeObjectURL as unknown as Mock;
-    revoke.mockClear();
-    let call = 0;
-    mockedFetchUrl.mockImplementation(async () => `blob:preview-${++call}`);
-    mockedUpload.mockResolvedValue({ signature_url: "/api/signatures/1", message: "ok" });
+describe("ProfilePage — preview tanda tangan lewat hook (ship review #41)", () => {
+  // Siklus hidup object URL (revoke saat diganti/unmount, respons terlambat
+  // tidak pernah menimpa) kini milik `useAuthorizedImageObjectUrl` dan sudah
+  // dipin di `use-authorized-image-object-url.test.ts` ("pembatalan
+  // ship#28 F-05"). Yang tinggal di-pin di sini: halaman WAJIB menyerahkan
+  // `signature_url` ke hook — bukan fetch manual — sehingga race window itu
+  // tidak bisa muncul kembali.
+  it("preview tanda tangan diserahkan ke hook, bukan fetch manual", async () => {
+    mockedUpload.mockResolvedValueOnce({ signature_url: "/api/signatures/1" });
     renderProfile();
-
-    const first = new File(["png"], "satu.png", { type: "image/png" });
-    await userEvent.upload(signatureInput(), first);
-    await waitFor(() => expect(mockedUpload).toHaveBeenCalledTimes(1));
-    // Preview pertama hidup: belum ada URL lain untuk di-revoke.
-    await waitFor(() => expect(revoke).not.toHaveBeenCalled());
-
-    revoke.mockClear();
-    const second = new File(["png"], "dua.png", { type: "image/png" });
-    await userEvent.upload(signatureInput(), second);
-    await waitFor(() => expect(mockedUpload).toHaveBeenCalledTimes(2));
-
-    // Preview pertama di-revoke saat digantikan; preview baru tetap hidup.
-    await waitFor(() => expect(revoke).toHaveBeenCalledTimes(1));
-    expect(revoke).toHaveBeenCalledWith("blob:preview-1");
-    expect(revoke).not.toHaveBeenCalledWith("blob:preview-2");
-  });
-
-  it("unmount merevoke preview yang masih terpasang", async () => {
-    const revoke = URL.revokeObjectURL as unknown as Mock;
-    revoke.mockClear();
-    mockedFetchUrl.mockResolvedValue("blob:preview-unmount");
-    mockedUpload.mockResolvedValue({ signature_url: "/api/signatures/1", message: "ok" });
-    const { unmount } = renderProfileForUnmount();
 
     const file = new File(["png"], "ttd.png", { type: "image/png" });
     await userEvent.upload(signatureInput(), file);
-    // Preview terpasang dulu sebelum unmount merevoke-nya.
-    await waitFor(() => expect(mockedFetchUrl).toHaveBeenCalled());
 
-    unmount();
-
-    expect(revoke).toHaveBeenCalledWith("blob:preview-unmount");
+    await waitFor(() =>
+      expect(mockedUsePhotoUrl).toHaveBeenCalledWith("/api/signatures/1"),
+    );
   });
 });
 
@@ -540,7 +506,6 @@ describe("ProfilePage — spinner pending + toast (T7b)", () => {
       signature_url: "/api/signatures/1",
       message: "Tanda tangan berhasil diunggah.",
     });
-    mockedFetchUrl.mockResolvedValueOnce("blob:new-signature");
     renderProfile();
 
     const file = new File(["png-bytes"], "ttd.png", { type: "image/png" });
