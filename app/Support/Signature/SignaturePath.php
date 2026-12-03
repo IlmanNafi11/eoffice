@@ -47,13 +47,22 @@ class SignaturePath
     }
 
     /**
-     * Absolute path on the private disk, or '' when the path is missing or
-     * escapes the disk root. Callers decide whether the file must actually
-     * exist; '' is already their "no file" signal.
+     * Absolute path on the private disk, or '' when the path is unscoped.
+     * Scoped, not merely contained: every consumer embeds these bytes into an
+     * artifact (PDF) or streams them to a user, so a tampered row pointing
+     * into a sibling private directory (`profile-photos/…`) must resolve to
+     * '' exactly like the stream endpoint refuses it (ship review #41: the
+     * read paths must not drift from the delete path's threat model).
+     *
+     * Prefix check, not the full {@see self::scoped()}: resolve() keeps its
+     * "may not exist yet" contract (callers do their own is_file), and
+     * scoped() demands an existing file.
      */
     public static function resolve(?string $relative): string
     {
-        if (! self::contained($relative)) {
+        if ($relative === null
+            || ! self::contained($relative)
+            || ! str_starts_with($relative, self::DIRECTORY.'/')) {
             return '';
         }
 
@@ -61,11 +70,15 @@ class SignaturePath
     }
 
     /**
-     * True when a contained, storage-relative path exists on the disk.
+     * True when a scoped, storage-relative path exists on the disk. Scoped,
+     * not merely contained: PDF export gates on this, and a tampered
+     * sibling-directory pointer must read as "missing" everywhere, not only
+     * at the stream endpoint (ship review #41: the read paths must not drift
+     * from the delete path's threat model).
      */
     public static function exists(?string $relative): bool
     {
-        return self::contained($relative) && Storage::disk('local')->exists($relative);
+        return self::scoped($relative) && Storage::disk('local')->exists($relative);
     }
 
     /**

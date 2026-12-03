@@ -63,4 +63,20 @@ class EvidencePathContainmentTest extends TestCase
         $this->assertSame('', SignaturePath::resolve('%2e%2e%2f.env'));
         $this->assertSame('', PrivateMediaPath::resolveAny('%2e%2e/.env'));
     }
+
+    /**
+     * Ship review #41 (Required #6): the stream endpoint scopes, but
+     * resolve()/exists() stayed containment-only, so SignatureGuard and the
+     * PDF builders would happily read a tampered row pointing into a sibling
+     * private directory (`profile-photos/…`) and embed those bytes into an
+     * exported PDF. Read paths must refuse it exactly like the stream
+     * endpoint does.
+     */
+    public function test_sibling_directory_reads_are_rejected(): void
+    {
+        // The prefix check short-circuits before Storage is touched, so the
+        // sibling file need not exist for the resolver to refuse the path.
+        $this->assertSame('', SignaturePath::resolve('profile-photos/1-abc.png'));
+        $this->assertFalse(SignaturePath::exists('profile-photos/1-abc.png'));
+    }
 }
