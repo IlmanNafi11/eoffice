@@ -18,7 +18,7 @@
 import { useEffect, useState } from "react";
 import { nextSortDirection } from "@/lib/sort-direction";
 import { Link, useNavigate } from "react-router-dom";
-import { UserPlus } from "lucide-react";
+import { EllipsisVertical, Pencil, Trash2, UserPlus } from "lucide-react";
 import { toast } from "sonner";
 import { toUiError } from "@/lib/ui-errors";
 
@@ -31,6 +31,12 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { FileInput } from "@/components/ui/file-input";
 import {
   Dialog,
@@ -71,6 +77,7 @@ export function UsersPage() {
   const canCreate = can(user, "user.create");
   const canImport = can(user, "user.import");
   const canDelete = can(user, "user.delete");
+  const canUpdate = can(user, "user.update");
 
   const [deleteTarget, setDeleteTarget] = useState<AdminUser | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -243,7 +250,7 @@ export function UsersPage() {
                       <th className="py-2 pr-4 font-medium">Tim</th>
                       <th className="py-2 pr-4 font-medium">Role</th>
                       <th className="py-2 pr-4 font-medium">Status</th>
-                      {canDelete ? <th className="py-2 font-medium">Aksi</th> : null}
+                      {canUpdate || canDelete ? <th className="py-2 font-medium">Aksi</th> : null}
                     </tr>
                   </thead>
                   <tbody>
@@ -266,19 +273,42 @@ export function UsersPage() {
                         <td className="py-2 pr-4">{u.team?.name ?? "-"}</td>
                         <td className="py-2 pr-4">{u.roles.map((r) => ROLE_LABELS[r as AdminRoleName] ?? r).join(", ")}</td>
                         <td className="py-2 pr-4">{u.is_active ? "Aktif" : "Nonaktif"}</td>
-                        {canDelete ? (
-                          <td className="py-2">
-                            <Button
-                              size="sm"
-                              variant="destructive"
-                              data-testid={`delete-user-${u.id}`}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setDeleteTarget(u);
-                              }}
-                            >
-                              Hapus
-                            </Button>
+                        {canUpdate || canDelete ? (
+                          <td className="py-2 text-right">
+                            <DropdownMenu modal={false}>
+                              <DropdownMenuTrigger asChild>
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="icon-sm"
+                                  aria-label={`Aksi ${u.name}`}
+                                  data-testid={`user-actions-${u.id}`}
+                                >
+                                  <EllipsisVertical aria-hidden="true" className="size-4" />
+                                </Button>
+                              </DropdownMenuTrigger>
+                              <DropdownMenuContent align="end" className="min-w-36">
+                                {canUpdate ? (
+                                  <DropdownMenuItem
+                                    data-testid={`edit-user-${u.id}`}
+                                    onSelect={() => navigate(`/admin/users/${u.id}/edit`)}
+                                  >
+                                    <Pencil aria-hidden="true" />
+                                    Perbarui
+                                  </DropdownMenuItem>
+                                ) : null}
+                                {canDelete ? (
+                                  <DropdownMenuItem
+                                    variant="destructive"
+                                    data-testid={`delete-user-${u.id}`}
+                                    onSelect={() => setDeleteTarget(u)}
+                                  >
+                                    <Trash2 aria-hidden="true" />
+                                    Hapus
+                                  </DropdownMenuItem>
+                                ) : null}
+                              </DropdownMenuContent>
+                            </DropdownMenu>
                           </td>
                         ) : null}
                       </tr>

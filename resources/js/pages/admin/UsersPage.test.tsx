@@ -165,12 +165,14 @@ describe("UsersPage — list & pagination", () => {
 
 describe("UsersPage — permission gates (sintetik, bukan role)", () => {
   it("admin penuh melihat tombol Buat User, Import, hapus per baris", async () => {
+    const u = userEvent.setup();
     renderPageAs(["user.manage", "user.create", "user.import", "user.delete"]);
     await waitFor(() => expect(screen.getByText("Dewi Lestari")).toBeTruthy());
 
     expect(screen.getByRole("button", { name: /buat user/i })).toBeTruthy();
     expect(screen.getByLabelText("Pilih file import")).toBeTruthy(); // tombol FileInput
-    expect(screen.getByTestId(`delete-user-12`)).toBeTruthy();
+    await u.click(screen.getByTestId("user-actions-12"));
+    expect(await screen.findByTestId(`delete-user-12`)).toBeTruthy();
   });
 
   it("tanpa user.create → tanpa tombol Buat User", async () => {
@@ -186,11 +188,56 @@ describe("UsersPage — permission gates (sintetik, bukan role)", () => {
     expect(screen.queryByLabelText("Pilih file import")).toBeNull();
   });
 
-  it("tanpa user.delete → tanpa tombol hapus per baris", async () => {
+  it("tanpa user.update maupun user.delete → kolom Aksi + trigger absen", async () => {
     renderPageAs(["user.manage", "user.create", "user.import"]);
     await waitFor(() => expect(screen.getByText("Dewi Lestari")).toBeTruthy());
+    expect(screen.queryByTestId("user-actions-12")).toBeNull();
     expect(screen.queryByTestId("delete-user-12")).toBeNull();
-    expect(screen.queryByTestId("delete-user-13")).toBeNull();
+  });
+
+  it("admin penuh: trigger dropdown per baris ada; item Perbarui navigasi ke edit", async () => {
+    const u = userEvent.setup();
+    renderPageAs(["user.manage", "user.update", "user.delete"]);
+    await waitFor(() => expect(screen.getByText("Dewi Lestari")).toBeTruthy());
+
+    const trigger = screen.getByTestId("user-actions-12");
+    expect(trigger.getAttribute("aria-label")).toBe("Aksi Dewi Lestari");
+    await u.click(trigger);
+
+    const edit = await screen.findByTestId("edit-user-12");
+    await u.click(edit);
+    expect(mockNavigate).toHaveBeenCalledWith("/admin/users/12/edit");
+  });
+
+  it("admin penuh: item Hapus membuka dialog konfirmasi lama", async () => {
+    const u = userEvent.setup();
+    renderPageAs(["user.manage", "user.update", "user.delete"]);
+    await waitFor(() => expect(screen.getByText("Dewi Lestari")).toBeTruthy());
+
+    await u.click(screen.getByTestId("user-actions-13"));
+    await u.click(await screen.findByTestId("delete-user-13"));
+
+    expect(await screen.findByRole("dialog")).toBeTruthy();
+  });
+
+  it("pemegang hanya user.update: dropdown ada, item Hapus absen", async () => {
+    renderPageAs(["user.manage", "user.update"]);
+    await waitFor(() => expect(screen.getByText("Dewi Lestari")).toBeTruthy());
+
+    expect(screen.getByTestId("user-actions-12")).toBeTruthy();
+    await userEvent.setup().click(screen.getByTestId("user-actions-12"));
+    expect(await screen.findByTestId("edit-user-12")).toBeTruthy();
+    expect(screen.queryByTestId("delete-user-12")).toBeNull();
+  });
+
+  it("pemegang hanya user.delete: dropdown ada, item Perbarui absen", async () => {
+    renderPageAs(["user.manage", "user.delete"]);
+    await waitFor(() => expect(screen.getByText("Dewi Lestari")).toBeTruthy());
+
+    expect(screen.getByTestId("user-actions-12")).toBeTruthy();
+    await userEvent.setup().click(screen.getByTestId("user-actions-12"));
+    expect(await screen.findByTestId("delete-user-12")).toBeTruthy();
+    expect(screen.queryByTestId("edit-user-12")).toBeNull();
   });
 });
 
@@ -263,11 +310,12 @@ describe("UsersPage — hapus user", () => {
     mockedDelete.mockResolvedValueOnce("User berhasil dihapus.");
     renderPageAs(["user.manage", "user.delete"]);
     await waitFor(() => expect(screen.getByText("Dewi Lestari")).toBeTruthy());
-
-    await u.click(screen.getByTestId("delete-user-13"));
+    await u.click(screen.getByTestId("user-actions-13"));
+    await u.click(await screen.findByTestId("delete-user-13"));
     // Confirm dialog muncul.
     const dialog = await screen.findByRole("dialog");
     expect(dialog).toBeTruthy();
+
 
     await u.click(within(dialog).getByRole("button", { name: /hapus/i }));
 
@@ -284,7 +332,8 @@ describe("UsersPage — hapus user", () => {
     renderPageAs(["user.manage", "user.delete"]);
     await waitFor(() => expect(screen.getByText("Dewi Lestari")).toBeTruthy());
 
-    await u.click(screen.getByTestId("delete-user-13"));
+    await u.click(screen.getByTestId("user-actions-13"));
+    await u.click(await screen.findByTestId("delete-user-13"));
     const dialog = await screen.findByRole("dialog");
     await u.click(within(dialog).getByRole("button", { name: /hapus/i }));
 
@@ -315,7 +364,8 @@ describe("UsersPage — hapus user", () => {
 describe("UsersPage — spinner pending + toast hapus (T7a)", () => {
   function openDeleteDialog(u: UserEvent) {
     return (async () => {
-      await u.click(screen.getByTestId("delete-user-13"));
+      await u.click(screen.getByTestId("user-actions-13"));
+      await u.click(await screen.findByTestId("delete-user-13"));
       return await screen.findByRole("dialog");
     })();
   }
