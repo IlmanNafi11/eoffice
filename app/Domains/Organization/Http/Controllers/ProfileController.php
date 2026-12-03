@@ -137,4 +137,39 @@ class ProfileController extends Controller
 
         return ApiResponse::ok(['photo_url' => null], 'Foto profil berhasil dihapus.');
     }
+
+    public function deleteSignature(Request $request): JsonResponse
+    {
+        $user = $request->user();
+        $path = $user->signature_path;
+
+        // Commit the pointer change first: a DB failure must leave the file
+        // intact, otherwise a restored pointer references deleted bytes
+        // (same ordering as deletePhoto). The file is removed only after the
+        // commit and only when the pointer is still null — signature files
+        // reuse the fixed `signatures/{id}.png` name, so a delete racing a
+        // re-upload must never erase the newly uploaded bytes.
+        try {
+            DB::transaction(fn () => $user->update(['signature_path' => null]));
+        } catch (\Throwable $e) {
+            Log::warning('signature.delete.failed', [
+                'user_id' => $user->id,
+                'path' => $path,
+                'error' => $e->getMessage(),
+            ]);
+
+            throw $e;
+        }
+
+        if ($user->fresh()->signature_path === null
+            && SignaturePath::contained($path)
+            && ! Storage::disk('local')->delete($path)) {
+            Log::warning('signature.delete.unremovable_file', [
+                'user_id' => $user->id,
+                'path' => $path,
+            ]);
+        }
+
+        return ApiResponse::ok(['signature_url' => null], 'Tanda tangan berhasil dihapus.');
+    }
 }
