@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Models\User;
+use App\Support\Signature\SignaturePath;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
@@ -53,7 +54,13 @@ class PruneOrphanSignatures extends Command
                 continue;
             }
 
-            if (! preg_match('#^signatures/\d+(-[A-Za-z0-9]+)?\.png$#', $path)) {
+            // The token shape mirrors SignaturePath::owned(): `\d+` owner id
+            // plus an optional `-{token}` suffix, and the token charset is
+            // left open (`[^/]+`) so Str::random() charset changes never
+            // strand a file outside owned()'s universe. contained() is the
+            // upper bound: anything it rejects is unattributable and skipped.
+            if (! SignaturePath::contained($path)
+                || ! preg_match('#^signatures/\d+(-[^/]+)?\.png$#', $path)) {
                 continue;
             }
 
