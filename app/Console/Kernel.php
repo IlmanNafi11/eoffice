@@ -14,6 +14,7 @@ class Kernel extends ConsoleKernel
     {
         $schedule->command('wfh:send-reminders')->everyMinute();
         $schedule->command('profile-photos:prune')->daily();
+        $schedule->command('signatures:prune')->daily();
     }
 
     /**

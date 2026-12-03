@@ -105,6 +105,32 @@ class SignatureAccessTest extends TestCase
         $this->getJson("/api/signatures/{$user->id}")->assertStatus(404);
     }
 
+    public function test_owner_cannot_read_a_tampered_row_outside_the_signature_directory(): void
+    {
+        // The delete path treats a tampered row as untrusted; the read path
+        // must not stream a sibling private file (e.g. change evidence) to
+        // the row owner just because the bytes exist (ship review #41).
+        Storage::disk('local')->put('profile-photos/other-evidence.png', 'bytes');
+        $owner = User::factory()->create([
+            'team_id' => $this->team->id,
+            'signature_path' => 'profile-photos/other-evidence.png',
+        ]);
+        Sanctum::actingAs($owner);
+
+        $this->getJson("/api/signatures/{$owner->id}")->assertStatus(404);
+    }
+
+    public function test_owner_cannot_read_a_traversal_row(): void
+    {
+        $owner = User::factory()->create([
+            'team_id' => $this->team->id,
+            'signature_path' => '../signatures/1.png',
+        ]);
+        Sanctum::actingAs($owner);
+
+        $this->getJson("/api/signatures/{$owner->id}")->assertStatus(404);
+    }
+
     public function test_guest_cannot_fetch_signature(): void
     {
         $owner = $this->userWithSignature();

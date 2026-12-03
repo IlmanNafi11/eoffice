@@ -53,7 +53,11 @@ class SignatureController extends Controller
             }
         }
 
-        if (! SignaturePath::exists($user->signature_path)) {
+        // Scoped, not merely contained: the new delete path treats a tampered
+        // row as untrusted and quarantines sibling-directory pointers; the
+        // read path must stay consistent with that threat model, or it would
+        // stream e.g. change evidence to the row owner (ship review #41).
+        if (! SignaturePath::scoped($user->signature_path)) {
             return ApiResponse::fail('Tanda tangan tidak ditemukan.', 404);
         }
 

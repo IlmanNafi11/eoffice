@@ -100,5 +100,22 @@ class OpenApiProfilePhotoContractTest extends TestCase
         $this->assertArrayHasKey('200', $stream['responses']);
         $this->assertArrayHasKey('403', $stream['responses']);
         $this->assertArrayHasKey('404', $stream['responses']);
+
+        // New delete ops (ship review #41): both sit in the
+        // `auth:sanctum` + `password.changed` group, so 403 is reachable, and
+        // both share the 60/min `api` bucket, so 429 is too. The contract
+        // must not document 401 as the only non-happy path.
+        foreach (['/api/profile/signature', '/api/profile/photo'] as $path) {
+            $delete = $paths[$path]['delete'];
+            $this->assertArrayHasKey('200', $delete['responses'], "{$path} delete 200");
+            $this->assertArrayHasKey('403', $delete['responses'], "{$path} delete 403");
+            $this->assertArrayHasKey('429', $delete['responses'], "{$path} delete 429");
+        }
+
+        $deleteSignature = $paths['/api/profile/signature']['delete'];
+        $schema = $deleteSignature['responses']['200']['content']['application/json']['schema'];
+        $this->assertTrue($schema['properties']['data']['nullable']);
+        $this->assertTrue($schema['properties']['data']['properties']['signature_url']['nullable']);
+        $this->assertSame('Tanda tangan berhasil dihapus.', $schema['properties']['message']['example']);
     }
 }

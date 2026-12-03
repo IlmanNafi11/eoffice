@@ -47,7 +47,7 @@ import {
   deleteSignature,
 } from "@/api/profile";
 import { useAuthorizedImageObjectUrl } from "@/lib/use-authorized-image-object-url";
-import { setPhotoUrl, setUser, selectUser } from "@/store/authSlice";
+import { setPhotoUrl, setSignatureUrl, setUser, selectUser } from "@/store/authSlice";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import type { AdminRoleName } from "@/api/types";
 
@@ -143,6 +143,9 @@ export function ProfilePage() {
     } else {
       setAndTrackPreviewUrl(null);
     }
+  // Deps disengaja sempit: `user?.id` (bukan objek `user`) agar re-render
+  // akibat `setUser` dengan id sama tidak memicu ulang efek (field edit tidak
+  // tertimpa); nilai form terbaru diambil ulang saat `startEditing`.
   }, [user?.id, setAndTrackPreviewUrl]);
 
   function startEditing() {
@@ -212,12 +215,9 @@ export function ProfilePage() {
     try {
       const result = await uploadSignature(form);
       setAndTrackPreviewUrl(await fetchSignatureObjectUrl(result.signature_url));
-      dispatch(
-        setUser({
-          ...user,
-          signature_url: result.signature_url,
-        }),
-      );
+      // Reducer sempit (cermin setPhotoUrl): tidak menyebarkan snapshot
+      // `user` closure yang bisa usang bila respons tiba setelah save profil.
+      dispatch(setSignatureUrl(result.signature_url));
       // Sukses → toast saja (S8).
       toast.success(result.message);
     } catch (err) {
@@ -276,7 +276,9 @@ export function ProfilePage() {
     try {
       const result = await deleteSignature();
       setAndTrackPreviewUrl(null);
-      dispatch(setUser({ ...user, signature_url: result.signature_url }));
+      // Reducer sempit (cermin setPhotoUrl): delete yang selesai setelah save
+      // tidak boleh menimpa phone/rank yang lebih baru.
+      dispatch(setSignatureUrl(result.signature_url));
       toast.success(result.message);
     } catch (err) {
       applyUiError(toUiError(err), setFieldErrors, setMessage);

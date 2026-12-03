@@ -81,7 +81,7 @@ class ProfileController extends Controller
                 throw $e;
             }
 
-            if (SignaturePath::scoped($oldPath) && ! Storage::disk('local')->delete($oldPath)) {
+            if (SignaturePath::owned($user->id, $oldPath) && ! Storage::disk('local')->delete($oldPath)) {
                 Log::warning('signature.upload.old_file_unremovable', [
                     'user_id' => $user->id,
                     'path' => $oldPath,
@@ -191,11 +191,12 @@ class ProfileController extends Controller
                 throw $e;
             }
 
-            // Scoped, not merely contained: a tampered row pointing into a
-            // sibling private directory is quarantined as evidence and
-            // logged, never erased (same rule as deletePhoto/erasePrivateMedia).
+            // Scoped AND owned: a tampered row pointing into a sibling
+            // private directory or at another user's file is quarantined as
+            // evidence and logged, never erased (same rule as
+            // deletePhoto/erasePrivateMedia, ship review #41).
             if ($user->fresh()->signature_path === null
-                && SignaturePath::scoped($path)
+                && SignaturePath::owned($user->id, $path)
                 && ! Storage::disk('local')->delete($path)) {
                 Log::warning('signature.delete.unremovable_file', [
                     'user_id' => $user->id,

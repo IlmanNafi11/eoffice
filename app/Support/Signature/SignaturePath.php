@@ -85,28 +85,26 @@ class SignaturePath
      * True when the relative path is contained AND resolves inside the
      * signature directory. A tampered row pointing into a sibling private
      * directory (`profile-photos/…`) must be quarantined as evidence, not
-     * erased — the same rule {@see PrivateMediaPath::scoped()}
-     * enforces for attendance/change evidence (ship review #40).
+     * erased. Delegates to the canonical {@see PrivateMediaPath::scoped()}
+     * so this predicate cannot drift from the one guarding attendance and
+     * change evidence (ship review #41: two copies of a security predicate
+     * diverge on the next hardening pass).
      */
     public static function scoped(?string $relative): bool
     {
-        if ($relative === null || ! self::contained($relative)) {
-            return false;
-        }
+        return $relative !== null && PrivateMediaPath::scoped($relative, self::DIRECTORY);
+    }
 
-        if (! str_starts_with($relative, self::DIRECTORY.'/')) {
-            return false;
-        }
-
-        // A symlink inside signatures/ can resolve to a sibling private file:
-        // deleting through it would destroy unrelated evidence (ship #31).
-        $root = realpath(Storage::disk('local')->path(self::DIRECTORY));
-        $absolute = realpath(Storage::disk('local')->path($relative));
-
-        if ($root === false || $absolute === false) {
-            return false;
-        }
-
-        return str_starts_with($absolute, rtrim($root, DIRECTORY_SEPARATOR).DIRECTORY_SEPARATOR);
+    /**
+     * True when the path is scoped AND owned by the given user. Signature
+     * files embed the owner id (`signatures/{id}-{uniqid}.png`), so a
+     * tampered row naming another user's file must never be erased by this
+     * user's delete — quarantine it as evidence like any unscoped pointer
+     * (ship review #41).
+     */
+    public static function owned(int $userId, ?string $relative): bool
+    {
+        return self::scoped($relative)
+            && preg_match('#^'.self::DIRECTORY.'/'.preg_quote((string) $userId, '#').'-[^/]+\.png$#', $relative) === 1;
     }
 }

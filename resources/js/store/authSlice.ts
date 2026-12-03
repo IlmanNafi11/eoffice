@@ -163,6 +163,15 @@ const slice = createSlice({
     setPhotoUrl(state, action: PayloadAction<string | null>) {
       if (state.user) state.user.photo_url = action.payload;
     },
+    /**
+     * Segar hanya signature_url dari respons tanda tangan; field profil lain
+     * tidak berubah. Cermin `setPhotoUrl` (ship review #41): memakai
+     * `setUser({ ...user })` menyebarkan snapshot closure yang bisa usang
+     * saat upload/hapus tanda tangan selesai setelah save profil.
+     */
+    setSignatureUrl(state, action: PayloadAction<string | null>) {
+      if (state.user) state.user.signature_url = action.payload;
+    },
     /** Bersihkan sesi: token, user, error, status — dipakai logout & 401. */
     clearToken(state) {
       state.token = null;
@@ -276,7 +285,7 @@ const slice = createSlice({
   },
 });
 
-export const { setToken, setUser, setPhotoUrl, clearToken } = slice.actions;
+export const { setToken, setUser, setPhotoUrl, setSignatureUrl, clearToken } = slice.actions;
 export const authReducer = slice.reducer;
 
 // ── Selectors ───────────────────────────────────────────────────────

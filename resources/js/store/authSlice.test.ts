@@ -29,6 +29,7 @@ import {
   setUser,
   clearToken,
   login,
+  setSignatureUrl,
   logout,
   fetchMe,
   changePassword,
@@ -89,6 +90,26 @@ describe("authSlice — reducers", () => {
     expect(state.user).toBeNull();
     expect(state.error).toBeNull();
     expect(state.status).toBe("idle");
+  });
+
+  it("setSignatureUrl menggabungkan signature_url ke user terkini tanpa menimpa field lain", () => {
+    const current = { ...user, phone: "081398765432", rank: "Penata Muda" };
+    const state = authReducer(authReducer(undefined, setUser(current)), setSignatureUrl("/api/signatures/1"));
+
+    expect(state.user).toEqual({ ...current, signature_url: "/api/signatures/1" });
+  });
+
+  it("setSignatureUrl null menghapus signature_url tanpa mengubah field lain", () => {
+    const current = { ...user, signature_url: "/api/signatures/1", rank: "Penata Muda" };
+    const state = authReducer(authReducer(undefined, setUser(current)), setSignatureUrl(null));
+
+    expect(state.user).toEqual({ ...current, signature_url: null });
+  });
+
+  it("setSignatureUrl tidak melakukan apa-apa saat user masih null", () => {
+    const state = authReducer(seeded(), setSignatureUrl("/api/signatures/1"));
+
+    expect(state.user).toBeNull();
   });
 });
 

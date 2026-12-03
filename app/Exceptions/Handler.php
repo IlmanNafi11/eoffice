@@ -5,6 +5,7 @@ namespace App\Exceptions;
 use App\Support\Http\ApiResponse;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Auth\AuthenticationException;
+use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Foundation\Exceptions\Handler as ExceptionHandler;
 use Illuminate\Http\Exceptions\ThrottleRequestsException;
@@ -86,6 +87,10 @@ class Handler extends ExceptionHandler
             $e instanceof NotFoundHttpException => 404,
             $e instanceof ThrottleRequestsException => 429,
             $e instanceof MethodNotAllowedHttpException => 405,
+            // A per-user media lock held longer than the block window is
+            // contention, not a server fault: answer 409 so a slow peer
+            // reads as "try again", never as a 500 (ship review #41).
+            $e instanceof LockTimeoutException => 409,
             $e instanceof HttpExceptionInterface => $e->getStatusCode(),
             // InvalidArgumentException is a programmer/server error. Domain
             // input failures use ValidationException (field-scoped) instead;
@@ -106,6 +111,7 @@ class Handler extends ExceptionHandler
             $e instanceof NotFoundHttpException => 'Data tidak ditemukan.',
             $e instanceof ThrottleRequestsException => 'Terlalu banyak permintaan. Coba lagi nanti.',
             $e instanceof MethodNotAllowedHttpException => 'Metode tidak diizinkan.',
+            $e instanceof LockTimeoutException => 'Sedang ada proses lain pada tanda tangan Anda. Coba beberapa saat lagi.',
             $e instanceof HttpExceptionInterface => 'Permintaan tidak dapat diproses.',
             default => 'Terjadi kesalahan pada server.',
         };

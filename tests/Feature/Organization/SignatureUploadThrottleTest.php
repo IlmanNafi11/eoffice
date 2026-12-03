@@ -51,11 +51,20 @@ class SignatureUploadThrottleTest extends TestCase
 
     public function test_upload_does_not_drain_the_shared_api_bucket(): void
     {
+        // Fill the dedicated 10/min signature bucket, then prove the 11th
+        // upload is throttled. Under the pre-change wiring — signature
+        // uploads on the shared `api` bucket — the 11th upload would NOT be
+        // throttled (only 11/60 hits), so this test fails there.
         for ($i = 0; $i < 10; $i++) {
-            $this->postJson('/api/profile/signature', [
+            $res = $this->postJson('/api/profile/signature', [
                 'signature' => UploadedFile::fake()->image('sig.png', 300, 100),
             ]);
+            $this->assertNotSame(429, $res->status(), "upload {$i} must not be throttled");
         }
+
+        $this->postJson('/api/profile/signature', [
+            'signature' => UploadedFile::fake()->image('sig.png', 300, 100),
+        ])->assertStatus(429);
 
         // A request to another endpoint must not see the shared 60/min bucket
         // drained by the uploads above.

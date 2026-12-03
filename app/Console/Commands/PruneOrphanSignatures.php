@@ -1,0 +1,89 @@
+<?php
+
+namespace App\Console\Commands;
+
+use App\Models\User;
+use Illuminate\Console\Command;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Storage;
+
+/**
+ * Removes private signature files that no user row references.
+ *
+ * Signature names are unique per upload (`signatures/{id}-{uniqid}.png`), so
+ * an abandoned write — a crash between DB commit and old-file cleanup, or a
+ * delete racing a re-upload — becomes a permanent orphan (ship review #41:
+ * the fixed-name scheme was self-cleaning, the unique-name scheme is not).
+ *
+ * Only files matching the upload naming scheme are considered, and files
+ * written in the last minute are skipped: uploads write bytes before the DB
+ * transaction commits, so a concurrent prune must not delete a pending
+ * signature (same rule as `profile-photos:prune`).
+ */
+class PruneOrphanSignatures extends Command
+{
+    protected $signature = 'signatures:prune {--dry-run : Laporan berkas yatim tanpa menghapus}';
+
+    protected $description = 'Delete unreferenced private signature files';
+
+    private const GRACE_SECONDS = 60;
+
+    public function handle(): int
+    {
+        $disk = Storage::disk('local');
+        $dryRun = (bool) $this->option('dry-run');
+        $cutoff = time() - self::GRACE_SECONDS;
+
+        // Trashed users still own their blob: a restore must not lose the
+        // signature, and the row is the reference — same rule as photos.
+        $referenced = User::query()
+            ->withTrashed()
+            ->whereNotNull('signature_path')
+            ->pluck('signature_path')
+            ->flip();
+
+        $candidates = [];
+        foreach ($disk->allFiles('signatures') as $path) {
+            if ($referenced->has($path)) {
+                continue;
+            }
+
+            // Unique-name scheme only; a legacy `signatures/{id}.png` row not
+            // in the reference set is left alone rather than guessed at.
+            if (! preg_match('#^signatures/\d+-[A-Za-z0-9]+\.png$#', $path)) {
+                continue;
+            }
+
+            if ($disk->lastModified($path) > $cutoff) {
+                continue;
+            }
+
+            $candidates[] = $path;
+        }
+
+        $deleted = 0;
+        foreach ($candidates as $path) {
+            if ($dryRun) {
+                $deleted++;
+
+                continue;
+            }
+
+            if (! $disk->delete($path)) {
+                Log::warning('signatures.prune.unremovable_file', [
+                    'path' => addcslashes($path, "\0..\37\\"),
+                ]);
+
+                continue;
+            }
+
+            $deleted++;
+        }
+
+        Log::info('signatures.prune.completed', ['deleted' => $deleted, 'dry_run' => $dryRun]);
+        $verb = $dryRun ? 'akan dihapus' : 'dihapus';
+        $this->info("{$deleted} berkas tanda tangan yatim {$verb}.");
+
+        return Command::SUCCESS;
+    }
+}

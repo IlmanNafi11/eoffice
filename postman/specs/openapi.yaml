@@ -3619,6 +3619,26 @@ paths:
                     nullable: true
                     example: null
         "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403":
+          description: Forbidden — account inactive or password change required (password.changed middleware)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                message: Password harus diubah sebelum mengakses fitur ini.
+        "409":
+          description: Conflict — another signature upload/delete is still in progress for this user
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                message: Sedang ada proses lain pada tanda tangan Anda. Coba beberapa saat lagi.
+        "429":
+          description: Too many requests (shared 60/min api bucket)
   /api/profile/photo:
     post:
       tags: [Profile]
@@ -3691,6 +3711,17 @@ paths:
                     nullable: true
                     example: null
         "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403":
+          description: Forbidden — account inactive or password change required (password.changed middleware)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                message: Password harus diubah sebelum mengakses fitur ini.
+        "429":
+          description: Too many requests (shared 60/min api bucket)
   /api/profile-photos/{user}:
     get:
       tags: [Profile]

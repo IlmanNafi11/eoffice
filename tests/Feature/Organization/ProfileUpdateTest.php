@@ -141,6 +141,13 @@ class ProfileUpdateTest extends TestCase
         $res->assertStatus(422);
     }
 
+    public function test_rank_longer_than_255_characters_answers_422(): void
+    {
+        $res = $this->putProfile(['rank' => str_repeat('A', 256)]);
+
+        $res->assertStatus(422)->assertJsonValidationErrors('rank');
+    }
+
     public function test_admin_is_rejected_too_position_is_admin_endpoint_only(): void
     {
         // The restriction is endpoint-level, not role-level: jabatan is only

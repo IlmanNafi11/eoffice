@@ -225,7 +225,8 @@ describe("UsersPage — permission gates (sintetik, bukan role)", () => {
     await waitFor(() => expect(screen.getByText("Dewi Lestari")).toBeTruthy());
 
     expect(screen.getByTestId("user-actions-12")).toBeTruthy();
-    await userEvent.setup().click(screen.getByTestId("user-actions-12"));
+    const u = userEvent.setup();
+    await u.click(screen.getByTestId("user-actions-12"));
     expect(await screen.findByTestId("edit-user-12")).toBeTruthy();
     expect(screen.queryByTestId("delete-user-12")).toBeNull();
   });
@@ -235,7 +236,8 @@ describe("UsersPage — permission gates (sintetik, bukan role)", () => {
     await waitFor(() => expect(screen.getByText("Dewi Lestari")).toBeTruthy());
 
     expect(screen.getByTestId("user-actions-12")).toBeTruthy();
-    await userEvent.setup().click(screen.getByTestId("user-actions-12"));
+    const u = userEvent.setup();
+    await u.click(screen.getByTestId("user-actions-12"));
     expect(await screen.findByTestId("delete-user-12")).toBeTruthy();
     expect(screen.queryByTestId("edit-user-12")).toBeNull();
   });

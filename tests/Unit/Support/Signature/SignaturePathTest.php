@@ -65,4 +65,31 @@ class SignaturePathTest extends TestCase
     {
         $this->assertFalse(SignaturePath::scoped('../signatures/1.png'));
     }
+
+    public function test_owned_accepts_the_owners_unique_filename(): void
+    {
+        $relative = 'signatures/7-'.uniqid('', true).'.png';
+        Storage::disk('local')->put($relative, 'x');
+
+        $this->assertTrue(SignaturePath::owned(7, $relative));
+    }
+
+    public function test_owned_rejects_another_users_file(): void
+    {
+        $relative = 'signatures/999-victim.png';
+        Storage::disk('local')->put($relative, 'x');
+
+        $this->assertFalse(SignaturePath::owned(7, $relative));
+    }
+
+    public function test_owned_rejects_a_filename_without_the_owner_prefix(): void
+    {
+        // Only `signatures/{id}-{uniqid}.png` names the owner: a row like
+        // `signatures/7.png` (or another id's file) must not be erasable by
+        // user 7's delete.
+        $relative = 'signatures/7.png';
+        Storage::disk('local')->put($relative, 'x');
+
+        $this->assertFalse(SignaturePath::owned(7, $relative));
+    }
 }

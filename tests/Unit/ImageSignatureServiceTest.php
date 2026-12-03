@@ -56,7 +56,6 @@ class ImageSignatureServiceTest extends TestCase
         $this->assertStringEndsWith('.png', $path);
     }
 
-
     public function test_can_resolve_from_interface_binding(): void
     {
         $resolved = app(SignatureServiceInterface::class);

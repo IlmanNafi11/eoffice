@@ -99,6 +99,22 @@ class SignatureDeletionTest extends TestCase
         Storage::disk('local')->assertExists('signatures/keep.png');
     }
 
+    public function test_never_unlinks_another_users_signature_file(): void
+    {
+        // A tampered row naming a file owned by a different user must be
+        // quarantined like any other unscoped pointer: the delete endpoint
+        // may only erase the actor's own signature files.
+        Storage::fake('local');
+        Storage::disk('local')->put('signatures/999-victim.png', 'other-user-bytes');
+        $this->user->update(['signature_path' => 'signatures/999-victim.png']);
+
+        $res = $this->deleteSignature();
+
+        $res->assertOk()->assertJsonPath('data.signature_url', null);
+        $this->assertNull($this->user->fresh()->signature_path);
+        Storage::disk('local')->assertExists('signatures/999-victim.png');
+    }
+
     public function test_unauthenticated_401(): void
     {
         $this->deleteJson('/api/profile/signature')->assertUnauthorized();
@@ -162,19 +178,26 @@ class SignatureDeletionTest extends TestCase
     public function test_upload_writes_a_unique_path_and_removes_the_previous_file(): void
     {
         Storage::fake('local');
-        $old = "signatures/{$this->user->id}-old.png";
-        Storage::disk('local')->put($old, 'old-bytes');
-        $this->user->update(['signature_path' => $old]);
         $this->actingAs(Sanctum::actingAs($this->user));
 
-        $res = $this->postJson('/api/profile/signature', [
+        // Two consecutive uploads: the second path must differ from the first
+        // (unique-per-upload naming). Under the pre-change fixed-name scheme
+        // (`signatures/{id}.png`) both paths are identical, so this fails.
+        $this->postJson('/api/profile/signature', [
             'signature' => UploadedFile::fake()->image('sig.png', 300, 100),
-        ]);
+        ])->assertOk();
+        $first = $this->user->fresh()->signature_path;
+        Storage::disk('local')->assertExists($first);
 
-        $res->assertOk();
-        $new = $this->user->fresh()->signature_path;
-        $this->assertNotSame($old, $new);
-        Storage::disk('local')->assertExists($new);
-        Storage::disk('local')->assertMissing($old);
+        $this->postJson('/api/profile/signature', [
+            'signature' => UploadedFile::fake()->image('sig.png', 300, 100),
+        ])->assertOk();
+        $second = $this->user->fresh()->signature_path;
+
+        $this->assertNotSame($first, $second);
+        Storage::disk('local')->assertExists($second);
+        Storage::disk('local')->assertMissing($first);
+        // No orphan: the upload dir holds exactly the live pointer target.
+        $this->assertSame([$second], Storage::disk('local')->files('signatures'));
     }
 }
