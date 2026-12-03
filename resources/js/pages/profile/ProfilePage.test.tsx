@@ -327,6 +327,56 @@ describe("ProfilePage — upload tanda tangan", () => {
     expect(await screen.findByText(/belum ada tanda tangan/i)).toBeTruthy();
   });
 
+  it("mengabaikan unggahan tanda tangan kedua saat unggahan pertama masih pending", async () => {
+    const gate = Promise.withResolvers<unknown>();
+    mockedUpload.mockImplementationOnce(() => gate.promise);
+    renderProfile();
+
+    const file = new File(["png-bytes"], "ttd.png", { type: "image/png" });
+    await userEvent.upload(signatureInput(), file);
+    await waitFor(() => expect(mockedUpload).toHaveBeenCalledTimes(1));
+
+    // Input dinonaktifkan selama request pertama berjalan.
+    expect(signatureInput().disabled).toBe(true);
+
+    // userEvent.upload() berhenti lebih awal pada input disabled, jadi
+    // fireEvent.change mengirim change event langsung ke handler untuk
+    // benar-benar menguji guard `uploading` (ship review #31/#41).
+    fireEvent.change(signatureInput(), { target: { files: [file] } });
+    expect(mockedUpload).toHaveBeenCalledTimes(1);
+
+    gate.resolve({ signature_url: "/api/signatures/1", message: "ok" });
+    await waitFor(() => expect(signatureInput().disabled).toBe(false));
+  });
+
+  it("hapus tanda tangan yang selesai setelah unggahan baru tidak menimpa pointer baru", async () => {
+    // Page-level mirror of the reducer invariant (H1): the delete's response
+    // lands after a newer upload committed. Because the delete dispatches
+    // only `signature_url`, the newer pointer must win — never the stale
+    // delete result parser.
+    const upload = Promise.withResolvers<unknown>();
+    const remove = Promise.withResolvers<unknown>();
+    mockedUpload.mockImplementationOnce(() => upload.promise);
+    mockedDeleteSignature.mockImplementationOnce(() => remove.promise);
+    const store = renderProfile();
+    store.dispatch(setUser({ ...user, signature_url: "/api/signatures/1" }));
+
+    // Delete in-flight (pointer masih lama saat request dikirim).
+    await userEvent.click(await screen.findByTestId("profile-signature-delete"));
+    await waitFor(() => expect(mockedDeleteSignature).toHaveBeenCalledTimes(1));
+
+    remove.resolve({ signature_url: null, message: "Tanda tangan berhasil dihapus." });
+    await waitFor(() => expect(store.getState().auth.user?.signature_url).toBeNull());
+
+    // A newer upload commits afterwards: its pointer must be the final state.
+    await userEvent.upload(signatureInput(), new File(["png"], "new.png", { type: "image/png" }));
+    await waitFor(() => expect(mockedUpload).toHaveBeenCalledTimes(1));
+    upload.resolve({ signature_url: "/api/signatures/2", message: "ok" });
+    await waitFor(() =>
+      expect(store.getState().auth.user?.signature_url).toBe("/api/signatures/2"),
+    );
+  });
+
   it("upload 422 menampilkan error field signature dan mereset input", async () => {
     mockedUpload.mockRejectedValueOnce(
       new ApiError("validation", "Gagal validasi.", {
