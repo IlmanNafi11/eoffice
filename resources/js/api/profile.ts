@@ -50,6 +50,15 @@ export async function uploadSignature(signature: FormData): Promise<Messaged<Sig
 }
 
 /**
+ * DELETE /profile/signature — idempoten. Backend selalu mengembalikan
+ * `{ signature_url: null }` (bukan `data: null`) meski tanda tangan sudah terhapus.
+ */
+export async function deleteSignature(): Promise<Messaged<{ signature_url: null }>> {
+  const res = await api.del<{ signature_url: null }>("/profile/signature");
+  return { ...requireData(res.data, "profile/signature"), message: res.message ?? "" };
+}
+
+/**
  * Ambil bytes tanda tangan lewat client ber-otorisasi, lalu jadikan object URL.
  *
  * `signature_url` menunjuk `/api/signatures/{user}` yang wajib bearer token.

@@ -5,7 +5,7 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { AxiosError, AxiosHeaders } from "axios";
 import type { AxiosResponse, InternalAxiosRequestConfig } from "axios";
-import { updateProfile, uploadSignature, fetchSignatureObjectUrl, uploadProfilePhoto, deleteProfilePhoto } from "@/api/profile";
+import { updateProfile, uploadSignature, fetchSignatureObjectUrl, uploadProfilePhoto, deleteProfilePhoto, deleteSignature } from "@/api/profile";
 import { httpClient, setAuthToken } from "@/api/client";
 import type { AuthUser } from "@/api/types";
 
@@ -225,5 +225,25 @@ describe("api/profile — kontrak foto profil (ship#28 L2/L3)", () => {
 
     expect(uploaded).toBe("/api/profile-photos/1");
     expect(deleted).toBeNull();
+  });
+});
+
+describe("api/profile — hapus tanda tangan (self-service)", () => {
+  it("deleteSignature memanggil DELETE /profile/signature dan unwrap {signature_url: null} + message", async () => {
+    setAuthToken("tok-signature");
+    ok({ success: true, data: { signature_url: null }, message: "Tanda tangan berhasil dihapus." });
+
+    const deleted = await deleteSignature();
+
+    expect(requests[0]?.method).toBe("delete");
+    expect(requests[0]?.url).toBe("/profile/signature");
+    expect(requests[0]?.headers.get("authorization")).toBe("Bearer tok-signature");
+    expect(deleted).toEqual({ signature_url: null, message: "Tanda tangan berhasil dihapus." });
+  });
+
+  it("deleteSignature dengan envelope tanpa data → gagal-nyata (requireData)", async () => {
+    ok({ success: true, message: "Tanda tangan berhasil dihapus.", data: null });
+
+    await expect(deleteSignature()).rejects.toThrow(/tidak berisi data/);
   });
 });
