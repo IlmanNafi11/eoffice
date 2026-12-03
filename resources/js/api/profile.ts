@@ -57,4 +57,3 @@ export async function deleteSignature(): Promise<Messaged<{ signature_url: null 
   const res = await api.del<{ signature_url: null }>("/profile/signature");
   return { ...requireData(res.data, "profile/signature"), message: res.message ?? "" };
 }
-

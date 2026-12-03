@@ -11,8 +11,10 @@ Rilis internal dibatasi oleh modul; lihat `SPEC-*.md` untuk kontrak tiap modul.
   decode, dan sisa kegagalan decode dipetakan 422 — bukan 500 (menutup loop
   amplifikasi CPU via unggahan malformed berulang).
 - Nama file unik memakai `Str::random(12)` (bukan `uniqid()`), lock per-user
-  `signature:{id}` naik ke TTL 30s (di atas runtime normalize, lock tidak
-  mati di tengah decode), dan pesan 409 `LockTimeoutException` dibuat generik
+  `signature:{id}` naik ke TTL 30s — melebihi runtime decode yang dibatasi
+  budget `PdfImage::maxDecodedPixels()` (16M px), dan bila lock tetap kedalu-
+  warsa degradasinya aman: nama unik menjaga bytes, sisa kasusnya orphan yang
+  diambil prune harian. Pesan 409 `LockTimeoutException` dibuat generik
   ("pada data Anda") karena lock yang sama dipakai unggah foto.
 - `SignaturePath::owned()` menerima nama legacy `signatures/{id}.png` (pra-
   v6.18.0): unggah berikutnya membersihkan file lama, dan `signatures:prune`
