@@ -40,6 +40,22 @@ class PrivateMediaPath
     }
 
     /**
+     * True when the relative path is contained AND names the given directory
+     * by prefix. Shape-only: it performs no filesystem I/O and says nothing
+     * about existence or symlinks — callers that destroy bytes add
+     * {@see self::scoped()} on top (realpath containment), and callers that
+     * only need a "may not exist yet" absolute path use it as the sole gate
+     * before {@see Storage::path()}. One copy of the prefix predicate, so
+     * the resolvers cannot drift from each other on the next hardening pass.
+     */
+    public static function inDirectory(?string $relative, string $directory): bool
+    {
+        return $relative !== null
+            && SignaturePath::contained($relative)
+            && str_starts_with($relative, rtrim($directory, '/').'/');
+    }
+
+    /**
      * Absolute path for a row written before the private-disk cutover.
      *
      * The private disk is authoritative; the public disk is consulted only so
@@ -127,8 +143,7 @@ class PrivateMediaPath
      */
     public static function scoped(string $relative, string $directory): bool
     {
-        if (! SignaturePath::contained($relative)
-            || ! str_starts_with($relative, rtrim($directory, '/').'/')) {
+        if (! self::inDirectory($relative, $directory)) {
             return false;
         }
 
@@ -155,8 +170,7 @@ class PrivateMediaPath
      */
     public static function scopedExistingAny(string $relative, string $directory): bool
     {
-        if (! SignaturePath::contained($relative)
-            || ! str_starts_with($relative, rtrim($directory, '/').'/')) {
+        if (! self::inDirectory($relative, $directory)) {
             return false;
         }
 

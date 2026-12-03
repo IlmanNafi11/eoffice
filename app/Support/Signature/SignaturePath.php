@@ -56,13 +56,13 @@ class SignaturePath
      *
      * Prefix check, not the full {@see self::scoped()}: resolve() keeps its
      * "may not exist yet" contract (callers do their own is_file), and
-     * scoped() demands an existing file.
+     * scoped() demands an existing file. The prefix predicate itself is
+     * {@see PrivateMediaPath::inDirectory()} — one shared copy, not a fourth
+     * inline reimplementation.
      */
     public static function resolve(?string $relative): string
     {
-        if ($relative === null
-            || ! self::contained($relative)
-            || ! str_starts_with($relative, self::DIRECTORY.'/')) {
+        if (! PrivateMediaPath::inDirectory($relative, self::DIRECTORY)) {
             return '';
         }
 
