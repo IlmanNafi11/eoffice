@@ -110,39 +110,38 @@ function signatureInput(): HTMLInputElement {
 }
 
 describe("ProfilePage — save profil", () => {
-  it("mengirim PUT /profile dengan field terisi; sukses menyegarkan user", async () => {
-    mockedUpdate.mockResolvedValueOnce({ ...user, position: "Analis Sistem" });
+  it("mengirim PUT /profile hanya phone/rank; sukses menyegarkan user", async () => {
+    mockedUpdate.mockResolvedValueOnce({ ...user, rank: "Penata Muda" });
     const store = renderProfile();
 
-    await userEvent.clear(screen.getByLabelText(/jabatan/i));
-    await userEvent.type(screen.getByLabelText(/jabatan/i), "Analis Sistem");
+    await userEvent.clear(screen.getByLabelText(/pangkat/i));
+    await userEvent.type(screen.getByLabelText(/pangkat/i), "Penata Muda");
     await userEvent.click(screen.getByTestId("profile-save"));
 
     await waitFor(() => expect(mockedUpdate).toHaveBeenCalledTimes(1));
-    expect(mockedUpdate).toHaveBeenCalledWith(
-      expect.objectContaining({
-        phone: "081234567890",
-        position: "Analis Sistem",
-        rank: "Pengatur Muda",
-      }),
-    );
-    // setUser menyegarkan state store → header/sidebar membaca posisi baru.
-    expect(store.getState().auth.user?.position).toBe("Analis Sistem");
+    // Jabatan admin-only sejak v6.18.0: payload TIDAK boleh punya `position`.
+    const payload = mockedUpdate.mock.calls[0]?.[0] as Record<string, unknown>;
+    expect(payload).not.toHaveProperty("position");
+    expect(payload).toEqual({
+      phone: "081234567890",
+      rank: "Penata Muda",
+    });
+    // setUser menyegarkan state store → header/sidebar membaca rank baru.
+    expect(store.getState().auth.user?.rank).toBe("Penata Muda");
   });
 
   it("mengirim field kosong sebagai null (bukan string kosong)", async () => {
-    mockedUpdate.mockResolvedValueOnce({ ...user, phone: null, position: null, rank: null });
+    mockedUpdate.mockResolvedValueOnce({ ...user, phone: null, rank: null });
     renderProfile();
 
     await userEvent.clear(screen.getByLabelText(/telepon/i));
-    await userEvent.clear(screen.getByLabelText(/jabatan/i));
     await userEvent.clear(screen.getByLabelText(/pangkat/i));
     await userEvent.click(screen.getByTestId("profile-save"));
 
     await waitFor(() => expect(mockedUpdate).toHaveBeenCalledTimes(1));
-    expect(mockedUpdate).toHaveBeenCalledWith(
-      expect.objectContaining({ phone: null, position: null, rank: null }),
-    );
+    const payload = mockedUpdate.mock.calls[0]?.[0] as Record<string, unknown>;
+    expect(payload).not.toHaveProperty("position");
+    expect(payload).toEqual({ phone: null, rank: null });
   });
 
   it("menampilkan error 422 per-field tanpa menimpa user", async () => {

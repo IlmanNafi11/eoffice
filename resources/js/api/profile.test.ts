@@ -66,17 +66,16 @@ beforeEach(() => {
 const ok = (body: unknown) => queue.push({ status: 200, body });
 
 describe("api/profile — endpoint & multipart (frontend-phase1)", () => {
-  it("updateProfile PUT /profile mengirim field yang diberikan", async () => {
+  it("updateProfile PUT /profile mengirim field yang diberikan (tanpa position)", async () => {
     ok({ success: true, data: { ...profile, phone: "081298765432" }, message: "Profil berhasil diperbarui." });
 
-    const result = await updateProfile({ phone: "081298765432", rank: "Penata Muda", position: "Analis Sistem Informasi" });
+    const result = await updateProfile({ phone: "081298765432", rank: "Penata Muda" });
 
     expect(requests[0]?.method).toBe("put");
     expect(requests[0]?.url).toBe("/profile");
     expect(requests[0]?.body).toEqual({
       phone: "081298765432",
       rank: "Penata Muda",
-      position: "Analis Sistem Informasi",
     });
     expect(result.phone).toBe("081298765432");
   });
@@ -146,12 +145,10 @@ describe("api/profile — endpoint & multipart (frontend-phase1)", () => {
     ok({ success: true, message: "Profil berhasil diperbarui.", data: null });
 
     await expect(
-      updateProfile({ phone: "081234567890", position: null, rank: null }),
+      updateProfile({ phone: "081234567890", rank: null }),
     ).rejects.toThrow(/tidak berisi data/);
   });
 });
-
-
 
 describe("api/profile — mutasi meneruskan message envelope (T4)", () => {
   it("updateProfile menyertakan message server", async () => {

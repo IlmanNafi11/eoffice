@@ -69,10 +69,13 @@ export interface AuthUser {
  */
 export type ProfileData = AuthUser;
 
-/** `#/components/schemas/UpdateProfileRequest` — field boleh null untuk mengosongkan. */
+/**
+ * `#/components/schemas/UpdateProfileRequest` — sejak v6.18.0 jabatan
+ * (`position`) admin-only: endpoint hanya menerima `phone` dan `rank`;
+ * field boleh null untuk mengosongkan.
+ */
 export interface UpdateProfileRequest {
   phone?: string | null;
-  position?: string | null;
   rank?: string | null;
 }
 

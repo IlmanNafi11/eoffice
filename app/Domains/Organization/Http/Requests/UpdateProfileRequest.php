@@ -11,11 +11,15 @@ class UpdateProfileRequest extends FormRequest
         return true;
     }
 
+    /**
+     * Self-service profile update: only `phone` and `rank`. `position`
+     * (jabatan) is admin-only since v6.18.0 — the controller refuses it
+     * explicitly instead of silently ignoring it.
+     */
     public function rules(): array
     {
         return [
             'phone' => ['nullable', 'string', 'max:20'],
-            'position' => ['nullable', 'string', 'max:255'],
             'rank' => ['nullable', 'string', 'max:255'],
         ];
     }

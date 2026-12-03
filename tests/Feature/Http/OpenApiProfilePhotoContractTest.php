@@ -14,9 +14,30 @@ class OpenApiProfilePhotoContractTest extends TestCase
         return Yaml::parseFile(self::SPEC);
     }
 
-    public function test_spec_version_is_6_17_8(): void
+    public function test_spec_version_is_6_18_0(): void
     {
-        $this->assertSame('6.17.8', $this->spec()['info']['version']);
+        $this->assertSame('6.18.0', $this->spec()['info']['version']);
+    }
+
+    public function test_update_profile_request_schema_has_no_position(): void
+    {
+        $schema = $this->spec()['components']['schemas']['UpdateProfileRequest'];
+
+        $this->assertArrayNotHasKey('position', $schema['properties']);
+        $this->assertArrayNotHasKey('position', $schema['example']);
+        $this->assertSame(['phone', 'rank'], array_keys($schema['properties']));
+    }
+
+    public function test_update_profile_documents_position_rejection(): void
+    {
+        $responses = $this->spec()['paths']['/api/profile']['put']['responses'];
+
+        $this->assertArrayHasKey('422', $responses);
+        $rejected = $responses['422']['content']['application/json']['examples']['position_rejected'];
+        $this->assertSame(
+            'Jabatan diatur oleh admin dan tidak dapat diubah mandiri.',
+            $rejected['value']['message']
+        );
     }
 
     public function test_delete_photo_response_declares_nullable_photo_url(): void

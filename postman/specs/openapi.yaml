@@ -1,8 +1,19 @@
 openapi: 3.0.3
 info:
   title: Intern Kominfo API
-  version: 6.17.8
+  version: 6.18.0
   description: |
+    **v6.18.0 — profil self-service: jabatan admin-only (breaking removal):**
+    - `PUT /api/profile` no longer accepts `position` (jabatan). The field is
+      now admin-only (`PUT /api/admin/users/{user}`); a request that carries
+      `position` — a string or an explicit `null` — answers `422` with
+      "Jabatan diatur oleh admin dan tidak dapat diubah mandiri." Request
+      payloads with only `phone`/`rank` are unchanged.
+    - `#/components/schemas/UpdateProfileRequest` drops the `position`
+      property. Any client still sending it is a stale client and must drop
+      the key; the rejection is explicit rather than a silent ignore so the
+      regression is visible at the first request.
+
     **v6.17.8 — monitoring payload narrowing + reminder date bound (ship review #39):**
     - `GET /api/admin/wfh/monitoring` no longer returns the `not_checked_in`
       user array. The board renders only the `stats.not_checked_in` count, so
@@ -578,11 +589,6 @@ components:
           maxLength: 20
           nullable: true
           example: "081298765432"
-        position:
-          type: string
-          maxLength: 255
-          nullable: true
-          example: Analis Sistem Informasi
         rank:
           type: string
           maxLength: 255
@@ -590,7 +596,6 @@ components:
           example: Penata Muda
       example:
         phone: "081298765432"
-        position: Analis Sistem Informasi
         rank: Penata Muda
     SignatureUploadResponse:
       type: object
@@ -3478,7 +3483,6 @@ paths:
               $ref: "#/components/schemas/UpdateProfileRequest"
             example:
               phone: "081298765432"
-              position: Analis Sistem Informasi
               rank: Penata Muda
       responses:
         "200":
@@ -3527,9 +3531,20 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
-              example:
-                success: false
-                message: "The phone must not be greater than 20 characters."
+              examples:
+                validation:
+                  summary: field-level validation failure
+                  value:
+                    success: false
+                    message: Data yang diberikan tidak valid.
+                    errors:
+                      phone:
+                        - The phone must not be greater than 20 characters.
+                position_rejected:
+                  summary: jabatan is admin-only
+                  value:
+                    success: false
+                    message: Jabatan diatur oleh admin dan tidak dapat diubah mandiri.
   /api/profile/signature:
     post:
       tags: [Profile]

@@ -127,14 +127,13 @@ describe("api/types — contract dari openapi.yaml (Phase 1 / Tipe API)", () => 
     expect(res.data?.user.name).toBe("Budi Santoso");
   });
 
-  it("UpdateProfileRequest hanya phone/position/rank, boleh null", () => {
+  it("UpdateProfileRequest hanya phone/rank sejak v6.18.0 (position admin-only), boleh null", () => {
     const req: UpdateProfileRequest = {
       phone: "081298765432",
-      position: "Analis Sistem Informasi",
       rank: "Penata Muda",
     };
     const partial: UpdateProfileRequest = { phone: null };
-    expect(Object.keys(req).sort()).toEqual(["phone", "position", "rank"]);
+    expect(Object.keys(req).sort()).toEqual(["phone", "rank"]);
     expect(partial.phone).toBeNull();
   });
 

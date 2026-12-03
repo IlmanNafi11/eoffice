@@ -3,7 +3,8 @@
  *
  * - GET /profile sudah tercakup oleh `fetchMe` saat shell mount; halaman ini
  *   menampilkan `user` dari Redux dan mengirim PUT /profile untuk field
- *   phone/position/rank. Sukses → `setUser` agar sidebar/header ikut segar.
+ *   phone/rank (jabatan admin-only sejak v6.18.0). Sukses → `setUser` agar
+ *   sidebar/header ikut segar.
  * - Upload foto profil & signature memakai `FormData` (multipart) via API
  *   profile; preview keduanya ber-otorisasi (bearer), bukan `<img src>` polos.
  * - Error 422 dari backend ditampilkan per-field via seam `toUiError` (T7b);
@@ -109,7 +110,6 @@ export function ProfilePage() {
     try {
       const result = await updateProfile({
         phone: phone.trim() === "" ? null : phone.trim(),
-        position: position.trim() === "" ? null : position.trim(),
         rank: rank.trim() === "" ? null : rank.trim(),
       });
       // `message` milik envelope toast — jangan bocor ke cache `auth.user`.

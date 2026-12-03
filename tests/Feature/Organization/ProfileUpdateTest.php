@@ -1,0 +1,148 @@
+<?php
+
+namespace Tests\Feature\Organization;
+
+use App\Models\Field;
+use App\Models\Team;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Testing\TestResponse;
+use Laravel\Sanctum\Sanctum;
+use Tests\TestCase;
+
+/**
+ * PUT /api/profile menyempit (profil self-service): jabatan (`position`)
+ * menjadi admin-only. Endpoint hanya menerima `phone` dan `rank`; `position`
+ * yang hadir pada payload — termasuk `null` eksplisit — ditolak dengan 422
+ * pesan domain dan TIDAK mengubah DB (stale client harus tahu kontraknya
+ * berubah, bukan diabaikan diam-diam).
+ */
+class ProfileUpdateTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private User $user;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->artisan('db:seed', ['--class' => 'RolePermissionSeeder']);
+
+        $field = Field::create(['name' => 'Bidang A']);
+        $team = Team::create(['field_id' => $field->id, 'name' => 'Tim A']);
+        $this->user = User::factory()->create([
+            'team_id' => $team->id,
+            'phone' => '08111111111',
+            'rank' => 'Pengatur Muda',
+            'position' => 'Staf Pelaksana',
+        ]);
+    }
+
+    private function putProfile(array $payload): TestResponse
+    {
+        return $this->actingAs(Sanctum::actingAs($this->user))
+            ->putJson('/api/profile', $payload);
+    }
+
+    public function test_valid_phone_and_rank_are_persisted(): void
+    {
+        $res = $this->putProfile([
+            'phone' => '081298765432',
+            'rank' => 'Penata Muda',
+        ]);
+
+        $res->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('message', 'Profil berhasil diperbarui.')
+            ->assertJsonPath('data.phone', '081298765432')
+            ->assertJsonPath('data.rank', 'Penata Muda');
+
+        $this->assertDatabaseHas('users', [
+            'id' => $this->user->id,
+            'phone' => '081298765432',
+            'rank' => 'Penata Muda',
+        ]);
+    }
+
+    public function test_null_phone_and_rank_clear_the_columns(): void
+    {
+        $res = $this->putProfile([
+            'phone' => null,
+            'rank' => null,
+        ]);
+
+        $res->assertOk();
+
+        $this->assertDatabaseHas('users', [
+            'id' => $this->user->id,
+            'phone' => null,
+            'rank' => null,
+        ]);
+    }
+
+    public function test_position_string_is_rejected_with_422_and_left_untouched(): void
+    {
+        $res = $this->putProfile([
+            'phone' => '081298765432',
+            'rank' => 'Penata Muda',
+            'position' => 'Analis Sistem Informasi',
+        ]);
+
+        $res->assertStatus(422)
+            ->assertJsonPath('success', false)
+            ->assertJsonPath('message', 'Jabatan diatur oleh admin dan tidak dapat diubah mandiri.');
+
+        $this->assertDatabaseHas('users', [
+            'id' => $this->user->id,
+            'phone' => '08111111111',
+            'rank' => 'Pengatur Muda',
+            'position' => 'Staf Pelaksana',
+        ]);
+    }
+
+    public function test_explicit_null_position_is_rejected_with_422(): void
+    {
+        $res = $this->putProfile([
+            'phone' => '081298765432',
+            'rank' => 'Penata Muda',
+            'position' => null,
+        ]);
+
+        $res->assertStatus(422)
+            ->assertJsonPath('message', 'Jabatan diatur oleh admin dan tidak dapat diubah mandiri.');
+
+        $this->assertDatabaseHas('users', [
+            'id' => $this->user->id,
+            'position' => 'Staf Pelaksana',
+        ]);
+    }
+
+    public function test_absent_position_does_not_block_the_update(): void
+    {
+        $res = $this->putProfile([
+            'phone' => '081298765432',
+            'rank' => 'Penata Muda',
+        ]);
+
+        $res->assertOk();
+
+        // Jabatan lama tetap utuh — hanya tidak bisa disentuh lewat endpoint ini.
+        $this->assertDatabaseHas('users', [
+            'id' => $this->user->id,
+            'phone' => '081298765432',
+            'position' => 'Staf Pelaksana',
+        ]);
+    }
+
+    public function test_phone_longer_than_20_characters_still_answers_422(): void
+    {
+        $res = $this->putProfile(['phone' => str_repeat('8', 21)]);
+
+        $res->assertStatus(422);
+    }
+
+    public function test_unauthenticated_request_is_rejected(): void
+    {
+        $this->putJson('/api/profile', ['phone' => '0812'])->assertUnauthorized();
+    }
+}

@@ -6,6 +6,7 @@ use App\Domains\Organization\Http\Requests\UpdateProfileRequest;
 use App\Domains\Organization\Http\Requests\UploadProfilePhotoRequest;
 use App\Domains\Organization\Http\Requests\UploadSignatureRequest;
 use App\Domains\Organization\Http\Resources\UserResource;
+use App\Exceptions\ApiException;
 use App\Support\Http\ApiResponse;
 use App\Support\ProfilePhoto\ProfilePhotoPath;
 use App\Support\ProfilePhoto\ProfilePhotoStore;
@@ -34,8 +35,15 @@ class ProfileController extends Controller
 
     public function update(UpdateProfileRequest $request): JsonResponse
     {
+        // Jabatan (position) adalah admin-only sejak v6.18.0. Tolak secara
+        // eksplisit (termasuk `null`) supaya stale client tahu kontraknya
+        // berubah, bukan diabaikan diam-diam.
+        if ($request->exists('position')) {
+            throw new ApiException('Jabatan diatur oleh admin dan tidak dapat diubah mandiri.', 422);
+        }
+
         $user = $request->user();
-        $user->update($request->only(['phone', 'position', 'rank']));
+        $user->update($request->only(['phone', 'rank']));
 
         $fresh = $user->fresh(['team.field', 'team.leader', 'roles.permissions', 'permissions']);
 
