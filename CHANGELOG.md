@@ -4,6 +4,34 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/en/1.1.0).
 Rilis internal dibatasi oleh modul; lihat `SPEC-*.md` untuk kontrak tiap modul.
 
 ## [Unreleased]
+### Fixed (full-stack, 2026-12-04 — closeout ship review #41)
+- Tanda tangan kini lulus guard integritas yang sama dengan foto profil:
+  dimensi header dicek dan pixel budget (`PdfImage::maxDecodedPixels()`)
+  ditolak di FormRequest, stream terpotong ditolak `ImageStructure` sebelum
+  decode, dan sisa kegagalan decode dipetakan 422 — bukan 500 (menutup loop
+  amplifikasi CPU via unggahan malformed berulang).
+- Nama file unik memakai `Str::random(12)` (bukan `uniqid()`), lock per-user
+  `signature:{id}` naik ke TTL 30s (di atas runtime normalize, lock tidak
+  mati di tengah decode), dan pesan 409 `LockTimeoutException` dibuat generik
+  ("pada data Anda") karena lock yang sama dipakai unggah foto.
+- `SignaturePath::owned()` menerima nama legacy `signatures/{id}.png` (pra-
+  v6.18.0): unggah berikutnya membersihkan file lama, dan `signatures:prune`
+  mengumpulkan legacy orphan tak-terreferensi — tidak ada lagi file yang
+  permanen tak-bisa-diprune.
+- Pointer dibaca DI DALAM lock pada delete: baca di luar lock bisa dinullkan
+  commit unggah yang balapan (client menerima URL yang langsung 404).
+- Path pada log karantina/kegagalan disanitasi `addcslashes`; asumsi
+  single-node lock `CACHE_DRIVER=file` didokumentasikan eksplisit.
+- ProfilePage: preview tanda tangan memakai hook `useAuthorizedImageObjectUrl`
+  (sama dengan foto) — menghapus mesin fetch manual yang tidak menegakkan
+  urutan resolusi (respons terlambat bisa menimpa preview lebih baru dan
+  merevoke blob baru); helper `fetchSignatureObjectUrl` dihapus karena tak
+  lagi dipakai.
+- OpenAPI: POST /api/profile/signature kini mendokumentasikan 403/409/429
+  (sebelumnya hanya DELETE) + contract test.
+- Bukti: PHPUnit 1363 passed / 4 pre-existing env failures
+  (`NumberFormatter`, workstation tanpa `ext-intl`) + Pint clean; Vitest
+  1111/1111; typecheck + build hijau.
 
 ### Fixed (full-stack, 2026-12-03 — closeout ship review #40)
 - `DELETE /api/profile/signature` menghapus file melalui guard `scoped`
@@ -12,7 +40,7 @@ Rilis internal dibatasi oleh modul; lihat `SPEC-*.md` untuk kontrak tiap modul.
   (konsisten dengan `deletePhoto`/`erasePrivateMedia`).
 - Jalur hapus vs unggah tanda tangan kini diserialisasi dengan lock
   per-user (`signature:{id}`), dan nama file tanda tangan dibuat unik per
-  unggah (`signatures/{id}-{uniqid}.png`) sehingga unggah baru tidak
+  unggah (`signatures/{id}-{token}.png`) sehingga unggah baru tidak
   mungkin terhapus oleh DELETE yang balapan; unggah gagal (DB) menghapus
   file barunya dan membiarkan pointer + file lama utuh.
 - `POST /api/profile/signature` mendapat bucket throttle khusus
