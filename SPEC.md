@@ -1,77 +1,97 @@
-# SPEC: Foto Profil + Evaluasi WebP (eoffice)
+# SPEC: Profil Self-Service & Aksi User Management (eoffice)
 
-> Modul: `profile-photo` dan `webp-evaluation`. **Catatan rotasi:** kembali
-> menjadi root `SPEC.md` pada 2026-11-30 saat initiative
-> `wfh-monitoring-dashboard` CLOSED dan SPEC-nya dipindah ke
-> `SPEC-wfh-monitoring-dashboard.md`. Isi di bawah tidak berubah.
+> Modul: `profile-self-service-and-user-actions`. **Catatan rotasi:** root
+> `SPEC.md` diambil alih pada 2026-12-03; spec initiative sebelumnya
+> (`profile-photo` + `webp-evaluation`) dipindah ke
+> `SPEC-profile-photo-and-webp.md`.
 >
 > Rujukan yang disetujui:
-> - `docs/superpowers/specs/2026-11-29-profile-photo-and-webp-research-design.md`
-> - `docs/superpowers/plans/2026-11-29-profile-photo-and-webp-research.md`
+> - `docs/superpowers/specs/2026-12-03-profile-self-service-and-user-actions-design.md`
+>   (design, approved 2026-12-03; builder check: "nothing important left")
+> - `docs/superpowers/plans/2026-12-03-profile-self-service-and-user-actions.md`
+>   (rencana TDD, 6 task)
 >
-> Status: **diimplementasikan sesuai rencana setelah spec ini disetujui.**
+> Status: **disetujui 2026-12-03 — menunggu pemilihan metode eksekusi
+> (subagent-driven vs native) sebelum implementasi.**
 
 ## Capability Map (Phase 0)
 
+Satu initiative, satu modul — permintaan tidak membundel kapabilitas yang
+dapat diuji terpisah (ketiga perubahan kontrak berbagi satu keputusan owner:
+field mana yang self-service vs admin-only, dan satu alur edit). Tidak perlu
+capability map terpisah.
+
 | Module id | Responsibility | Depends on |
 |---|---|---|
-| `profile-photo` | Foto profil opsional: unggah/ganti/hapus, penyimpanan privat, streaming ber-otorisasi, tampilan di profil dan dropdown user | — |
-| `webp-evaluation` | Riset terukur WebP vs format sumber pada fixture sintetis, menghasilkan rekomendasi APLIKASIKAN/JANGAN | — |
+| `profile-self-service-and-user-actions` | Halaman profil dibangun ulang sesuai frame Pencil "Profil Page" (one-sheet, view-then-edit), `PUT /profile` menyempit (jabatan admin-only), `DELETE /profile/signature` baru, kolom aksi Manajemen User berisi dropdown Perbarui/Hapus, kontrak OpenAPI v6.18.0 | `profile-photo` (CLOSED — pola media privat, avatar, object URL) |
 
-**Build order:** `profile-photo` → `webp-evaluation`. Keduanya tidak saling
-bergantung secara runtime; `webp-evaluation` hanya mengonsumsi konvensi
-penyimpanan dan `PdfImage` yang sudah ada. Fitur profil diprioritaskan karena
-merupakan kebutuhan utama owner; riset adalah input keputusan, bukan prasyarat
-untuk merilis foto profil.
+**Build order:** T1 kontrak `PUT /profile` → T2 `DELETE /profile/signature`
+→ T3 client API → T4 rebuild ProfilePage → T5 dropdown UsersPage → T6 gate
+penuh + closeout. Detail per task: plan TDD di rujukan di atas.
 
 ## Objective
 
-E Office belum mendukung foto profil pengguna. Owner ingin:
+E Office adalah sistem internal pelaporan WFH (absensi + kegiatan berbasis
+link, plus modul Paket Perubahan). Halaman profil hari ini menyimpang dari
+design Pencil yang disetujui, permukaan self-service-nya terlalu lebar
+(jabatan bisa diubah mandiri) sekaligus terlalu sempit (signature tidak bisa
+dihapus, admin tidak punya affordance update di daftar user).
 
-1. Setiap pengguna dapat mengatur foto profil secara opsional dari halaman
-   profil—mengunggah, mengganti, atau menghapusnya.
-2. Foto yang sudah diatur tampil pada dropdown menu user, dengan fallback
-   inisial bila foto tidak ada atau gagal dimuat.
-3. Gambar tetap privat dan dibaca lewat endpoint ber-otorisasi (bearer),
-   bukan URL statis `/storage/...`.
-4. Tersedia bukti terukur sebelum keputusan migrasi WebP diambil: ukuran,
-   biaya encode/decode, biaya render PDF, kualitas, alpha, dan kompatibilitas.
-5. Format tersimpan tidak diubah sebelum riset dan persetujuan terpisah.
+**Target users:** seluruh pengguna (staf, kepala tim, kepala bidang, admin)
+yang mengelola identitas akunnya; admin pemegang `user.update`/`user.delete`
+yang mengelola data user lain.
 
-**Target users:** staf/admin yang mengatur identitas visual akunnya; admin
-pemegang `user.manage` yang perlu melihat foto orang lain; pemelihara sistem
-yang memutuskan apakah migrasi format layak.
+**Owner decisions (tercatat saat brainstorming):**
+
+1. Nama TIDAK bisa diubah mandiri di halaman profil (dibatalkan owner).
+2. Jabatan admin-only — field berhenti jadi input, jadi teks statis.
+3. Alur edit = view-then-edit (opsi 1): semua baris teks; klik "Perbarui
+   Profil" mengubah HANYA Telepon dan Pangkat/Golongan jadi input; footer
+   berganti `[Simpan Perubahan] [Batal]`; Batal mengembalikan nilai server.
+4. Aksi Manajemen User memakai dropdown menu (konsisten dengan TeamsPage),
+   bukan tombol terpisah.
 
 **Success = semua kondisi ini benar:**
 
-1. `POST|DELETE /api/profile/photo` berfungsi; `GET /api/profile-photos/{user}`
-   hanya melayani self atau `user.manage` (403 untuk others, 404 bila file
-   tidak ada), dengan `Cache-Control: no-store`.
-2. `UserResource` mengirim `photo_url` hanya untuk self/`user.manage`; untuk
-   viewer lain nilainya `null`.
-3. Gambar diturunkan ke sisi terpanjang 256 px saat disimpan, format sumber
-   (JPEG/PNG/WebP) dan alpha dipertahankan; byte mentah tidak disimpan.
-4. `ProfilePage` punya kartu foto profil dengan preview, unggah, hapus, dan
-   error 422 per-field; `Header` menampilkan foto dengan fallback inisial;
-   object URL di-revoke pada perubahan/unmount.
-5. `postman/specs/openapi.yaml` versi `6.16.1` mendokumentasikan field dan
-   endpoint baru; `resources/js/api/types.ts` mengikuti kontrak itu.
-6. `WEBP-RESEARCH.md` memuat tabel pengukuran per kategori fixture dan
-   rekomendasi APLIKASIKAN atau JANGAN; `PERF-LEDGER.md` memuat ringkasannya.
-7. Gate penuh hijau: `php artisan test --compact`, `vendor/bin/pint --test`,
-   `npm test`, `npm run typecheck`, `npm run build`, dan smoke browser pada
-   alur unggah/hapus foto profil.
+1. `PUT /api/profile` hanya menerima `phone` dan `rank`; `position` yang
+   hadir (termasuk `null` eksplisit) menjawab 422 dengan pesan domain
+   bahasa Indonesia — bukan diabaikan diam-diam.
+2. `DELETE /api/profile/signature` idempoten: selalu 200
+   `{signature_url: null}`; pointer di-commit dulu, file di-unlink sesudah;
+   unlink hanya bila pointer masih null (race dengan re-upload tidak boleh
+   menghapus bytes baru); path tamper dilog, tidak pernah dihapus.
+3. ProfilePage tampil sebagai satu lembar sesuai frame `j31QGi`: header
+   identitas (avatar + nama + peran·tim + NIP kanan), daftar definisi
+   (Nama, NIP, Email, Tim, Telepon, Jabatan, Pangkat/Golongan; nilai kosong
+   = `—`), dua seksi media berdampingan (foto + tanda tangan, masing-masing
+   preview + unggah + hapus), footer aksi. Komponen dan warna tetap dari
+   animate-ui/shadcn — design hanya menyumbang layout/konsep.
+4. Testid kontrak bertahan: `profile-save`, `photo-input`, `signature-input`,
+   `profile-photo-delete`; testid baru: `profile-edit-start`,
+   `profile-cancel`, `profile-signature-delete`, `user-actions-{id}`,
+   `edit-user-{id}`; `delete-user-{id}` tetap berlaku (pindah ke item
+   dropdown).
+5. Kolom Aksi UsersPage: dropdown ghost-icon (`modal={false}`,
+   `align="end"`) — "Perbarui" navigasi ke `/admin/users/{id}/edit`
+   (gate `user.update`), "Hapus" membuka dialog konfirmasi lama (gate
+   `user.delete`); kolom tampil bila pemegang `user.update` ATAU
+   `user.delete`; link nama ke edit tetap ada.
+6. Kontrak: `postman/specs/openapi.yaml` v6.18.0 — `UpdateProfileRequest`
+   tanpa `position`, 422 terdokumentasi, op `deleteProfileSignature` baru;
+   pin versi di `OpenApiProfilePhotoContractTest` berpindah di commit yang
+   sama; `resources/js/api/types.ts` mengikuti kontrak.
+7. Gate penuh hijau: PHPUnit + Pint, vitest + `tsc --noEmit` + build; doc
+   closeout (CHANGELOG + CAPABILITY-MAP) tercatat.
 
 ## Tech Stack
 
-- PHP `^8.2` (host CI 8.4), Laravel `^12.69`, GD (`imagecreatefromjpeg/png/webp`,
-  `imagescale`), `intervention/image` sudah terpasang.
-- PostgreSQL 15, Laravel Sanctum (bearer), Spatie Permission (`user.manage`).
-- Disk privat `local`; `Storage::fake('local')` pada test.
-- React 19 + Redux Toolkit + Radix Avatar, axios client dengan interceptor
-  bearer, Vitest + jsdom, React Testing Library.
-- PHPUnit 11 + `RefreshDatabase`; dompdf 3.x untuk pengukuran PDF.
-- Tanpa dependency Composer/npm baru.
+- PHP `^8.2` (host 8.4.5), Laravel `^12.69`, PostgreSQL 15, Sanctum bearer,
+  Spatie Permission.
+- React 19 + Redux Toolkit + axios (interceptor bearer), Vitest 5 + jsdom +
+  React Testing Library, Vite 8.
+- PHPUnit 11 + `RefreshDatabase`; `Storage::fake('local')` untuk media.
+- Tanpa dependency Composer/npm baru; komponen dari
+  `resources/js/components/ui` saja.
 
 ## Commands
 
@@ -79,17 +99,16 @@ Dari root repo:
 
 ```bash
 # Backend — task tertentu
-php artisan test --compact --filter=ProfilePhotoPathTest
-php artisan test --compact --filter=ProfilePhotoStoreTest
-php artisan test --compact --filter=ProfilePhotoUploadTest
-php artisan test --compact --filter=ProfilePhotoAccessTest
+php artisan test --compact --filter=ProfileUpdateTest
+php artisan test --compact --filter=SignatureDeletionTest
+php artisan test --compact tests/Feature/Http/OpenApiProfilePhotoContractTest.php
 
 # Frontend — task tertentu
-npx vitest run resources/js/lib/use-authorized-image-object-url.test.ts
+npx vitest run resources/js/api/profile.test.ts
 npx vitest run resources/js/pages/profile/ProfilePage.test.tsx
-npx vitest run resources/js/components/layout/AppShell.test.tsx
+npx vitest run resources/js/pages/admin/UsersPage.test.tsx
 
-# Kontrak OpenAPI (CI tidak punya validator khusus)
+# Kontrak OpenAPI (parse check tanpa bootstrap app)
 php -r 'require "vendor/autoload.php"; Symfony\Component\Yaml\Yaml::parseFile("postman/specs/openapi.yaml"); echo "valid\n";'
 npm run typecheck
 
@@ -99,155 +118,97 @@ vendor/bin/pint --test
 npm test
 npm run typecheck
 npm run build
-
-# Dev stack (opsional, untuk smoke browser)
-docker compose up -d
-docker compose exec app php artisan migrate
 ```
 
-Rencana task-by-task ada di
-`docs/superpowers/plans/2026-11-29-profile-photo-and-webp-research.md`.
+Rencana task-by-task: `docs/superpowers/plans/2026-12-03-profile-self-service-and-user-actions.md`.
 
 ## Project Structure
 
-| Path | Peran |
-|---|---|
-| `database/migrations/2026_11_29_000001_add_photo_path_to_users_table.php` | Kolom nullable `users.photo_path` setelah `signature_path` |
-| `app/Support/ProfilePhoto/ProfilePhotoPath.php` | Path containment/absolut/existence + URL `profile-photos.show`; cermin `SignaturePath` dengan prefix `profile-photos/` |
-| `app/Support/ProfilePhoto/ProfilePhotoStore.php` | Guard → decode GD → scale ≤256 px → encode format sumber → tulis disk `local` |
-| `app/Domains/Organization/Http/Requests/UploadProfilePhotoRequest.php` | Validasi `photo`: `image`, `mimes:jpg,jpeg,png,webp`, `max:2048`, dimensi ≤2000×2000, `DecodedImageBudget` |
-| `app/Domains/Organization/Http/Controllers/ProfileController.php` | `POST|DELETE /api/profile/photo`; hapus file lama saat replace |
-| `app/Domains/Organization/Http/Controllers/ProfilePhotoController.php` | `GET /api/profile-photos/{user}`, streaming privat, gate self/`user.manage` |
-| `app/Domains/Organization/Http/Resources/UserResource.php` | `photo_url` yang difilter menurut viewer |
-| `postman/specs/openapi.yaml` | `AuthUser`/`ProfileData.photo_url`, `ProfilePhotoUploadResponse`, tiga path baru, versi `6.16.1` |
-| `app/Console/Commands/PruneOrphanProfilePhotos.php` | `profile-photos:prune`: hapus berkas foto yatim yang tidak direferensikan `users.photo_path` |
-| `resources/js/api/types.ts` | `AuthUser.photo_url?: string \| null` |
-| `resources/js/api/profile.ts` | `uploadProfilePhoto`, `deleteProfilePhoto`, pola blob ber-otorisasi |
-| `resources/js/lib/use-authorized-image-object-url.ts` | Hook object URL dengan revoke saat ganti/unmount |
-| `resources/js/lib/upload-validate.ts` | `PROFILE_PHOTO_RULE` (WebP didukung, pesan label Indonesia) |
-| `resources/js/pages/profile/ProfilePage.tsx` | Kartu foto profil + preview + hapus + error |
-| `resources/js/components/layout/Header.tsx` | `AvatarImage` dengan fallback inisial |
-| `WEBP-RESEARCH.md`, `PERF-LEDGER.md` | Bukti keputusan WebP; script probe bersifat throwaway dan dihapus |
+```
+app/Domains/Organization/Http/Controllers/ProfileController.php   → update + deleteSignature
+app/Domains/Organization/Http/Requests/UpdateProfileRequest.php   → rules phone+rank
+routes/api.php                                                     → DELETE /profile/signature
+postman/specs/openapi.yaml                                         → kontrak v6.18.0
+resources/js/api/types.ts, api/profile.ts                          → tipe + deleteSignature()
+resources/js/pages/profile/ProfilePage.tsx                         → rebuild one-sheet
+resources/js/pages/admin/UsersPage.tsx                             → kolom aksi dropdown
+tests/Feature/Organization/{ProfileUpdateTest,SignatureDeletionTest}.php
+tests/Feature/Http/OpenApiProfilePhotoContractTest.php             → pin versi
+resources/js/pages/.../*.test.tsx                                  → vitest per halaman
+CHANGELOG.md, CAPABILITY-MAP.md                                    → closeout (append-only)
+```
 
 ## Code Style
 
-Ikuti gaya existing: namespace `App\...`, tanpa deklarasi `strict`, helper
-murni memakai method static, pesan domain berbahasa Indonesia, dan tidak
-mengubah gaya file yang tidak tersentuh. Interface yang dikunci untuk modul
-`profile-photo`:
-
-```php
-final class ProfilePhotoPath
-{
-    public static function contained(?string $relative): bool { /* ... */ }
-    public static function resolve(?string $relative): string { /* ... */ }
-    public static function exists(?string $relative): bool { /* ... */ }
-    public static function urlFor(int $userId, ?string $relative): ?string { /* ... */ }
-}
-
-final class ProfilePhotoStore
-{
-    public static function store(UploadedFile $photo, int $userId): string
-    {
-        // guard → decode → scale ≤256 px → encode format sumber → Storage::put
-    }
-}
-```
-
-```ts
-export interface AuthUser {
-  // ...field existing
-  photo_url?: string | null;
-}
-
-export function useAuthorizedImageObjectUrl(
-  url: string | null | undefined,
-): string | null { /* ... */ }
-```
-
-Backend memakai `ApiResponse::ok()` untuk envelope; frontend memakai
-`toUiError`/`fieldErrorsByKey` untuk error 422 dan `setUser` untuk menyegarkan
-state setelah upload/hapus.
+- Controller tipis, FormRequest untuk validasi, `ApiResponse` envelope di
+  semua endpoint; pesan user-facing bahasa Indonesia, komentar & commit
+  bahasa Inggris.
+- Test PHP mengikuti pola `SignatureUploadTest` (setUp seeder + factory,
+  helper `upload()`/`delete()`); test TS mengikuti pola axios-mock
+  `profile.test.ts` dan `renderPageAs(["perm"])` di `UsersPage.test.tsx`.
+- Testid adalah kontrak: dipin di vitest, tidak berubah saat refactor.
+- Komentar menjelaskan *kenapa* (terutama guard keamanan), bukan *apa*.
 
 ## Testing Strategy
 
-- **Framework:** PHPUnit 11 (`RefreshDatabase`, `Storage::fake('local')`) dan
-  Vitest + jsdom (React Testing Library, `renderHook`).
-- **Unit PHP:** `ProfilePhotoPath` (traversal, null-byte, encoded `..`, disk
-  privat, route), `ProfilePhotoStore` (JPEG/PNG alpha/WebP, ≤256 px,
-  pixel-bomb, corrupt bytes).
-- **Feature PHP:** upload/replace/delete, content sniffing, 422 size/dimensi/
-  pixel-bomb, akses self/`user.manage`/403/404, kontrak `photo_url`.
-- **Unit/UI frontend:** rule `PROFILE_PHOTO_RULE`, hook object URL (ganti URL,
-  unmount, fetch gagal), `ProfilePage` (unggah/hapus/error), `Header` (foto
-  dan fallback inisial).
-- **Kontrak:** YAML parse + typecheck sebelum dan sesudah edit OpenAPI.
-- **Urutan:** RED → GREEN → commit per task sesuai rencana. Gate akhir dijalankan
-  sekali; kegagalan pre-existing ditriase terhadap baseline, bukan ditutup
-  dengan mengubah test.
+- **Unit/feature PHP:** RED → GREEN per task; `ProfileUpdateTest` mem-pin
+  penolakan `position` (hadir + `null` eksplisit) dan persist `phone`/`rank`;
+  `SignatureDeletionTest` mem-pin idempoten, file terhapus, toleransi file
+  hilang, 401.
+- **Kontrak:** YAML parse + pin versi + typecheck sebelum/sesudah edit
+  OpenAPI; `git diff postman/specs/openapi.yaml | grep "^-" | grep -v "^---"`
+  setiap edit untuk menangkap duplikasi edit-tool.
+- **Vitest:** alur save baru (view → edit → simpan; Batal tanpa request;
+  `position` tidak pernah dikirim), hapus signature, gate dropdown per
+  permission, testid upload/foto lama tetap hijau.
+- **Gate akhir:** sekali di Task 6; kegagalan pre-existing ditriase terhadap
+  baseline, bukan dilumpuhkan testnya.
 
 ## Boundaries
 
 **Always:**
 
-- Jalankan test yang relevan sebelum setiap commit dan seluruh gate sebelum
-  closeout.
-- Simpan foto di disk `local`, validasi path dengan containment, dan periksa
-  ulang otorisasi setiap request.
-- Pertahankan format sumber dan alpha; turunkan skala sebelum menulis.
-- Tolak gambar di atas decode budget dengan 422 berbahasa Indonesia sebelum
-  GD mengalokasikan bitmap.
-- Perbarui OpenAPI, `AuthUser`, `CHANGELOG.md`, dan capability map bersamaan
-  dengan perubahan kontrak.
+- Jalankan test terkait sebelum setiap commit; gate penuh sebelum closeout.
+- Pertahankan pola media privat: pointer dulu, file sesudah, containment
+  `SignaturePath::contained()`, path tamper dilog bukan dihapus.
+- Perbarui OpenAPI + pin versi + `types.ts` di commit yang sama dengan
+  perubahan kontrak.
+- `git add -f` untuk file di `docs/superpowers/{specs,plans}`.
 
 **Ask first:**
 
-- Menjalankan migrasi format/WebP atau backfill ke data nyata—ini initiative
-  terpisah setelah `WEBP-RESEARCH.md` disetujui.
-- Mengubah ambang riset (≥25%, PSNR ≥35 dB, PDF ≤10%, alpha identik), cakupan
-  akses foto lintas user, atau dependency baru.
-- Mengubah kontrak `WfhReportPdfData`, assertion `TeamReportPdfTest`, atau
-  helper `PdfImage`.
+- Mengubah field self-service lain (nama, NIP, email, tim) — keputusan owner.
+- Menambah migrasi skema, dependency baru, atau permission baru.
+- Mengubah semantik `SignatureGuard` (blok ekspor PDF tanpa signature).
 
 **Never:**
 
-- Menyimpan foto profil mentah berukuran penuh atau memaksa konversi WebP
-  sebelum keputusan riset.
-- Menyajikan foto sebagai `/storage/...` atau mengizinkan `<img src>` tanpa
-  fetch ber-otorisasi.
-- Memberi akses foto ke atasan bidang/tim hanya karena `wfh.monitoring.view`
-  (keputusan desain sengaja lebih sempit dari tanda tangan).
-- Menghapus/mengubah test yang gagal agar hijau, atau mengklaim angka performa
-  yang belum diukur.
-- Meng-commit secret, `.env`, `vendor/`, fixture probe, atau build artifact.
+- Mengabaikan `position` diam-diam pada `PUT /profile` — harus 422 eksplisit.
+- Menghapus/menonaktifkan test yang gagal agar hijau, atau mempersempit
+  assertion agar lulus.
+- Menyajikan media lewat `/storage/...` publik atau `<img src>` tanpa
+  otorisasi.
+- Meng-commit secret, `.env`, `vendor/`, atau build artifact.
 
 ## Security Notes
 
-- **API bearer-only.** Seluruh endpoint di bawah `routes/api.php` berjalan
-  hanya lewat `auth:sanctum` bearer token. Grup `api` sengaja tidak memuat
-  cookie, sesi, atau `VerifyCsrfToken`; middleware
-  `EnsureFrontendRequestsAreStateful` juga tetap dinonaktifkan. Jangan
-  mengaktifkan Sanctum stateful tanpa bootstrap CSRF yang benar—tanpa itu,
-  cookie menjadi kredensial pada request lintas situs.
-- **CSP `img-src blob:`.** Header `Content-Security-Policy` pada
-  `app/Http/Middleware/SecurityHeaders.php` mengizinkan `blob:` di `img-src`
-  karena foto profil dan tanda tangan ditampilkan lewat object URL hasil
-  fetch ber-otorisasi. Jangan menghapus `blob:` selama hook
-  `useAuthorizedImageObjectUrl` belum diganti; tanpa itu preview gagal
-  dimuat. Gambar tidak pernah disajikan sebagai `/storage/...`.
-
+- API tetap bearer-only (`auth:sanctum`); tidak ada perubahan middleware.
+- `DELETE /profile/signature` mengikuti policy `erasePrivateMedia`: path di
+  luar direktori `signatures/` atau mengandung traversal dilog sebagai
+  tamper dan tidak pernah di-unlink.
+- Preview media tetap via object URL ber-otorisasi (`img-src blob:` CSP
+  tidak berubah).
 
 ## Success Criteria
 
-Lihat daftar S1–S7 pada Objective. Ringkasan eksekutif: foto profil opsional
-dapat diatur dan tampil dengan aman; kontrak API dan UI sinkron; riset WebP
-menghasilkan rekomendasi tertulis tanpa mengubah format tersimpan; semua gate
-teknis dan smoke browser lulus.
+Lihat daftar S1–S7 pada Objective. Ringkas: profil self-service tepat
+(phone, rank, foto, signature), jabatan admin-only dengan penolakan
+eksplisit, signature dapat dihapus dengan aman, admin punya aksi Perbarui/
+Hapus yang jelas, kontrak OpenAPI v6.18.0 sinkron dengan tipe TS, gate penuh
+hijau.
 
 ## Open Questions
 
-Tidak ada yang menghalangi implementasi. Keputusan yang sudah ditetapkan:
-akses foto orang lain hanya self/`user.manage`; ambang kualitas WebP seperti
-tercantum di atas; runtime yang diuji Docker GD/dompdf + Chromium, dengan
-WebView/Safari lama dicatat sebagai keterbatasan. Migrasi format memerlukan
-persetujuan terpisah setelah riset.
+Tidak ada yang menghalangi implementasi. Semua keputusan owner tercatat di
+Objective; sisanya terserahkan ke builder sesuai bagian "Left to the builder"
+di design doc.
