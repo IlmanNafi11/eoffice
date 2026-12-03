@@ -3583,6 +3583,26 @@ paths:
               example:
                 success: false
                 message: "The signature must be a file of type: png, jpg, jpeg."
+        "403":
+          description: Forbidden — account inactive or password change required (password.changed middleware)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                message: Password harus diubah sebelum mengakses fitur ini.
+        "409":
+          description: Conflict — another signature upload/delete is still in progress for this user
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                message: Sedang ada proses lain pada tanda tangan Anda. Coba beberapa saat lagi.
+        "429":
+          description: Too many requests (dedicated 10/min profile-signature-upload bucket)
     delete:
       tags: [Profile]
       summary: Delete current user's signature

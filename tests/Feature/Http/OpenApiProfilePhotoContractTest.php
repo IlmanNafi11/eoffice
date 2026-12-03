@@ -117,5 +117,19 @@ class OpenApiProfilePhotoContractTest extends TestCase
         $this->assertTrue($schema['properties']['data']['nullable']);
         $this->assertTrue($schema['properties']['data']['properties']['signature_url']['nullable']);
         $this->assertSame('Tanda tangan berhasil dihapus.', $schema['properties']['message']['example']);
+
+        // POST takes the same per-user lock (409) and sits behind the same
+        // `password.changed` group (403), and the new dedicated 10/min
+        // bucket makes 429 *more* likely on POST than before — the contract
+        // must document all three on POST too, not only on DELETE (ship
+        // review #41).
+        $uploadSignature = $paths['/api/profile/signature']['post'];
+        foreach (['200', '403', '409', '429'] as $status) {
+            $this->assertArrayHasKey(
+                $status,
+                $uploadSignature['responses'],
+                "POST /api/profile/signature must document {$status}",
+            );
+        }
     }
 }
