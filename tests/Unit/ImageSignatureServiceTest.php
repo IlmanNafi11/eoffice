@@ -26,7 +26,7 @@ class ImageSignatureServiceTest extends TestCase
         $path = $this->service->normalize($file->getRealPath(), 1);
 
         $this->assertStringEndsWith('.png', $path);
-        $this->assertStringContainsString('signatures/1.png', $path);
+        $this->assertStringStartsWith('signatures/1-', $path);
 
         Storage::disk('local')->assertExists($path);
     }
@@ -52,8 +52,10 @@ class ImageSignatureServiceTest extends TestCase
 
         $path = $this->service->normalize($file->getRealPath(), 42);
 
-        $this->assertEquals('signatures/42.png', $path);
+        $this->assertStringStartsWith('signatures/42-', $path);
+        $this->assertStringEndsWith('.png', $path);
     }
+
 
     public function test_can_resolve_from_interface_binding(): void
     {
@@ -87,7 +89,7 @@ class ImageSignatureServiceTest extends TestCase
 
         $path = $this->service->normalize($file->getRealPath(), 8);
 
-        $this->assertSame('signatures/8.png', $path);
+        $this->assertStringStartsWith('signatures/8-', $path);
         Storage::disk('local')->assertExists($path);
     }
 }

@@ -40,4 +40,28 @@ class SignaturePathTest extends TestCase
 
         $this->assertTrue(SignaturePath::exists($relative));
     }
+    public function test_scoped_accepts_a_path_inside_the_signature_directory(): void
+    {
+        $relative = 'signatures/'.uniqid('probe-', true).'.png';
+        Storage::disk('local')->put($relative, 'x');
+
+        $this->assertTrue(SignaturePath::scoped($relative));
+    }
+
+    public function test_scoped_rejects_a_sibling_directory_path(): void
+    {
+        Storage::disk('local')->put('profile-photos/other.png', 'x');
+
+        $this->assertFalse(SignaturePath::scoped('profile-photos/other.png'));
+    }
+
+    public function test_scoped_rejects_null(): void
+    {
+        $this->assertFalse(SignaturePath::scoped(null));
+    }
+
+    public function test_scoped_rejects_an_uncontained_path(): void
+    {
+        $this->assertFalse(SignaturePath::scoped('../signatures/1.png'));
+    }
 }

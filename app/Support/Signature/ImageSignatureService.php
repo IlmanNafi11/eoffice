@@ -19,7 +19,9 @@ class ImageSignatureService implements SignatureServiceInterface
 
         $image->scale(width: self::MAX_WIDTH, height: self::MAX_HEIGHT);
 
-        $relativePath = "signatures/{$userId}.png";
+        // Unique per upload: the delete endpoint can then never erase bytes
+        // written by a later upload, since the names differ (ship review #40).
+        $relativePath = "signatures/{$userId}-".uniqid().'.png';
         Storage::disk('local')->makeDirectory('signatures');
         $fullPath = Storage::disk('local')->path($relativePath);
 

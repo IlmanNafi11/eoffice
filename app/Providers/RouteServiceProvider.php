@@ -22,6 +22,12 @@ class RouteServiceProvider extends ServiceProvider
             if ($request->is('api/profile/photo') && $request->isMethod('POST')) {
                 return Limit::none();
             }
+            // Signature uploads carry their own 10/min bucket on the route.
+            // Do not also count them against the shared 60/min bucket (same
+            // rule as photo uploads, ship review #30 / #40).
+            if ($request->is('api/profile/signature') && $request->isMethod('POST')) {
+                return Limit::none();
+            }
 
             return Limit::perMinute(60)->by($request->user()?->id ?: $request->ip());
         });
@@ -37,6 +43,13 @@ class RouteServiceProvider extends ServiceProvider
         // a colleague through legitimate authority (ship closeout B5).
         RateLimiter::for('wfh-remind', function (Request $request) {
             return Limit::perMinute(6)->by($request->user()?->id ?: $request->ip());
+        });
+
+        // Signature uploads run the same Intervention image decode as photo
+        // uploads (CPU-heavy); give them their own bucket instead of letting
+        // them drain the shared 60/min API bucket (ship review #40).
+        RateLimiter::for('profile-signature-upload', function (Request $request) {
+            return Limit::perMinute(10)->by($request->user()?->id ?: $request->ip());
         });
 
         RateLimiter::for('auth', function (Request $request) {

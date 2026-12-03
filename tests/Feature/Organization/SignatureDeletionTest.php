@@ -1,7 +1,6 @@
 <?php
 
 namespace Tests\Feature\Organization;
-
 use App\Models\Field;
 use App\Models\Team;
 use App\Models\User;
@@ -101,4 +100,3 @@ class SignatureDeletionTest extends TestCase
     {
         $this->deleteJson('/api/profile/signature')->assertUnauthorized();
     }
-}

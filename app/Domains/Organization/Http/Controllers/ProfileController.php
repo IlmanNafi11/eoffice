@@ -55,16 +55,42 @@ class ProfileController extends Controller
         $user = $request->user();
         $file = $request->file('signature');
 
-        $path = $this->signatureService->normalize(
-            $file->getRealPath(),
-            $user->id,
-        );
+        // Same per-user lock as deleteSignature: the delete's unlink must not
+        // race this pointer commit. Unique filenames (ImageSignatureService)
+        // already make the bytes race-safe; the lock keeps the pointer and
+        // the old-file cleanup serialized.
+        return Cache::lock("signature:{$user->id}", 5)->block(3, function () use ($user, $file) {
+            $path = $this->signatureService->normalize(
+                $file->getRealPath(),
+                $user->id,
+            );
 
-        $user->update(['signature_path' => $path]);
+            $oldPath = $user->signature_path;
 
-        return ApiResponse::ok([
-            'signature_url' => SignaturePath::urlFor($user->id, $path),
-        ], 'Tanda tangan berhasil diunggah.');
+            try {
+                DB::transaction(fn () => $user->update(['signature_path' => $path]));
+            } catch (\Throwable $e) {
+                Storage::disk('local')->delete($path);
+                Log::warning('signature.upload.failed', [
+                    'user_id' => $user->id,
+                    'path' => $path,
+                    'error' => $e->getMessage(),
+                ]);
+
+                throw $e;
+            }
+
+            if (SignaturePath::scoped($oldPath) && ! Storage::disk('local')->delete($oldPath)) {
+                Log::warning('signature.upload.old_file_unremovable', [
+                    'user_id' => $user->id,
+                    'path' => $oldPath,
+                ]);
+            }
+
+            return ApiResponse::ok([
+                'signature_url' => SignaturePath::urlFor($user->id, $path),
+            ], 'Tanda tangan berhasil diunggah.');
+        });
     }
 
     public function uploadPhoto(UploadProfilePhotoRequest $request): JsonResponse
@@ -143,33 +169,40 @@ class ProfileController extends Controller
         $user = $request->user();
         $path = $user->signature_path;
 
-        // Commit the pointer change first: a DB failure must leave the file
-        // intact, otherwise a restored pointer references deleted bytes
-        // (same ordering as deletePhoto). The file is removed only after the
-        // commit and only when the pointer is still null — signature files
-        // reuse the fixed `signatures/{id}.png` name, so a delete racing a
-        // re-upload must never erase the newly uploaded bytes.
-        try {
-            DB::transaction(fn () => $user->update(['signature_path' => null]));
-        } catch (\Throwable $e) {
-            Log::warning('signature.delete.failed', [
-                'user_id' => $user->id,
-                'path' => $path,
-                'error' => $e->getMessage(),
-            ]);
+        // Signature files reuse the fixed `signatures/{id}.png` name, so a
+        // delete racing a re-upload could erase the newly uploaded bytes.
+        // The per-user lock serializes both pointer commits (delete and
+        // upload), closing the TOCTOU window between the null re-check and
+        // the unlink (ship review #40).
+        return Cache::lock("signature:{$user->id}", 5)->block(3, function () use ($user, $path) {
+            // Commit the pointer change first: a DB failure must leave the
+            // file intact, otherwise a restored pointer references deleted
+            // bytes (same ordering as deletePhoto).
+            try {
+                DB::transaction(fn () => $user->update(['signature_path' => null]));
+            } catch (\Throwable $e) {
+                Log::warning('signature.delete.failed', [
+                    'user_id' => $user->id,
+                    'path' => $path,
+                    'error' => $e->getMessage(),
+                ]);
 
-            throw $e;
-        }
+                throw $e;
+            }
 
-        if ($user->fresh()->signature_path === null
-            && SignaturePath::contained($path)
-            && ! Storage::disk('local')->delete($path)) {
-            Log::warning('signature.delete.unremovable_file', [
-                'user_id' => $user->id,
-                'path' => $path,
-            ]);
-        }
+            // Scoped, not merely contained: a tampered row pointing into a
+            // sibling private directory is quarantined as evidence and
+            // logged, never erased (same rule as deletePhoto/erasePrivateMedia).
+            if ($user->fresh()->signature_path === null
+                && SignaturePath::scoped($path)
+                && ! Storage::disk('local')->delete($path)) {
+                Log::warning('signature.delete.unremovable_file', [
+                    'user_id' => $user->id,
+                    'path' => $path,
+                ]);
+            }
 
-        return ApiResponse::ok(['signature_url' => null], 'Tanda tangan berhasil dihapus.');
+            return ApiResponse::ok(['signature_url' => null], 'Tanda tangan berhasil dihapus.');
+        });
     }
 }

@@ -17,6 +17,7 @@ use Illuminate\Support\Facades\Storage;
  */
 class SignaturePath
 {
+    private const DIRECTORY = 'signatures';
     /**
      * True when the relative path stays inside the disk root: no `..`
      * segments, no absolute prefix, no backslashes (Windows separators on

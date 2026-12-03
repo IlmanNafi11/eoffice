@@ -44,7 +44,7 @@ Route::middleware(['auth:sanctum', 'password.changed'])->group(function () {
     // Profile
     Route::get('/profile', [ProfileController::class, 'show']);
     Route::put('/profile', [ProfileController::class, 'update']);
-    Route::post('/profile/signature', [ProfileController::class, 'uploadSignature']);
+    Route::post('/profile/signature', [ProfileController::class, 'uploadSignature'])->middleware('throttle:profile-signature-upload');
     Route::delete('/profile/signature', [ProfileController::class, 'deleteSignature']);
     Route::post('/profile/photo', [ProfileController::class, 'uploadPhoto'])->middleware('throttle:profile-photo-upload');
     Route::delete('/profile/photo', [ProfileController::class, 'deletePhoto']);
