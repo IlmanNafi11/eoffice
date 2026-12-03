@@ -10,14 +10,19 @@ use Illuminate\Support\Facades\Storage;
 /**
  * Removes private signature files that no user row references.
  *
- * Signature names are unique per upload (`signatures/{id}-{uniqid}.png`), so
+ * Signature names are unique per upload (`signatures/{id}-{token}.png`), so
  * an abandoned write — a crash between DB commit and old-file cleanup, or a
  * delete racing a re-upload — becomes a permanent orphan (ship review #41:
  * the fixed-name scheme was self-cleaning, the unique-name scheme is not).
  *
- * Only files matching the upload naming scheme are considered, and files
- * written in the last minute are skipped: uploads write bytes before the DB
- * transaction commits, so a concurrent prune must not delete a pending
+ * Both the current unique-name scheme and the legacy fixed name
+ * (`signatures/{id}.png`, written before v6.18.0) are owner-attributable, so
+ * a legacy file that no row (including trashed) references is an orphan by
+ * definition and is collected too — otherwise a user's pre-v6.18.0 file the
+ * next upload could not clean up would sit on disk forever.
+ *
+ * Files written in the last minute are skipped: uploads write bytes before
+ * the DB transaction commits, so a concurrent prune must not delete a pending
  * signature (same rule as `profile-photos:prune`).
  */
 class PruneOrphanSignatures extends Command
@@ -48,9 +53,7 @@ class PruneOrphanSignatures extends Command
                 continue;
             }
 
-            // Unique-name scheme only; a legacy `signatures/{id}.png` row not
-            // in the reference set is left alone rather than guessed at.
-            if (! preg_match('#^signatures/\d+-[A-Za-z0-9]+\.png$#', $path)) {
+            if (! preg_match('#^signatures/\d+(-[A-Za-z0-9]+)?\.png$#', $path)) {
                 continue;
             }
 

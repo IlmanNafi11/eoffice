@@ -200,4 +200,43 @@ class SignatureDeletionTest extends TestCase
         // No orphan: the upload dir holds exactly the live pointer target.
         $this->assertSame([$second], Storage::disk('local')->files('signatures'));
     }
+
+    public function test_upload_replaces_a_legacy_fixed_name_pointer_without_orphaning_it(): void
+    {
+        // A user whose row still points at the pre-v6.18.0 fixed name
+        // `signatures/{id}.png` must have that file cleaned up by their next
+        // upload — `owned()` accepts the legacy shape, so the upload's
+        // old-file unlink reaches it (ship review #41: the previous owned()
+        // rejected it, stranding the legacy file permanently).
+        Storage::fake('local');
+        $this->actingAs(Sanctum::actingAs($this->user));
+        $legacy = "signatures/{$this->user->id}.png";
+        $legacy = "signatures/{$this->user->id}.png";
+        Storage::disk('local')->put($legacy, 'legacy-bytes');
+        $this->user->update(['signature_path' => $legacy]);
+
+        $this->postJson('/api/profile/signature', [
+            'signature' => UploadedFile::fake()->image('sig.png', 300, 100),
+        ])->assertOk();
+
+        $new = $this->user->fresh()->signature_path;
+        $this->assertNotSame($legacy, $new);
+        Storage::disk('local')->assertExists($new);
+        Storage::disk('local')->assertMissing($legacy);
+        $this->assertSame([$new], Storage::disk('local')->files('signatures'));
+    }
+
+    public function test_upload_never_unlinks_another_users_legacy_file(): void
+    {
+        Storage::fake('local');
+        $this->actingAs(Sanctum::actingAs($this->user));
+        Storage::disk('local')->put('signatures/999.png', 'other-user-legacy');
+        $this->user->update(['signature_path' => 'signatures/999.png']);
+
+        $this->postJson('/api/profile/signature', [
+            'signature' => UploadedFile::fake()->image('sig.png', 300, 100),
+        ])->assertOk();
+
+        Storage::disk('local')->assertExists('signatures/999.png');
+    }
 }

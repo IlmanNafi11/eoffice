@@ -97,14 +97,24 @@ class SignaturePath
 
     /**
      * True when the path is scoped AND owned by the given user. Signature
-     * files embed the owner id (`signatures/{id}-{uniqid}.png`), so a
-     * tampered row naming another user's file must never be erased by this
-     * user's delete — quarantine it as evidence like any unscoped pointer
-     * (ship review #41).
+     * files embed the owner id, so a tampered row naming another user's file
+     * must never be erased by this user's delete — quarantine it as evidence
+     * like any unscoped pointer (ship review #41).
+     *
+     * Both naming schemes are owned: the unique-per-upload
+     * `signatures/{id}-{token}.png` and the legacy fixed
+     * `signatures/{id}.png` written before v6.18.0. Accepting the legacy
+     * shape is what lets an upload clean up the previous fixed-name file
+     * instead of stranding it as an unprunable orphan (ship review #41).
      */
     public static function owned(int $userId, ?string $relative): bool
     {
-        return self::scoped($relative)
-            && preg_match('#^'.self::DIRECTORY.'/'.preg_quote((string) $userId, '#').'-[^/]+\.png$#', $relative) === 1;
+        if (! self::scoped($relative)) {
+            return false;
+        }
+
+        $owner = preg_quote((string) $userId, '#');
+
+        return preg_match('#^'.self::DIRECTORY."/{$owner}(-[^/]+)?\.png$#", $relative) === 1;
     }
 }

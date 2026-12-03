@@ -42,6 +42,30 @@ class SignaturePruneCommandTest extends TestCase
         $this->assertTrue(Storage::disk('local')->exists($unexpected));
     }
 
+    public function test_it_collects_an_unreferenced_legacy_fixed_name_orphan(): void
+    {
+        // The legacy `signatures/{id}.png` scheme is owner-attributable, so a
+        // legacy file no row references is an orphan by definition and must
+        // be collected (ship review #41: skipping it stranded every
+        // pre-v6.18.0 file the next upload could not clean up).
+        $legacyOrphan = 'signatures/3.png';
+        $legacyReferenced = 'signatures/4.png';
+
+        Storage::disk('local')->put($legacyOrphan, 'legacy-orphan');
+        Storage::disk('local')->put($legacyReferenced, 'legacy-referenced');
+        touch(Storage::disk('local')->path($legacyOrphan), time() - 120);
+        touch(Storage::disk('local')->path($legacyReferenced), time() - 120);
+
+        User::factory()->create(['signature_path' => $legacyReferenced]);
+
+        $this->artisan('signatures:prune')
+            ->expectsOutputToContain('1 berkas tanda tangan yatim dihapus')
+            ->assertSuccessful();
+
+        $this->assertFalse(Storage::disk('local')->exists($legacyOrphan));
+        $this->assertTrue(Storage::disk('local')->exists($legacyReferenced));
+    }
+
     public function test_it_leaves_files_outside_the_signature_tree_untouched(): void
     {
         $bytes = 'a-photo';

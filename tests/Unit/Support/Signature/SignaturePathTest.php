@@ -82,12 +82,22 @@ class SignaturePathTest extends TestCase
         $this->assertFalse(SignaturePath::owned(7, $relative));
     }
 
-    public function test_owned_rejects_a_filename_without_the_owner_prefix(): void
+    public function test_owned_accepts_the_legacy_fixed_name(): void
     {
-        // Only `signatures/{id}-{uniqid}.png` names the owner: a row like
-        // `signatures/7.png` (or another id's file) must not be erasable by
-        // user 7's delete.
+        // The pre-v6.18.0 scheme `signatures/{id}.png` is owned too: an
+        // upload must be able to clean up the previous fixed-name file
+        // instead of stranding it as an unprunable orphan (ship review #41).
         $relative = 'signatures/7.png';
+        Storage::disk('local')->put($relative, 'x');
+
+        $this->assertTrue(SignaturePath::owned(7, $relative));
+    }
+
+    public function test_owned_rejects_another_users_legacy_file(): void
+    {
+        // A legacy name is owned only by its own id: user 7 must never be
+        // able to erase user 999's fixed-name file.
+        $relative = 'signatures/999.png';
         Storage::disk('local')->put($relative, 'x');
 
         $this->assertFalse(SignaturePath::owned(7, $relative));
