@@ -1,51 +1,73 @@
 /**
- * ProfilePage — lihat/edit profil + unggah foto & tanda tangan (frontend-phase1 + profile-photo T8).
+ * ProfilePage — satu lembar profil dengan alur view-then-edit (frame `j31QGi`).
  *
- * - GET /profile sudah tercakup oleh `fetchMe` saat shell mount; halaman ini
- *   menampilkan `user` dari Redux dan mengirim PUT /profile untuk field
- *   phone/rank (jabatan admin-only sejak v6.18.0). Sukses → `setUser` agar
- *   sidebar/header ikut segar.
- * - Upload foto profil & signature memakai `FormData` (multipart) via API
- *   profile; preview keduanya ber-otorisasi (bearer), bukan `<img src>` polos.
- * - Error 422 dari backend ditampilkan per-field via seam `toUiError` (T7b);
- *   sukses → toast, gagal non-validation → toast + banner inline tetap.
+ * - View mode: semua baris definisi (Nama, NIP, Email, Tim, Telepon, Jabatan,
+ *   Pangkat/Golongan) dirender sebagai teks; footer hanya "Perbarui Profil".
+ * - Edit mode: klik "Perbarui Profil" mengubah HANYA Telepon & Pangkat/
+ *   Golongan jadi `Input`; Jabatan tetap teks (admin-only sejak v6.18.0).
+ *   Footer berganti `[Simpan Perubahan] [Batal]`. Batal memulihkan nilai dari
+ *   `user` store terbaru tanpa request; Simpan mengirim `{phone, rank}` saja
+ *   (string kosong → null).
+ * - Foto profil & tanda tangan: preview ber-otorisasi (bearer) via hook /
+ *   `fetchSignatureObjectUrl`; hapus foto (`deleteProfilePhoto`) dan hapus
+ *   tanda tangan (`deleteSignature`) idempoten, kedua tombol hanya tampil bila
+ *   media ada.
+ * - Error 422 per-field tampil di `FieldError` via seam `toUiError`; error
+ *   non-field → banner inline + toast. Sukses → toast + `setUser`.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
-import { Loader2 } from "lucide-react";
+import { Loader2, Pencil, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { toUiError, fieldErrorsByKey } from "@/lib/ui-errors";
 import { SIGNATURE_RULE, PROFILE_PHOTO_RULE, validateUploads } from "@/lib/upload-validate";
+import { initials } from "@/lib/utils";
+import { ROLE_LABELS } from "@/lib/roles-meta";
 
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import {
   Card,
   CardContent,
   CardDescription,
+  CardFooter,
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
 import { Field, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { FileInput } from "@/components/ui/file-input";
+import { Separator } from "@/components/ui/separator";
 import {
   uploadSignature,
   updateProfile,
   fetchSignatureObjectUrl,
   uploadProfilePhoto,
   deleteProfilePhoto,
+  deleteSignature,
 } from "@/api/profile";
 import { useAuthorizedImageObjectUrl } from "@/lib/use-authorized-image-object-url";
 import { setPhotoUrl, setUser, selectUser } from "@/store/authSlice";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
+import type { AdminRoleName } from "@/api/types";
+
+/** Baris definisi statis dengan label kolom tetap (`w-40` = 160px). */
+function DefinitionRow({ label, value }: { label: string; value: string | null }) {
+  return (
+    <div className="flex gap-4 py-2 text-sm">
+      <span className="w-40 shrink-0 text-muted-foreground">{label}</span>
+      <span className="font-medium">{value && value.trim() !== "" ? value : "—"}</span>
+    </div>
+  );
+}
 
 export function ProfilePage() {
   const dispatch = useAppDispatch();
   const user = useAppSelector(selectUser);
 
   const [phone, setPhone] = useState(user?.phone ?? "");
-  const [position, setPosition] = useState(user?.position ?? "");
   const [rank, setRank] = useState(user?.rank ?? "");
+  const [isEditing, setIsEditing] = useState(false);
 
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
@@ -79,12 +101,16 @@ export function ProfilePage() {
     },
     [],
   );
-  // Sinkronkan form saat user terisi/berubah (mis. setelah rehidrasi).
+
+  // Sinkronkan form saat user terisi/berubah (mis. setelah rehidrasi atau
+  // `setUser` dari simpan/upload). Saat TIDAK sedang edit, input mengikuti
+  // nilai server terbaru — Batal otomatis memulihkan teks server.
   useEffect(() => {
     if (!user) return;
-    setPhone(user.phone ?? "");
-    setPosition(user.position ?? "");
-    setRank(user.rank ?? "");
+    if (!isEditing) {
+      setPhone(user.phone ?? "");
+      setRank(user.rank ?? "");
+    }
 
     if (user.signature_url) {
       // Promise lama yang menyelesaikan setelah URL yang lebih baru sudah
@@ -98,6 +124,21 @@ export function ProfilePage() {
       setAndTrackPreviewUrl(null);
     }
   }, [user?.id, setAndTrackPreviewUrl]);
+
+  function startEditing() {
+    setFieldErrors({});
+    setMessage(null);
+    setIsEditing(true);
+  }
+
+  function cancelEditing() {
+    if (!user) return;
+    setPhone(user.phone ?? "");
+    setRank(user.rank ?? "");
+    setFieldErrors({});
+    setMessage(null);
+    setIsEditing(false);
+  }
 
   async function handleSave(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -115,8 +156,9 @@ export function ProfilePage() {
       // `message` milik envelope toast — jangan bocor ke cache `auth.user`.
       const { message: _message, ...profile } = result;
       dispatch(setUser(profile));
-      // Sukses → toast saja; elemen inline role="status" sukses dihapus (S8).
+      // Sukses → toast saja + keluar edit mode (S8).
       toast.success(result.message);
+      setIsEditing(false);
     } catch (err) {
       const ui = toUiError(err);
       if (ui.fields && Object.keys(ui.fields).length > 0) {
@@ -239,6 +281,25 @@ export function ProfilePage() {
     }
   }
 
+  async function handleSignatureDelete() {
+    if (!user || uploading) return;
+    setUploading(true);
+    setFieldErrors({});
+    setMessage(null);
+    try {
+      const result = await deleteSignature();
+      setAndTrackPreviewUrl(null);
+      dispatch(setUser({ ...user, signature_url: result.signature_url }));
+      toast.success(result.message);
+    } catch (err) {
+      const ui = toUiError(err);
+      setMessage(ui.message);
+      toast.error(ui.message);
+    } finally {
+      setUploading(false);
+    }
+  }
+
   if (!user) {
     return (
       <div className="flex items-center gap-2 text-muted-foreground">
@@ -250,6 +311,11 @@ export function ProfilePage() {
 
   const signatureErrors = fieldErrors.signature;
   const photoErrors = fieldErrors.photo;
+  const roleLabel =
+    user.roles.length > 0
+      ? user.roles.map((r) => ROLE_LABELS[r as AdminRoleName] ?? r).join(", ")
+      : null;
+  const roleTeam = [roleLabel, user.team?.name].filter(Boolean).join(" · ");
 
   return (
     <div className="flex flex-col gap-6">
@@ -260,36 +326,30 @@ export function ProfilePage() {
         </p>
       </div>
 
+      <form onSubmit={handleSave} noValidate data-profile-form>
       <Card className="w-full max-w-2xl">
-        <CardHeader>
-          <CardTitle>Data diri</CardTitle>
-          <CardDescription>
-            Nama, NIP, dan email dikelola oleh admin.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <div className="mb-4 grid gap-2 text-sm">
-            <div className="flex justify-between gap-4">
-              <span className="text-muted-foreground">Nama</span>
-              <span className="font-medium">{user.name}</span>
+        <CardContent className="flex flex-col gap-6">
+          {/* Header identitas: avatar + nama + peran·tim + NIP kanan. */}
+          <div className="flex items-center gap-4">
+            <Avatar size="lg">
+              {photoPreviewUrl ? <AvatarImage src={photoPreviewUrl} alt="Foto profil" /> : null}
+              <AvatarFallback>{initials(user.name)}</AvatarFallback>
+            </Avatar>
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-lg font-semibold">{user.name}</p>
+              <p className="truncate text-sm text-muted-foreground">
+                {roleTeam || "—"}
+              </p>
             </div>
-            <div className="flex justify-between gap-4">
-              <span className="text-muted-foreground">NIP</span>
-              <span className="font-medium">{user.nip}</span>
+            <div className="text-right text-sm">
+              <p className="text-muted-foreground">NIP</p>
+              <p className="font-medium">{user.nip}</p>
             </div>
-            <div className="flex justify-between gap-4">
-              <span className="text-muted-foreground">Email</span>
-              <span className="font-medium">{user.email}</span>
-            </div>
-            {user.team ? (
-              <div className="flex justify-between gap-4">
-                <span className="text-muted-foreground">Tim</span>
-                <span className="font-medium">{user.team.name}</span>
-              </div>
-            ) : null}
           </div>
 
-          <form onSubmit={handleSave} noValidate>
+          <Separator />
+
+          <form onSubmit={handleSave} noValidate data-profile-form>
             <div className="flex flex-col gap-4">
               {message ? (
                 <p
@@ -301,152 +361,200 @@ export function ProfilePage() {
                 </p>
               ) : null}
 
-              <Field>
-                <FieldLabel htmlFor="profile-phone">Telepon</FieldLabel>
-                <Input
-                  id="profile-phone"
-                  name="phone"
-                  type="tel"
-                  value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
-                  disabled={saving}
-                  maxLength={20}
-                />
-                <FieldError errors={fieldErrors.phone?.map((m) => ({ message: m }))} />
-              </Field>
+              <div className="flex flex-col">
+                <DefinitionRow label="Nama" value={user.name} />
+                <DefinitionRow label="NIP" value={user.nip} />
+                <DefinitionRow label="Email" value={user.email} />
+                <DefinitionRow label="Tim" value={user.team?.name ?? null} />
 
-              <Field>
-                <FieldLabel htmlFor="profile-position">Jabatan</FieldLabel>
-                <Input
-                  id="profile-position"
-                  name="position"
-                  type="text"
-                  value={position}
-                  onChange={(e) => setPosition(e.target.value)}
-                  disabled={saving}
-                  maxLength={255}
-                />
-                <FieldError errors={fieldErrors.position?.map((m) => ({ message: m }))} />
-              </Field>
-
-              <Field>
-                <FieldLabel htmlFor="profile-rank">Pangkat/Golongan</FieldLabel>
-                <Input
-                  id="profile-rank"
-                  name="rank"
-                  type="text"
-                  value={rank}
-                  onChange={(e) => setRank(e.target.value)}
-                  disabled={saving}
-                  maxLength={255}
-                />
-                <FieldError errors={fieldErrors.rank?.map((m) => ({ message: m }))} />
-              </Field>
-
-              <Button
-                type="submit"
-                className="w-full sm:w-auto"
-                pending={saving}
-                data-testid="profile-save"
-              >
-                Simpan profil
-              </Button>
+                {isEditing ? (
+                  <>
+                    <Field className="py-2">
+                      <FieldLabel htmlFor="profile-phone" className="w-40 shrink-0 text-muted-foreground">
+                        Telepon
+                      </FieldLabel>
+                      <Input
+                        id="profile-phone"
+                        name="phone"
+                        type="tel"
+                        value={phone}
+                        onChange={(e) => setPhone(e.target.value)}
+                        disabled={saving}
+                        maxLength={20}
+                      />
+                      <FieldError errors={fieldErrors.phone?.map((m) => ({ message: m }))} />
+                    </Field>
+                    <Field className="py-2">
+                      <FieldLabel htmlFor="profile-rank" className="w-40 shrink-0 text-muted-foreground">
+                        Pangkat/Golongan
+                      </FieldLabel>
+                      <Input
+                        id="profile-rank"
+                        name="rank"
+                        type="text"
+                        value={rank}
+                        onChange={(e) => setRank(e.target.value)}
+                        disabled={saving}
+                        maxLength={255}
+                      />
+                      <FieldError errors={fieldErrors.rank?.map((m) => ({ message: m }))} />
+                    </Field>
+                  </>
+                ) : (
+                  <>
+                    <DefinitionRow label="Telepon" value={user.phone ?? null} />
+                    <DefinitionRow label="Pangkat/Golongan" value={user.rank ?? null} />
+                  </>
+                )}
+                <DefinitionRow label="Jabatan" value={user.position ?? null} />
+              </div>
             </div>
           </form>
-        </CardContent>
-      </Card>
 
-      <Card className="w-full max-w-2xl">
-        <CardHeader>
-          <CardTitle>Foto profil</CardTitle>
-          <CardDescription>
-            JPG/JPEG/PNG/WebP, maksimal 2MB. Tampil pada menu pengguna Anda.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <div className="flex flex-col gap-4">
-            {photoPreviewUrl ? (
-              <img
-                src={photoPreviewUrl}
-                alt="Pratinjau foto profil"
-                className="size-24 rounded-full border object-cover"
-              />
+          <CardFooter className="flex flex-col gap-2 sm:flex-row sm:justify-end">
+            {isEditing ? (
+              <>
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="w-full sm:w-auto"
+                  disabled={saving}
+                  onClick={cancelEditing}
+                  data-testid="profile-cancel"
+                >
+                  Batal
+                </Button>
+                <Button
+                  type="submit"
+                  className="w-full sm:w-auto"
+                  pending={saving}
+                  data-testid="profile-save"
+                >
+                  Simpan Perubahan
+                </Button>
+              </>
             ) : (
-              <div className="flex size-24 items-center justify-center rounded-full border border-dashed text-sm text-muted-foreground">
-                Belum ada foto profil
-              </div>
-            )}
-
-            <Field>
-              <FieldLabel htmlFor="profile-photo-input">Unggah foto profil</FieldLabel>
-              <FileInput
-                id="profile-photo-input"
-                accept="image/jpeg,image/png,image/webp"
-                placeholder="Pilih foto profil…"
-                inputLabel="Unggah foto profil"
-                onFileChange={(f) => void handlePhotoChange(f)}
-                disabled={photoUploading}
-                data-testid="photo-input"
-              />
-              <FieldError errors={photoErrors?.map((m) => ({ message: m }))} />
-            </Field>
-
-            {user.photo_url ? (
               <Button
                 type="button"
-                variant="outline"
                 className="w-full sm:w-auto"
-                pending={photoUploading}
-                onClick={() => void handlePhotoDelete()}
-                data-testid="profile-photo-delete"
+                onClick={startEditing}
+                data-testid="profile-edit-start"
               >
-                Hapus foto profil
+                <Pencil aria-hidden="true" className="size-4" />
+                Perbarui Profil
               </Button>
-            ) : null}
-          </div>
-        </CardContent>
-      </Card>
-
-      <Card className="w-full max-w-2xl">
-        <CardHeader>
-          <CardTitle>Tanda tangan</CardTitle>
-          <CardDescription>
-            PNG/JPG/JPEG, maksimal 2MB dan 2000×2000px. Dipakai pada ekspor PDF.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <div className="flex flex-col gap-4">
-            {previewUrl ? (
-              <img
-                src={previewUrl}
-                alt="Pratinjau tanda tangan"
-                className="h-24 w-auto rounded border bg-white object-contain p-2"
-              />
-            ) : (
-              <div className="flex h-24 items-center justify-center rounded border border-dashed text-sm text-muted-foreground">
-                Belum ada tanda tangan
-              </div>
             )}
-
-            <Field>
-              <FieldLabel htmlFor="profile-signature">Unggah tanda tangan</FieldLabel>
-              <FileInput
-                id="profile-signature"
-                accept="image/png,image/jpeg,image/jpg"
-                placeholder="Pilih file tanda tangan…"
-                inputLabel="Unggah tanda tangan"
-                onFileChange={(f) => void handleFileChange(f)}
-                disabled={uploading}
-                data-testid="signature-input"
-              />
-              <FieldError errors={signatureErrors?.map((m) => ({ message: m }))} />
-            </Field>
-
-            {/* Upload berjalan = FileInput & field disabled; progres tampil
-                sebagai toast (manual spinner inline dihapus — S8). */}
-          </div>
+          </CardFooter>
         </CardContent>
       </Card>
+      </form>
+
+
+      <div className="grid w-full max-w-2xl gap-6 sm:grid-cols-2">
+        <Card>
+          <CardHeader>
+            <CardTitle>Foto profil</CardTitle>
+            <CardDescription>
+              JPG/JPEG/PNG/WebP, maksimal 2MB. Tampil pada menu pengguna Anda.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <div className="flex flex-col gap-4">
+              {photoPreviewUrl ? (
+                <img
+                  src={photoPreviewUrl}
+                  alt="Pratinjau foto profil"
+                  className="size-24 rounded-full border object-cover"
+                />
+              ) : (
+                <div className="flex size-24 items-center justify-center rounded-full border border-dashed text-sm text-muted-foreground">
+                  Belum ada foto profil
+                </div>
+              )}
+
+              <Field>
+                <FieldLabel htmlFor="profile-photo-input">Unggah foto profil</FieldLabel>
+                <FileInput
+                  id="profile-photo-input"
+                  accept="image/jpeg,image/png,image/webp"
+                  placeholder="Pilih foto profil…"
+                  inputLabel="Unggah foto profil"
+                  onFileChange={(f) => void handlePhotoChange(f)}
+                  disabled={photoUploading}
+                  data-testid="photo-input"
+                />
+                <FieldError errors={photoErrors?.map((m) => ({ message: m }))} />
+              </Field>
+
+              {user.photo_url ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="w-full sm:w-auto"
+                  pending={photoUploading}
+                  onClick={() => void handlePhotoDelete()}
+                  data-testid="profile-photo-delete"
+                >
+                  <Trash2 aria-hidden="true" className="size-4" />
+                  Hapus foto profil
+                </Button>
+              ) : null}
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle>Tanda tangan</CardTitle>
+            <CardDescription>
+              PNG/JPG/JPEG, maksimal 2MB dan 2000×2000px. Dipakai pada ekspor PDF.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <div className="flex flex-col gap-4">
+              {previewUrl ? (
+                <img
+                  src={previewUrl}
+                  alt="Pratinjau tanda tangan"
+                  className="h-24 w-auto rounded border bg-white object-contain p-2"
+                />
+              ) : (
+                <div className="flex h-24 items-center justify-center rounded border border-dashed text-sm text-muted-foreground">
+                  Belum ada tanda tangan
+                </div>
+              )}
+
+              <Field>
+                <FieldLabel htmlFor="profile-signature">Unggah tanda tangan</FieldLabel>
+                <FileInput
+                  id="profile-signature"
+                  accept="image/png,image/jpeg,image/jpg"
+                  placeholder="Pilih file tanda tangan…"
+                  inputLabel="Unggah tanda tangan"
+                  onFileChange={(f) => void handleFileChange(f)}
+                  disabled={uploading}
+                  data-testid="signature-input"
+                />
+                <FieldError errors={signatureErrors?.map((m) => ({ message: m }))} />
+              </Field>
+
+              {user.signature_url ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="w-full sm:w-auto"
+                  pending={uploading}
+                  onClick={() => void handleSignatureDelete()}
+                  data-testid="profile-signature-delete"
+                >
+                  <Trash2 aria-hidden="true" className="size-4" />
+                  Hapus tanda tangan
+                </Button>
+              ) : null}
+            </div>
+          </CardContent>
+        </Card>
+      </div>
     </div>
   );
 }

@@ -15,7 +15,7 @@
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Mock } from "vitest";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Provider } from "react-redux";
 import { MemoryRouter } from "react-router-dom";
@@ -27,6 +27,7 @@ vi.mock("@/api/profile", () => ({
   fetchSignatureObjectUrl: vi.fn(),
   uploadProfilePhoto: vi.fn(),
   deleteProfilePhoto: vi.fn(),
+  deleteSignature: vi.fn(),
 }));
 vi.mock("@/lib/use-authorized-image-object-url", () => ({
   useAuthorizedImageObjectUrl: vi.fn(() => null),
@@ -45,6 +46,7 @@ const mockedUpdate = profileApi.updateProfile as unknown as Mock;
 const mockedUpload = profileApi.uploadSignature as unknown as Mock;
 const mockedFetchUrl = profileApi.fetchSignatureObjectUrl as unknown as Mock;
 const mockedUploadPhoto = profileApi.uploadProfilePhoto as unknown as Mock;
+const mockedDeleteSignature = profileApi.deleteSignature as unknown as Mock;
 const mockedDeletePhoto = profileApi.deleteProfilePhoto as unknown as Mock;
 const mockedUsePhotoUrl = useAuthorizedImageObjectUrl as unknown as Mock;
 
@@ -109,11 +111,35 @@ function signatureInput(): HTMLInputElement {
   return document.getElementById("profile-signature") as HTMLInputElement;
 }
 
-describe("ProfilePage — save profil", () => {
-  it("mengirim PUT /profile hanya phone/rank; sukses menyegarkan user", async () => {
+describe("ProfilePage — view-then-edit profil", () => {
+  it("view mode: Telepon/Pangkat/Jabatan render teks; tidak ada tombol simpan", () => {
+    renderProfile();
+
+    expect(screen.getByText("081234567890")).toBeTruthy();
+    expect(screen.getByText("Pengatur Muda")).toBeTruthy();
+    expect(screen.getByText("Staf Pelaksana")).toBeTruthy();
+    expect(screen.queryByTestId("profile-save")).toBeNull();
+    expect(screen.queryByTestId("profile-cancel")).toBeNull();
+  });
+
+  it("klik profile-edit-start → Telepon & Pangkat jadi input, footer berganti; Jabatan tetap teks", async () => {
+    renderProfile();
+
+    await userEvent.click(screen.getByTestId("profile-edit-start"));
+
+    expect(screen.getByLabelText(/telepon/i).tagName).toBe("INPUT");
+    expect(screen.getByLabelText(/pangkat/i).tagName).toBe("INPUT");
+    expect(screen.getByText("Staf Pelaksana")).toBeTruthy();
+    expect(screen.getByTestId("profile-save")).toBeTruthy();
+    expect(screen.getByTestId("profile-cancel")).toBeTruthy();
+    expect(screen.queryByTestId("profile-edit-start")).toBeNull();
+  });
+
+  it("mengirim PUT /profile hanya phone/rank; sukses menyegarkan user dan keluar edit mode", async () => {
     mockedUpdate.mockResolvedValueOnce({ ...user, rank: "Penata Muda" });
     const store = renderProfile();
 
+    await userEvent.click(screen.getByTestId("profile-edit-start"));
     await userEvent.clear(screen.getByLabelText(/pangkat/i));
     await userEvent.type(screen.getByLabelText(/pangkat/i), "Penata Muda");
     await userEvent.click(screen.getByTestId("profile-save"));
@@ -128,12 +154,15 @@ describe("ProfilePage — save profil", () => {
     });
     // setUser menyegarkan state store → header/sidebar membaca rank baru.
     expect(store.getState().auth.user?.rank).toBe("Penata Muda");
+    // Sukses → kembali ke view mode.
+    await waitFor(() => expect(screen.queryByTestId("profile-save")).toBeNull());
   });
 
   it("mengirim field kosong sebagai null (bukan string kosong)", async () => {
     mockedUpdate.mockResolvedValueOnce({ ...user, phone: null, rank: null });
     renderProfile();
 
+    await userEvent.click(screen.getByTestId("profile-edit-start"));
     await userEvent.clear(screen.getByLabelText(/telepon/i));
     await userEvent.clear(screen.getByLabelText(/pangkat/i));
     await userEvent.click(screen.getByTestId("profile-save"));
@@ -142,6 +171,21 @@ describe("ProfilePage — save profil", () => {
     const payload = mockedUpdate.mock.calls[0]?.[0] as Record<string, unknown>;
     expect(payload).not.toHaveProperty("position");
     expect(payload).toEqual({ phone: null, rank: null });
+  });
+
+  it("Batal → input hilang, teks kembali ke nilai server terbaru, tanpa request API", async () => {
+    const store = renderProfile();
+
+    await userEvent.click(screen.getByTestId("profile-edit-start"));
+    await userEvent.clear(screen.getByLabelText(/telepon/i));
+    await userEvent.type(screen.getByLabelText(/telepon/i), "081211122233");
+    // Server mengirim nilai lebih baru (mis. sinkronisasi lain) sebelum Batal.
+    store.dispatch(setUser({ ...user, phone: "081299990000" }));
+    await userEvent.click(screen.getByTestId("profile-cancel"));
+
+    expect(screen.getByText("081299990000")).toBeTruthy();
+    expect(screen.queryByLabelText(/telepon/i)).toBeNull();
+    expect(mockedUpdate).not.toHaveBeenCalled();
   });
 
   it("menampilkan error 422 per-field tanpa menimpa user", async () => {
@@ -153,6 +197,7 @@ describe("ProfilePage — save profil", () => {
     );
     renderProfile();
 
+    await userEvent.click(screen.getByTestId("profile-edit-start"));
     await userEvent.clear(screen.getByLabelText(/telepon/i));
     await userEvent.type(screen.getByLabelText(/telepon/i), "abc");
     await userEvent.click(screen.getByTestId("profile-save"));
@@ -174,6 +219,7 @@ describe("ProfilePage — save profil", () => {
     );
     renderProfile();
 
+    await userEvent.click(screen.getByTestId("profile-edit-start"));
     await userEvent.click(screen.getByTestId("profile-save"));
 
     await waitFor(() => {
@@ -181,6 +227,52 @@ describe("ProfilePage — save profil", () => {
       expect(toast).toBeTruthy();
       expect(toast!.textContent).toContain("Data profil tidak valid.");
     });
+  });
+});
+
+describe("ProfilePage — hapus tanda tangan", () => {
+  it("profile-signature-delete tampil hanya bila signature_url ada; klik → deleteSignature → setUser null + toast", async () => {
+    mockedDeleteSignature.mockResolvedValueOnce({
+      signature_url: null,
+      message: "Tanda tangan berhasil dihapus.",
+    });
+    const store = renderProfile();
+    store.dispatch(setUser({ ...user, signature_url: "/api/signatures/1" }));
+
+    await userEvent.click(await screen.findByTestId("profile-signature-delete"));
+
+    await waitFor(() => expect(mockedDeleteSignature).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(store.getState().auth.user?.signature_url).toBeNull());
+    await waitFor(() => {
+      const toast = document.querySelector("[data-sonner-toast]");
+      expect(toast).toBeTruthy();
+      expect(toast!.textContent).toContain("Tanda tangan berhasil dihapus.");
+    });
+    // Preview kembali ke placeholder.
+    expect(await screen.findByText(/belum ada tanda tangan/i)).toBeTruthy();
+  });
+
+  it("tanpa signature_url → tombol hapus absen", () => {
+    renderProfile();
+
+    expect(screen.queryByTestId("profile-signature-delete")).toBeNull();
+  });
+
+  it("hapus gagal → toast error, preview dan user tetap", async () => {
+    mockedDeleteSignature.mockRejectedValueOnce(
+      new ApiError("http", "This action is unauthorized.", { status: 403 }),
+    );
+    const store = renderProfile();
+    store.dispatch(setUser({ ...user, signature_url: "/api/signatures/1" }));
+
+    await userEvent.click(await screen.findByTestId("profile-signature-delete"));
+
+    await waitFor(() => {
+      const toast = document.querySelector("[data-sonner-toast]");
+      expect(toast).toBeTruthy();
+      expect(toast!.textContent).toContain("This action is unauthorized.");
+    });
+    expect(store.getState().auth.user?.signature_url).toBe("/api/signatures/1");
   });
 });
 
@@ -311,6 +403,7 @@ describe("ProfilePage — spinner pending + toast (T7b)", () => {
     mockedUpdate.mockResolvedValueOnce({ ...user, message: "Profil berhasil diperbarui." });
     renderProfile();
 
+    await userEvent.click(screen.getByTestId("profile-edit-start"));
     await userEvent.click(screen.getByTestId("profile-save"));
 
     await waitFor(() => {
@@ -318,7 +411,7 @@ describe("ProfilePage — spinner pending + toast (T7b)", () => {
       expect(toast).toBeTruthy();
       expect(toast!.textContent).toContain("Profil berhasil diperbarui.");
     });
-    expect(within(screen.getByTestId("profile-save").closest("form")!).queryByRole("status")).toBeNull();
+    expect(screen.queryByRole("status")).toBeNull();
   });
 
   it("save gagal non-validation → toast error pesan server", async () => {
@@ -327,6 +420,7 @@ describe("ProfilePage — spinner pending + toast (T7b)", () => {
     );
     renderProfile();
 
+    await userEvent.click(screen.getByTestId("profile-edit-start"));
     await userEvent.click(screen.getByTestId("profile-save"));
 
     await waitFor(() => {
@@ -345,6 +439,7 @@ describe("ProfilePage — spinner pending + toast (T7b)", () => {
     );
     renderProfile();
 
+    await userEvent.click(screen.getByTestId("profile-edit-start"));
     await userEvent.click(screen.getByTestId("profile-save"));
 
     await waitFor(() => expect(screen.getByText(/format telepon tidak valid/i)).toBeTruthy());
@@ -360,6 +455,7 @@ describe("ProfilePage — spinner pending + toast (T7b)", () => {
     mockedUpdate.mockImplementation(() => new Promise(() => {}));
     renderProfile();
 
+    await userEvent.click(screen.getByTestId("profile-edit-start"));
     const save = screen.getByTestId("profile-save");
     await userEvent.click(save);
 
@@ -508,6 +604,16 @@ describe("ProfilePage — photo response setelah save profil", () => {
     return document.getElementById("profile-photo-input") as HTMLInputElement;
   }
 
+  /** Masuk edit mode, isi Telepon/Pangkat, lalu submit (save pending). */
+  async function startSave() {
+    await userEvent.click(screen.getByTestId("profile-edit-start"));
+    await userEvent.clear(screen.getByLabelText(/telepon/i));
+    await userEvent.type(screen.getByLabelText(/telepon/i), "081398765432");
+    await userEvent.clear(screen.getByLabelText(/pangkat/i));
+    await userEvent.type(screen.getByLabelText(/pangkat/i), "Penata Muda");
+    await userEvent.click(screen.getByTestId("profile-save"));
+  }
+
   it("tidak mengembalikan phone/position/rank saat respons upload foto selesai setelah save", async () => {
     const save = Promise.withResolvers<unknown>();
     const uploadPhoto = Promise.withResolvers<unknown>();
@@ -515,14 +621,7 @@ describe("ProfilePage — photo response setelah save profil", () => {
     mockedUploadPhoto.mockImplementationOnce(() => uploadPhoto.promise);
     const store = renderProfile();
 
-    await userEvent.clear(screen.getByLabelText(/telepon/i));
-    await userEvent.type(screen.getByLabelText(/telepon/i), "081398765432");
-    await userEvent.clear(screen.getByLabelText(/jabatan/i));
-    await userEvent.type(screen.getByLabelText(/jabatan/i), "Analis Sistem");
-    await userEvent.clear(screen.getByLabelText(/pangkat/i));
-    await userEvent.type(screen.getByLabelText(/pangkat/i), "Penata Muda");
-    await userEvent.click(screen.getByTestId("profile-save"));
-
+    await startSave();
     await waitFor(() => expect(mockedUpdate).toHaveBeenCalledTimes(1));
     const file = new File(["png-bytes"], "foto.png", { type: "image/png" });
     await userEvent.upload(photoInput(), file);
@@ -536,8 +635,6 @@ describe("ProfilePage — photo response setelah save profil", () => {
       message: "Profil berhasil diperbarui.",
     });
     await waitFor(() => expect(store.getState().auth.user?.phone).toBe("081398765432"));
-    expect(store.getState().auth.user?.position).toBe("Analis Sistem");
-    expect(store.getState().auth.user?.rank).toBe("Penata Muda");
 
     uploadPhoto.resolve({
       photo_url: "/api/profile-photos/1",
@@ -562,14 +659,7 @@ describe("ProfilePage — photo response setelah save profil", () => {
     const store = renderProfile();
     store.dispatch(setUser({ ...user, photo_url: "/api/profile-photos/1" }));
 
-    await userEvent.clear(screen.getByLabelText(/telepon/i));
-    await userEvent.type(screen.getByLabelText(/telepon/i), "081398765432");
-    await userEvent.clear(screen.getByLabelText(/jabatan/i));
-    await userEvent.type(screen.getByLabelText(/jabatan/i), "Analis Sistem");
-    await userEvent.clear(screen.getByLabelText(/pangkat/i));
-    await userEvent.type(screen.getByLabelText(/pangkat/i), "Penata Muda");
-    await userEvent.click(screen.getByTestId("profile-save"));
-
+    await startSave();
     await waitFor(() => expect(mockedUpdate).toHaveBeenCalledTimes(1));
     await userEvent.click(await screen.findByTestId("profile-photo-delete"));
     await waitFor(() => expect(mockedDeletePhoto).toHaveBeenCalledTimes(1));
