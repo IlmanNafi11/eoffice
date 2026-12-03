@@ -59,10 +59,13 @@ class ProfileController extends Controller
         // Same per-user lock as deleteSignature: the delete's unlink must not
         // race this pointer commit. Unique filenames (ImageSignatureService)
         // already make the bytes race-safe; the lock keeps the pointer and
-        // the old-file cleanup serialized. TTL 30s > normalize() runtime so
-        // the lock cannot expire mid-image-processing; block(3) is the client
-        // waiting, not the lock lifetime (ship review #41: 5s was shorter
-        // than a slow decode).
+        // the old-file cleanup serialized. TTL 30s comfortably exceeds
+        // normalize()'s bounded decode runtime (the 16M-px budget from
+        // PdfImage::maxDecodedPixels() caps any single decode), and expiry
+        // degrades gracefully anyway — unique names keep the bytes safe;
+        // worst case is pointer last-write-wins plus an orphan the daily
+        // prune collects. block(3) is the client waiting, not the lock
+        // lifetime (ship review #41: 5s was shorter than a slow decode).
         //
         // Single-node assumption: with CACHE_DRIVER=file the lock lives on
         // local disk, so it serializes per app node only. Unique filenames
@@ -76,7 +79,11 @@ class ProfileController extends Controller
                 $user->id,
             );
 
-            $oldPath = $user->signature_path;
+            // Read the pointer INSIDE the lock from a FRESH row: `$user` was
+            // hydrated before acquiring the lock, so a racing upload that
+            // committed first would otherwise be invisible and the delete
+            // below would unlink its newer bytes (same rule as deleteSignature).
+            $oldPath = $user->fresh()->signature_path;
 
             try {
                 DB::transaction(fn () => $user->update(['signature_path' => $path]));
@@ -91,7 +98,16 @@ class ProfileController extends Controller
                 throw $e;
             }
 
-            if (SignaturePath::owned($user->id, $oldPath) && ! Storage::disk('local')->delete($oldPath)) {
+            if ($oldPath !== null && ! SignaturePath::owned($user->id, $oldPath)) {
+                // A tampered row pointing into a sibling private directory
+                // or at another user's file is quarantined as evidence and
+                // logged, never erased (same rule as deletePhoto and
+                // UserController::erasePrivateMedia, ship review #41).
+                Log::warning('signature.upload.skipped_tampered_path', [
+                    'user_id' => $user->id,
+                    'path' => addcslashes($oldPath, "\0..\37\\"),
+                ]);
+            } elseif (SignaturePath::owned($user->id, $oldPath) && ! Storage::disk('local')->delete($oldPath)) {
                 Log::warning('signature.upload.old_file_unremovable', [
                     'user_id' => $user->id,
                     'path' => addcslashes($oldPath, "\0..\37\\"),
@@ -129,7 +145,7 @@ class ProfileController extends Controller
             Storage::disk('local')->delete($path);
             Log::warning('profile_photos.replace.failed', [
                 'user_id' => $user->id,
-                'path' => $path,
+                'path' => addcslashes($path, "\0..\37\\"),
                 'error' => $e->getMessage(),
             ]);
 
@@ -158,17 +174,27 @@ class ProfileController extends Controller
         } catch (\Throwable $e) {
             Log::warning('profile_photos.delete.failed', [
                 'user_id' => $user->id,
-                'path' => $path,
+                'path' => addcslashes((string) $path, "\0..\37\\"),
                 'error' => $e->getMessage(),
             ]);
 
             throw $e;
         }
 
-        if (ProfilePhotoPath::scoped($path, 'profile-photos') && ! Storage::disk('local')->delete($path)) {
-            Log::warning('profile_photos.delete.unremovable_file', [
+        if (ProfilePhotoPath::scoped($path, 'profile-photos')) {
+            if (! Storage::disk('local')->delete($path)) {
+                Log::warning('profile_photos.delete.unremovable_file', [
+                    'user_id' => $user->id,
+                    'path' => addcslashes($path, "\0..\37\\"),
+                ]);
+            }
+        } elseif ($path !== null && $path !== '') {
+            // A tampered row pointing outside the photo directory is
+            // quarantined as evidence and logged, never erased (same rule as
+            // UserController::erasePrivateMedia, ship review #41).
+            Log::warning('profile_photos.delete.skipped_tampered_path', [
                 'user_id' => $user->id,
-                'path' => $path,
+                'path' => addcslashes($path, "\0..\37\\"),
             ]);
         }
 
@@ -199,7 +225,7 @@ class ProfileController extends Controller
             } catch (\Throwable $e) {
                 Log::warning('signature.delete.failed', [
                     'user_id' => $user->id,
-                    'path' => $path,
+                    'path' => addcslashes((string) $path, "\0..\37\\"),
                     'error' => $e->getMessage(),
                 ]);
 
@@ -210,12 +236,19 @@ class ProfileController extends Controller
             // private directory or at another user's file is quarantined as
             // evidence and logged, never erased (same rule as
             // deletePhoto/erasePrivateMedia, ship review #41).
-            if ($user->fresh()->signature_path === null
-                && SignaturePath::owned($user->id, $path)
-                && ! Storage::disk('local')->delete($path)) {
+            if ($user->fresh()->signature_path !== null) {
+                // A racing re-upload re-committed a pointer between the
+                // delete's commit and this check: its bytes are live again,
+                // so the old file must stay (pointer double-check invariant).
+            } elseif (! SignaturePath::owned($user->id, $path)) {
+                Log::warning('signature.delete.skipped_tampered_path', [
+                    'user_id' => $user->id,
+                    'path' => addcslashes((string) $path, "\0..\37\\"),
+                ]);
+            } elseif (! Storage::disk('local')->delete($path)) {
                 Log::warning('signature.delete.unremovable_file', [
                     'user_id' => $user->id,
-                    'path' => addcslashes($path, "\0..\37\\"),
+                    'path' => addcslashes((string) $path, "\0..\37\\"),
                 ]);
             }
 
