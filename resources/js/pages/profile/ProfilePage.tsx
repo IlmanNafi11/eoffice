@@ -19,7 +19,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { Loader2, Pencil, Trash2 } from "lucide-react";
 import { toast } from "sonner";
-import { toUiError, fieldErrorsByKey } from "@/lib/ui-errors";
+import { toUiError, fieldErrorsByKey, type UiError } from "@/lib/ui-errors";
 import { SIGNATURE_RULE, PROFILE_PHOTO_RULE, validateUploads } from "@/lib/upload-validate";
 import { initials } from "@/lib/utils";
 import { ROLE_LABELS } from "@/lib/roles-meta";
@@ -59,6 +59,26 @@ function DefinitionRow({ label, value }: { label: string; value: string | null }
       <span className="font-medium">{value && value.trim() !== "" ? value : "—"}</span>
     </div>
   );
+}
+
+/** Terapkan error API: per-field ke FieldError, sisanya banner; toast SELALU tampil. */
+function applyUiError(
+  ui: UiError,
+  setFieldErrors: (errors: Record<string, string[]>) => void,
+  setMessage: (message: string) => void,
+) {
+  if (ui.fields && Object.keys(ui.fields).length > 0) {
+    setFieldErrors(
+      Object.fromEntries(
+        Object.entries(fieldErrorsByKey(ui.fields)).map(([field, m]) => [field, [m]]),
+      ),
+    );
+  } else {
+    setMessage(ui.message);
+  }
+  // Selalu terlihat: 422 dengan kunci field yang tak dirender halaman tidak
+  // boleh gagal senyap (ship#14 F4) — toast tetap muncul di atas field error.
+  toast.error(ui.message);
 }
 
 export function ProfilePage() {
@@ -126,6 +146,11 @@ export function ProfilePage() {
   }, [user?.id, setAndTrackPreviewUrl]);
 
   function startEditing() {
+    // Seed dari `user` terkini, bukan state lama: setUser dengan id sama
+    // tidak memicu ulang efek sinkronisasi, jadi edit harus mengambil nilai
+    // server terbaru saat dimulai (ship review #40).
+    setPhone(user?.phone ?? "");
+    setRank(user?.rank ?? "");
     setFieldErrors({});
     setMessage(null);
     setIsEditing(true);
@@ -160,20 +185,7 @@ export function ProfilePage() {
       toast.success(result.message);
       setIsEditing(false);
     } catch (err) {
-      const ui = toUiError(err);
-      if (ui.fields && Object.keys(ui.fields).length > 0) {
-        const byKey = fieldErrorsByKey(ui.fields);
-        setFieldErrors(
-          Object.fromEntries(
-            Object.entries(byKey).map(([field, m]) => [field, [m]]),
-          ),
-        );
-      } else {
-        setMessage(ui.message);
-      }
-      // Selalu terlihat: 422 dengan kunci field yang tak dirender halaman
-      // tidak boleh gagal senyap (ship#14 F4) — banner inline tetap dirender.
-      toast.error(ui.message);
+      applyUiError(toUiError(err), setFieldErrors, setMessage);
     } finally {
       setSaving(false);
     }
@@ -209,20 +221,7 @@ export function ProfilePage() {
       // Sukses → toast saja (S8).
       toast.success(result.message);
     } catch (err) {
-      const ui = toUiError(err);
-      if (ui.fields && Object.keys(ui.fields).length > 0) {
-        const byKey = fieldErrorsByKey(ui.fields);
-        setFieldErrors(
-          Object.fromEntries(
-            Object.entries(byKey).map(([field, m]) => [field, [m]]),
-          ),
-        );
-      } else {
-        setMessage(ui.message);
-      }
-      // Selalu terlihat — kunci field yang tak punya <FieldError> di halaman
-      // tidak boleh gagal senyap (ship#14 F4).
-      toast.error(ui.message);
+      applyUiError(toUiError(err), setFieldErrors, setMessage);
     } finally {
       setUploading(false);
     }
@@ -247,17 +246,7 @@ export function ProfilePage() {
       dispatch(setPhotoUrl(result.photo_url));
       toast.success(result.message);
     } catch (err) {
-      const ui = toUiError(err);
-      if (ui.fields && Object.keys(ui.fields).length > 0) {
-        setFieldErrors(
-          Object.fromEntries(
-            Object.entries(fieldErrorsByKey(ui.fields)).map(([field, m]) => [field, [m]]),
-          ),
-        );
-      } else {
-        setMessage(ui.message);
-      }
-      toast.error(ui.message);
+      applyUiError(toUiError(err), setFieldErrors, setMessage);
     } finally {
       setPhotoUploading(false);
     }
@@ -273,9 +262,7 @@ export function ProfilePage() {
       dispatch(setPhotoUrl(result.photo_url));
       toast.success(result.message);
     } catch (err) {
-      const ui = toUiError(err);
-      setMessage(ui.message);
-      toast.error(ui.message);
+      applyUiError(toUiError(err), setFieldErrors, setMessage);
     } finally {
       setPhotoUploading(false);
     }
@@ -292,9 +279,7 @@ export function ProfilePage() {
       dispatch(setUser({ ...user, signature_url: result.signature_url }));
       toast.success(result.message);
     } catch (err) {
-      const ui = toUiError(err);
-      setMessage(ui.message);
-      toast.error(ui.message);
+      applyUiError(toUiError(err), setFieldErrors, setMessage);
     } finally {
       setUploading(false);
     }
@@ -326,7 +311,6 @@ export function ProfilePage() {
         </p>
       </div>
 
-      <form onSubmit={handleSave} noValidate data-profile-form>
       <Card className="w-full max-w-2xl">
         <CardContent className="flex flex-col gap-6">
           {/* Header identitas: avatar + nama + peran·tim + NIP kanan. */}
@@ -349,7 +333,7 @@ export function ProfilePage() {
 
           <Separator />
 
-          <form onSubmit={handleSave} noValidate data-profile-form>
+          <form id="profile-form" onSubmit={handleSave} noValidate>
             <div className="flex flex-col gap-4">
               {message ? (
                 <p
@@ -426,6 +410,7 @@ export function ProfilePage() {
                 </Button>
                 <Button
                   type="submit"
+                  form="profile-form"
                   className="w-full sm:w-auto"
                   pending={saving}
                   data-testid="profile-save"
@@ -447,9 +432,6 @@ export function ProfilePage() {
           </CardFooter>
         </CardContent>
       </Card>
-      </form>
-
-
       <div className="grid w-full max-w-2xl gap-6 sm:grid-cols-2">
         <Card>
           <CardHeader>

@@ -187,6 +187,17 @@ describe("ProfilePage — view-then-edit profil", () => {
     expect(screen.queryByLabelText(/telepon/i)).toBeNull();
     expect(mockedUpdate).not.toHaveBeenCalled();
   });
+  it("klik Perbarui Profil setelah setUser baru → input memuat nilai server terbaru, bukan state lama", async () => {
+    const store = renderProfile();
+
+    // Admin mengubah nilai di belakang layar; setUser tiba saat halaman
+    // terbuka (id sama — efek sinkronisasi tidak berjalan ulang).
+    store.dispatch(setUser({ ...user, phone: "081299990000", rank: "Penata Muda" }));
+    await userEvent.click(screen.getByTestId("profile-edit-start"));
+
+    expect((screen.getByLabelText(/telepon/i) as HTMLInputElement).value).toBe("081299990000");
+    expect((screen.getByLabelText(/pangkat/i) as HTMLInputElement).value).toBe("Penata Muda");
+  });
 
   it("menampilkan error 422 per-field tanpa menimpa user", async () => {
     mockedUpdate.mockRejectedValueOnce(

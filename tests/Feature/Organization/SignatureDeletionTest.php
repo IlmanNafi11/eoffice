@@ -1,10 +1,13 @@
 <?php
 
 namespace Tests\Feature\Organization;
+
 use App\Models\Field;
 use App\Models\Team;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Testing\TestResponse;
 use Laravel\Sanctum\Sanctum;
@@ -100,3 +103,78 @@ class SignatureDeletionTest extends TestCase
     {
         $this->deleteJson('/api/profile/signature')->assertUnauthorized();
     }
+
+    public function test_never_unlinks_a_path_that_points_into_a_sibling_directory(): void
+    {
+        Storage::fake('local');
+        Storage::disk('local')->put('profile-photos/keep.png', 'other-user-evidence');
+        $this->user->update(['signature_path' => 'profile-photos/keep.png']);
+
+        $res = $this->deleteSignature();
+
+        $res->assertOk()->assertJsonPath('data.signature_url', null);
+        $this->assertNull($this->user->fresh()->signature_path);
+        Storage::disk('local')->assertExists('profile-photos/keep.png');
+    }
+
+    public function test_failed_pointer_commit_keeps_the_file_and_pointer(): void
+    {
+        Storage::fake('local');
+        $this->setUserSignature($this->user);
+        $path = $this->user->fresh()->signature_path;
+        DB::shouldReceive('transaction')->once()->andThrow(new \RuntimeException('db unavailable'));
+
+        try {
+            $this->deleteSignature();
+            $this->fail('The injected DB failure must surface.');
+        } catch (\RuntimeException) {
+            // Expected: the injected failure surfaces as a 500.
+        }
+
+        $this->assertSame($path, $this->user->fresh()->signature_path);
+        Storage::disk('local')->assertExists($path);
+    }
+
+    public function test_failed_pointer_commit_removes_the_new_file_and_keeps_the_old(): void
+    {
+        Storage::fake('local');
+        $old = "signatures/{$this->user->id}-old.png";
+        Storage::disk('local')->put($old, 'old-bytes');
+        $this->user->update(['signature_path' => $old]);
+        DB::shouldReceive('transaction')->once()->andThrow(new \RuntimeException('db unavailable'));
+
+        $this->actingAs(Sanctum::actingAs($this->user));
+
+        try {
+            $this->postJson('/api/profile/signature', [
+                'signature' => UploadedFile::fake()->image('sig.png', 300, 100),
+            ]);
+            $this->fail('The injected DB failure must surface.');
+        } catch (\RuntimeException) {
+            // Expected: the injected failure surfaces as a 500.
+        }
+
+        $this->assertSame($old, $this->user->fresh()->signature_path);
+        Storage::disk('local')->assertExists($old);
+        $this->assertSame([$old], Storage::disk('local')->files('signatures'));
+    }
+
+    public function test_upload_writes_a_unique_path_and_removes_the_previous_file(): void
+    {
+        Storage::fake('local');
+        $old = "signatures/{$this->user->id}-old.png";
+        Storage::disk('local')->put($old, 'old-bytes');
+        $this->user->update(['signature_path' => $old]);
+        $this->actingAs(Sanctum::actingAs($this->user));
+
+        $res = $this->postJson('/api/profile/signature', [
+            'signature' => UploadedFile::fake()->image('sig.png', 300, 100),
+        ]);
+
+        $res->assertOk();
+        $new = $this->user->fresh()->signature_path;
+        $this->assertNotSame($old, $new);
+        Storage::disk('local')->assertExists($new);
+        Storage::disk('local')->assertMissing($old);
+    }
+}

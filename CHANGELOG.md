@@ -5,6 +5,29 @@ Rilis internal dibatasi oleh modul; lihat `SPEC-*.md` untuk kontrak tiap modul.
 
 ## [Unreleased]
 
+### Fixed (full-stack, 2026-12-03 — closeout ship review #40)
+- `DELETE /api/profile/signature` menghapus file melalui guard `scoped`
+  (di dalam `signatures/`, realpath) — pointer tampered yang menunjuk ke
+  direktori sibling dikarantina sebagai bukti dan dilog, bukan dihapus
+  (konsisten dengan `deletePhoto`/`erasePrivateMedia`).
+- Jalur hapus vs unggah tanda tangan kini diserialisasi dengan lock
+  per-user (`signature:{id}`), dan nama file tanda tangan dibuat unik per
+  unggah (`signatures/{id}-{uniqid}.png`) sehingga unggah baru tidak
+  mungkin terhapus oleh DELETE yang balapan; unggah gagal (DB) menghapus
+  file barunya dan membiarkan pointer + file lama utuh.
+- `POST /api/profile/signature` mendapat bucket throttle khusus
+  `profile-signature-upload` (10/menit per user) dan tidak lagi menguras
+  bucket `api` 60/menit — sejajar dengan unggah foto profil.
+- ProfilePage: `<form>` bersarang (invalid HTML, atribut `data-profile-form`
+  mati) diganti satu `<form id="profile-form">` dengan tombol submit footer
+  terhubung via atribut `form`; "Perbarui Profil" kini men-seed ulang input
+  dari nilai `user` terbaru (mencegah nilai usang menimpa perubahan admin);
+  lima blok catch error yang duplikat disatukan ke helper `applyUiError`.
+- UsersPage: panel hasil import diumumkan ke screen reader (`role="status"`).
+- Bukti: PHPUnit 1338 passed / 4 pre-existing env failures
+  (`NumberFormatter`, workstation tanpa `ext-intl`) + Pint clean; Vitest
+  1110/1110; typecheck + build hijau.
+
 ### Added (full-stack, 2026-12-03 — profile self-service & user actions)
 - Jabatan kini admin-only: `PUT /api/profile` hanya menerima `phone` dan
   `rank`; payload yang membawa `position` (termasuk `null` eksplisit) dijawab

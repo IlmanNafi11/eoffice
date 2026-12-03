@@ -261,6 +261,8 @@ describe("UsersPage — import", () => {
     // Panel hasil tersaji.
     await waitFor(() => expect(screen.getByTestId("import-result")).toBeTruthy());
     const panel = screen.getByTestId("import-result");
+    // Perubahan status diumumkan ke screen reader tanpa memindahkan fokus.
+    expect(panel.getAttribute("role")).toBe("status");
     expect(within(panel).getByText(/3.*diimpor/i)).toBeTruthy();
     expect(within(panel).getByText(/1.*dilewati/i)).toBeTruthy();
     expect(

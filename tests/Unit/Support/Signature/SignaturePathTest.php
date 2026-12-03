@@ -40,6 +40,7 @@ class SignaturePathTest extends TestCase
 
         $this->assertTrue(SignaturePath::exists($relative));
     }
+
     public function test_scoped_accepts_a_path_inside_the_signature_directory(): void
     {
         $relative = 'signatures/'.uniqid('probe-', true).'.png';

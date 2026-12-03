@@ -3,16 +3,20 @@ info:
   title: Intern Kominfo API
   version: 6.18.0
   description: |
-    **v6.18.0 — profil self-service: jabatan admin-only (breaking removal):**
+    **v6.18.0 — profile jabatan admin-only + signature delete (ship review #40 closeout):**
     - `PUT /api/profile` no longer accepts `position` (jabatan). The field is
       now admin-only (`PUT /api/admin/users/{user}`); a request that carries
       `position` — a string or an explicit `null` — answers `422` with
       "Jabatan diatur oleh admin dan tidak dapat diubah mandiri." Request
-      payloads with only `phone`/`rank` are unchanged.
-    - `#/components/schemas/UpdateProfileRequest` drops the `position`
-      property. Any client still sending it is a stale client and must drop
-      the key; the rejection is explicit rather than a silent ignore so the
-      regression is visible at the first request.
+      payloads with only `phone`/`rank` are unchanged. The
+      `UpdateProfileRequest` schema drops the `position` property.
+    - Added `DELETE /api/profile/signature` — deletes the current user's
+      signature. Idempotent: always 200 with `signature_url: null`, even
+      when no signature was set. The unlink is scoped to `signatures/` and
+      serialized against uploads with a per-user lock.
+    - `POST /api/profile/signature` is rate-limited by a dedicated
+      `profile-signature-upload` bucket (10/min per user), matching the
+      photo-upload bucket; it no longer drains the shared 60/min API bucket.
 
     **v6.17.8 — monitoring payload narrowing + reminder date bound (ship review #39):**
     - `GET /api/admin/wfh/monitoring` no longer returns the `not_checked_in`
@@ -188,15 +192,6 @@ info:
       range, either bound may be given alone), matching `GET /api/admin/wfh/reports`.
       Precedence: `date_from`/`date_to` > `date`/`month` > all reports. Existing
       `date`/`month` filters are unchanged (non-breaking).
-
-    **v6.18.0 — profile jabatan admin-only + signature delete:**
-    - `PUT /api/profile` no longer accepts `position` (string or explicit
-      `null`): jabatan is admin-only and the endpoint answers 422 with a
-      domain message instead of silently ignoring the field. The
-      `UpdateProfileRequest` schema drops `position`.
-    - Added `DELETE /api/profile/signature` — deletes the current user's
-      signature. Idempotent: always 200 with `signature_url: null`, even
-      when no signature was set.
 
     **v6.10.0 — QR document verification removed:**
     - `GET /api/verify/{token}` (JSON and the `Accept: text/html` 302
@@ -3557,7 +3552,7 @@ paths:
   /api/profile/signature:
     post:
       tags: [Profile]
-      summary: Upload signature image
+      summary: Upload signature image (rate-limited 10/min per user, dedicated bucket)
       operationId: uploadSignature
       requestBody:
         required: true

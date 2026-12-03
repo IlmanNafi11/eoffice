@@ -141,6 +141,44 @@ class ProfileUpdateTest extends TestCase
         $res->assertStatus(422);
     }
 
+    public function test_admin_is_rejected_too_position_is_admin_endpoint_only(): void
+    {
+        // The restriction is endpoint-level, not role-level: jabatan is only
+        // writable via PUT /api/admin/users/{user}, never via self-service —
+        // even for a permission holder.
+        $admin = User::factory()->create(['team_id' => $this->user->team_id]);
+        $admin->assignRole('admin');
+
+        $res = $this->actingAs(Sanctum::actingAs($admin))
+            ->putJson('/api/profile', [
+                'phone' => '081298765432',
+                'position' => 'Analis Sistem Informasi',
+            ]);
+
+        $res->assertStatus(422)
+            ->assertJsonPath('message', 'Jabatan diatur oleh admin dan tidak dapat diubah mandiri.');
+        $this->assertDatabaseHas('users', ['id' => $admin->id, 'position' => null]);
+    }
+
+    public function test_position_with_another_invalid_field_is_still_rejected_and_untouched(): void
+    {
+        // FormRequest validation runs before the controller guard, so a
+        // payload carrying both `position` and an invalid phone answers the
+        // validation 422 (field errors), not the domain message. What matters
+        // is pinned here: neither branch writes `position` — there is no
+        // silent success and no partial update.
+        $res = $this->putProfile([
+            'phone' => str_repeat('8', 21),
+            'position' => 'Analis Sistem Informasi',
+        ]);
+
+        $res->assertStatus(422);
+        $this->assertDatabaseHas('users', [
+            'id' => $this->user->id,
+            'phone' => '08111111111',
+            'position' => 'Staf Pelaksana',
+        ]);
+    }
     public function test_unauthenticated_request_is_rejected(): void
     {
         $this->putJson('/api/profile', ['phone' => '0812'])->assertUnauthorized();

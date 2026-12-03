@@ -164,8 +164,12 @@ export function UsersPage() {
         )}
       </div>
 
+      {/* Hasil import adalah perubahan status yang diumumkan, bukan dialog:
+          role=status (aria-live polite) agar screen reader membacakannya
+          tanpa memindahkan fokus (ship review #40 a11y). */}
       {importResult && (
         <div
+          role="status"
           data-testid="import-result"
           className="rounded-lg border border-border bg-muted/40 px-4 py-3 text-sm"
         >
