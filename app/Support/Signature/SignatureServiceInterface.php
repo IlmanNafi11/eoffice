@@ -11,7 +11,7 @@ interface SignatureServiceInterface
      * @param  string  $sourcePath  Temporary upload path
      * @param  int  $userId  User ID for output filename
      * @return string Relative storage path, unique per upload
-     *                (`signatures/{userId}-{uniqid}.png` since ship review
+     *                (`signatures/{userId}-{token}.png` since ship review
      *                #40). The name changes on every upload — callers must
      *                persist the returned value and never derive it from
      *                the user id.

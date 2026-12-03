@@ -6,6 +6,7 @@ use App\Support\Signature\ImageSignatureService;
 use App\Support\Signature\SignatureServiceInterface;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\ValidationException;
 use Tests\TestCase;
 
 class ImageSignatureServiceTest extends TestCase
@@ -90,5 +91,43 @@ class ImageSignatureServiceTest extends TestCase
 
         $this->assertStringStartsWith('signatures/8-', $path);
         Storage::disk('local')->assertExists($path);
+    }
+
+    public function test_rejects_a_truncated_png_with_422_before_decode(): void
+    {
+        // Header-only valid, byte stream truncated: getimagesize() passes,
+        // ImageStructure::isComplete() must refuse it before Intervention
+        // decodes (ship review #41: the photo path had this guard, the
+        // signature path did not, leaving a 500 + CPU amplification loop).
+        $file = UploadedFile::fake()->create('truncated.png', 1, 'image/png');
+        $bytes = "\x89PNG\r\n\x1a\n"
+            .pack('N', 13).'IHDR'
+            .pack('NNCCCCC', 2, 2, 8, 6, 0, 0, 0)
+            .pack('N', 0);
+        file_put_contents($file->getRealPath(), $bytes);
+
+        try {
+            $this->service->normalize($file->getRealPath(), 9);
+            $this->fail('A truncated PNG must be rejected.');
+        } catch (ValidationException $e) {
+            $this->assertSame(['Format tanda tangan tidak didukung.'], $e->errors()['signature']);
+        }
+
+        $this->assertSame([], Storage::disk('local')->files('signatures'));
+    }
+
+    public function test_rejects_a_malformed_png_whose_header_passes(): void
+    {
+        $file = UploadedFile::fake()->create('malformed.png', 1, 'image/png');
+        $bytes = "\x89PNG\r\n\x1a\n"
+            .pack('N', 13).'IHDR'
+            .pack('NNCCCCC', 2, 2, 8, 6, 0, 0, 0)
+            .pack('N', 0)
+            .'corrupt-idat';
+        file_put_contents($file->getRealPath(), $bytes);
+
+        $this->expectException(ValidationException::class);
+
+        $this->service->normalize($file->getRealPath(), 10);
     }
 }

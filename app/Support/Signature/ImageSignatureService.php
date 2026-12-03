@@ -2,7 +2,12 @@
 
 namespace App\Support\Signature;
 
+use App\Support\Pdf\PdfImage;
+use App\Support\ProfilePhoto\ImageStructure;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
+use Intervention\Image\Exceptions\DecoderException;
 use Intervention\Image\Laravel\Facades\Image;
 
 class ImageSignatureService implements SignatureServiceInterface
@@ -13,15 +18,47 @@ class ImageSignatureService implements SignatureServiceInterface
 
     public function normalize(string $sourcePath, int $userId): string
     {
-        $image = Image::decode($sourcePath);
+        // Same guard order as ProfilePhotoStore: dimension header first
+        // (pixel bombs refused before any bitmap allocation), then the cheap
+        // structural check so a truncated stream never reaches the decoder,
+        // then decode with residual failures mapped to 422 instead of a 500
+        // (ship review #41: the photo path had these guards, this one did
+        // not, leaving an authenticated attacker a cheap CPU-amplification
+        // loop through repeated malformed uploads).
+        $info = @getimagesize($sourcePath);
+
+        if (
+            ! is_array($info)
+            || ! isset($info[0], $info[1], $info['mime'])
+            || ! is_int($info[0]) || ! is_int($info[1])
+            || $info[0] < 1 || $info[1] < 1
+        ) {
+            $this->reject('Format tanda tangan tidak didukung.');
+        }
+
+        if (($info[0] * $info[1]) > PdfImage::maxDecodedPixels()) {
+            $this->reject('Gambar terlalu besar untuk diproses.');
+        }
+
+        if (! ImageStructure::isComplete((string) file_get_contents($sourcePath))) {
+            $this->reject('Format tanda tangan tidak didukung.');
+        }
+
+        try {
+            $image = Image::decode($sourcePath);
+        } catch (DecoderException) {
+            $this->reject('Format tanda tangan tidak didukung.');
+        }
 
         $this->trimWhitespace($image);
 
         $image->scale(width: self::MAX_WIDTH, height: self::MAX_HEIGHT);
 
         // Unique per upload: the delete endpoint can then never erase bytes
-        // written by a later upload, since the names differ (ship review #40).
-        $relativePath = "signatures/{$userId}-".uniqid().'.png';
+        // written by a later upload, since the names differ. Random, not
+        // time-derived (`uniqid()`), so safety does not lean on microsecond
+        // uniqueness — same scheme as ProfilePhotoStore (ship review #41).
+        $relativePath = "signatures/{$userId}-".Str::random(12).'.png';
         Storage::disk('local')->makeDirectory('signatures');
         $fullPath = Storage::disk('local')->path($relativePath);
 
@@ -79,5 +116,11 @@ class ImageSignatureService implements SignatureServiceInterface
         $cropH = min($height - $cropY, $bottom - $top + 2 * $padding);
 
         $image->crop($cropW, $cropH, $cropX, $cropY);
+    }
+
+    /** Client-owned failures are field-scoped so the UI can show FieldError. */
+    private function reject(string $message): never
+    {
+        throw ValidationException::withMessages(['signature' => [$message]]);
     }
 }
