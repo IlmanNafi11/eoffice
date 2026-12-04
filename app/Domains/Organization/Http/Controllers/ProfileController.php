@@ -95,7 +95,7 @@ class ProfileController extends Controller
                     // was hydrated before acquiring the lock, so a racing upload
                     // or delete that committed first would otherwise be invisible
                     // and the cleanup below would unlink its newer bytes.
-                    $oldPath = $user->fresh()->signature_path;
+                    $oldPath = $user->fresh()?->signature_path;
 
                     try {
                         DB::transaction(fn () => $user->update(['signature_path' => $path]));
@@ -166,7 +166,7 @@ class ProfileController extends Controller
                     // Read the pointer INSIDE the lock from a FRESH row: the
                     // hydrated model may be stale behind a racing commit, and
                     // the cleanup below must unlink the row's real old file.
-                    $oldPath = $user->fresh()->photo_path;
+                    $oldPath = $user->fresh()?->photo_path;
 
                     try {
                         DB::transaction(fn () => $user->update(['photo_path' => $path]));
@@ -222,7 +222,7 @@ class ProfileController extends Controller
                 // lock could be replaced by a racing upload's commit, and the
                 // delete would then null the fresh pointer (ship review #43,
                 // same invariant as deleteSignature).
-                $path = $user->fresh()->photo_path;
+                $path = $user->fresh()?->photo_path;
 
                 // Commit the pointer change first: a DB failure must leave
                 // the file intact, otherwise a restored pointer references
@@ -239,7 +239,7 @@ class ProfileController extends Controller
                     throw $e;
                 }
 
-                if ($user->fresh()->photo_path !== null) {
+                if ($user->fresh()?->photo_path !== null) {
                     // A racing re-upload re-committed a pointer between the
                     // delete's commit and this check: its bytes are live
                     // again, so the old file must stay (pointer double-check
@@ -281,7 +281,7 @@ class ProfileController extends Controller
                 // Read the pointer INSIDE the lock: a pointer read before the
                 // lock could be replaced by a racing upload's commit, and the
                 // delete would then null the fresh pointer (ship review #41).
-                $path = $user->fresh()->signature_path;
+                $path = $user->fresh()?->signature_path;
 
                 // Commit the pointer change first: a DB failure must leave the
                 // file intact, otherwise a restored pointer references deleted
@@ -304,7 +304,7 @@ class ProfileController extends Controller
                 // only if they match the signature naming scheme — see
                 // PruneOrphanSignatures). Null/empty is a normal no-op, never a
                 // tamper signal (same guard as deletePhoto, ship review #41).
-                if ($user->fresh()->signature_path !== null) {
+                if ($user->fresh()?->signature_path !== null) {
                     // A racing re-upload re-committed a pointer between the
                     // delete's commit and this check: its bytes are live again,
                     // so the old file must stay (pointer double-check invariant).
