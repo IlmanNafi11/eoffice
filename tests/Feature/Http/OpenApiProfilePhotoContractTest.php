@@ -160,4 +160,49 @@ class OpenApiProfilePhotoContractTest extends TestCase
             );
         }
     }
+
+    public function test_photo_post_documents_the_password_gate_and_dedicated_bucket(): void
+    {
+        // Ship review #46 R3: photo POST sits behind the same
+        // `password.changed` group (403) and the same dedicated 10/min
+        // bucket (429) as its signature twin — the contract must document
+        // both, not leave the pair drifted.
+        $post = $this->spec()['paths']['/api/profile/photo']['post'];
+
+        foreach (['403', '429'] as $status) {
+            $this->assertArrayHasKey(
+                $status,
+                $post['responses'],
+                "POST /api/profile/photo must document {$status}",
+            );
+        }
+        $this->assertSame(
+            'Password harus diubah sebelum mengakses fitur ini.',
+            $post['responses']['403']['content']['application/json']['example']['message'],
+        );
+    }
+
+    public function test_update_profile_documents_the_password_gate_403(): void
+    {
+        $this->assertArrayHasKey(
+            '403',
+            $this->spec()['paths']['/api/profile']['put']['responses'],
+        );
+    }
+
+    public function test_signature_read_path_is_documented(): void
+    {
+        // Ship review #46: schema examples advertise the signatures.show
+        // URL, but the path itself was missing from the contract entirely.
+        $stream = $this->spec()['paths']['/api/signatures/{user}']['get'];
+
+        $this->assertSame('#/components/parameters/UserIdPath', $stream['parameters'][0]['$ref']);
+        foreach (['200', '401', '403', '404'] as $status) {
+            $this->assertArrayHasKey($status, $stream['responses']);
+        }
+        $this->assertSame(
+            'Tanda tangan tidak ditemukan.',
+            $stream['responses']['404']['content']['application/json']['example']['message'],
+        );
+    }
 }

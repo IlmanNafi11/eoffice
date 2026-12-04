@@ -162,4 +162,36 @@ class SignatureAccessTest extends TestCase
         $this->assertTrue(Storage::disk('local')->exists($owner->signature_path));
         $this->assertFalse(Storage::disk('public')->exists($owner->signature_path));
     }
+
+    public function test_owner_cannot_stream_another_users_signature_from_a_tampered_same_directory_pointer(): void
+    {
+        // Ship review #45/#46: delete/replace quarantine a tampered pointer
+        // naming another user's file in the SAME flat directory; the read
+        // path must gate on the same ownership predicate, or the row owner
+        // streams the victim's identity document (proved 200 before the
+        // fix — a signature embeds name+NIP).
+        $owner = User::factory()->create(['team_id' => $this->team->id]);
+        $victim = User::factory()->create(['team_id' => $this->team->id]);
+        Storage::disk('local')->put('signatures/'.$victim->id.'-secret.png', 'VICTIM-IDENTITY-BYTES');
+        $owner->update(['signature_path' => 'signatures/'.$victim->id.'-secret.png']);
+        Sanctum::actingAs($owner->fresh());
+
+        $this->getJson("/api/signatures/{$owner->id}")->assertStatus(404);
+    }
+
+    public function test_stream_of_unsupported_signature_bytes_fails_closed_to_octet_stream(): void
+    {
+        // Ship review #46 LOW: the signature stream previously hardcoded
+        // image/png; a stored non-image must fail closed to
+        // application/octet-stream, exactly like its photo twin, so the
+        // declared type never mislabels the payload.
+        $owner = User::factory()->create(['team_id' => $this->team->id]);
+        Storage::disk('local')->put('signatures/'.$owner->id.'-gif.png', 'not-an-image');
+        $owner->update(['signature_path' => 'signatures/'.$owner->id.'-gif.png']);
+        Sanctum::actingAs($owner->fresh());
+
+        $this->get("/api/signatures/{$owner->id}")
+            ->assertOk()
+            ->assertHeader('Content-Type', 'application/octet-stream');
+    }
 }

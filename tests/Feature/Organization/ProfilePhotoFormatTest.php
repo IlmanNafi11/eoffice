@@ -5,6 +5,7 @@ namespace Tests\Feature\Organization;
 use App\Models\Field;
 use App\Models\Team;
 use App\Models\User;
+use App\Support\ProfilePhoto\ProfilePhotoPath;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
@@ -56,7 +57,7 @@ class ProfilePhotoFormatTest extends TestCase
 
         $response->assertOk()->assertJsonPath(
             'data.photo_url',
-            route('profile-photos.show', ['user' => $this->user->id]),
+            ProfilePhotoPath::urlFor($this->user->id, $this->user->fresh()->photo_path),
         );
         $stored = $this->user->fresh()->photo_path;
         $this->assertNotNull($stored);

@@ -33,14 +33,22 @@ class ProfilePhotoPathTest extends TestCase
         $this->assertTrue(ProfilePhotoPath::exists($relative));
     }
 
-    public function test_url_for_returns_null_for_missing_path_and_named_route_for_stored_path(): void
+    public function test_url_for_returns_null_for_missing_path_and_versioned_route_for_stored_path(): void
     {
         $this->assertNull(ProfilePhotoPath::urlFor(1, null));
         $this->assertNull(ProfilePhotoPath::urlFor(1, ''));
 
+        // The token versions the URL: a stable per-user URL would leave the
+        // frontend preview stale after a replace (ship review #46 R2).
         $this->assertSame(
-            route('profile-photos.show', ['user' => 1]),
+            route('profile-photos.show', ['user' => 1]).'?v=abc',
             ProfilePhotoPath::urlFor(1, 'profile-photos/1-abc.png'),
+        );
+        // Legacy fixed-name shape carries no token and falls back to the
+        // basename, so the URL still changes when the file does.
+        $this->assertSame(
+            route('profile-photos.show', ['user' => 1]).'?v=1',
+            ProfilePhotoPath::urlFor(1, 'profile-photos/1.png'),
         );
     }
 

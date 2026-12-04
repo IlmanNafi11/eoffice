@@ -41,4 +41,26 @@ class ProfilePhotoQuotaTest extends TestCase
             ->assertJsonPath('errors.photo.0', 'Batas foto profil per pengguna telah tercapai.');
         $this->assertNull($user->fresh()->photo_path);
     }
+
+    public function test_nine_existing_files_leave_room_for_the_tenth_upload(): void
+    {
+        // The cap is 10 FILES, so 9 existing files + 1 upload is exactly at
+        // the boundary and must pass — a `>=` regression (rejecting at 9)
+        // would keep every test below green because they all start at the
+        // cap itself (ship review #46 M4).
+        $field = Field::create(['name' => 'Bidang Ambang']);
+        $team = Team::create(['field_id' => $field->id, 'name' => 'Tim Ambang']);
+        $user = User::factory()->create(['team_id' => $team->id]);
+        Sanctum::actingAs($user);
+
+        foreach (range(1, ProfilePhotoStore::MAX_FILES_PER_USER - 1) as $n) {
+            Storage::disk('local')->put("profile-photos/{$user->id}-existing{$n}.png", 'old-photo');
+        }
+
+        $this->postJson('/api/profile/photo', [
+            'photo' => UploadedFile::fake()->image('kesepuluh.png', 32, 32),
+        ])->assertOk();
+
+        $this->assertNotNull($user->fresh()->photo_path);
+    }
 }

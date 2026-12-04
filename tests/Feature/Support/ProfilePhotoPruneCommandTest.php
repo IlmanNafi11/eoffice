@@ -86,4 +86,25 @@ class ProfilePhotoPruneCommandTest extends TestCase
 
         $this->assertTrue(Storage::disk('local')->exists($unattributable));
     }
+
+    public function test_prune_reclaims_files_stranded_by_a_successful_replace(): void
+    {
+        // Ship review #46 M3: composition, not either side alone. A replace
+        // rewrites the pointer and unlinks the row's old file — but when the
+        // old-path unlink loses (e.g. a transient disk failure it only logs),
+        // the file survives with no row referencing it. The prune must
+        // reclaim exactly that, while the CURRENT pointer's file stays.
+        Storage::disk('local')->put('profile-photos/55-old.png', 'old-bytes');
+        Storage::disk('local')->put('profile-photos/55-current.png', 'current-bytes');
+        touch(Storage::disk('local')->path('profile-photos/55-old.png'), time() - 120);
+        touch(Storage::disk('local')->path('profile-photos/55-current.png'), time() - 120);
+        User::factory()->create(['photo_path' => 'profile-photos/55-current.png']);
+
+        $this->artisan('profile-photos:prune')
+            ->expectsOutputToContain('1 berkas foto profil yatim dihapus')
+            ->assertSuccessful();
+
+        $this->assertFalse(Storage::disk('local')->exists('profile-photos/55-old.png'));
+        $this->assertTrue(Storage::disk('local')->exists('profile-photos/55-current.png'));
+    }
 }

@@ -5,7 +5,9 @@ namespace Tests\Feature\Organization;
 use App\Models\Field;
 use App\Models\Team;
 use App\Models\User;
+use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\RateLimiter;
 use Laravel\Sanctum\Sanctum;
@@ -27,11 +29,6 @@ class ProfilePhotoThrottleTest extends TestCase
         $team = Team::create(['field_id' => $field->id, 'name' => 'Tim Throttle']);
         $user = User::factory()->create(['id' => 1, 'team_id' => $team->id]);
         Sanctum::actingAs($user);
-    }
-
-    public function test_upload_has_a_dedicated_rate_limiter(): void
-    {
-        $this->assertTrue(RateLimiter::limiter('profile-photo-upload') !== null);
     }
 
     public function test_the_tenth_upload_passes_and_the_eleventh_is_throttled(): void
@@ -65,5 +62,20 @@ class ProfilePhotoThrottleTest extends TestCase
         }
 
         $this->getJson('/api/profile')->assertOk();
+    }
+
+    public function test_delete_shares_the_api_bucket_and_answers_429(): void
+    {
+        // DELETE /profile/photo has no dedicated limiter (OpenAPI: shared
+        // 60/min api bucket), same as its signature twin. Shrink it to
+        // 3/min: the fourth delete must 429 — proving the route really
+        // sits behind the shared bucket (ship review #46 M2).
+        RateLimiter::for('api', fn (Request $request) => Limit::perMinute(3)->by($request->user()?->id ?: $request->ip()));
+        RateLimiter::clear('api|1');
+
+        $this->deleteJson('/api/profile/photo')->assertOk();
+        $this->deleteJson('/api/profile/photo')->assertOk();
+        $this->deleteJson('/api/profile/photo')->assertOk();
+        $this->deleteJson('/api/profile/photo')->assertStatus(429);
     }
 }

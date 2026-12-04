@@ -68,6 +68,10 @@ class ProfilePhotoConcurrencyTest extends TestCase
             ->assertJsonPath('success', false)
             ->assertJsonPath('message', 'Sedang ada proses lain pada data Anda. Coba beberapa saat lagi.');
         $this->assertNull($this->user->fresh()->photo_path);
+        // The quota check and the byte store both run INSIDE the lock
+        // (ship review #46 O5): a contended upload must 409 before ANY
+        // bytes exist — no orphans for the daily prune to reclaim.
+        $this->assertCount(0, Storage::disk('local')->allFiles('profile-photos'));
     }
 
     public function test_lock_is_released_after_a_successful_delete(): void

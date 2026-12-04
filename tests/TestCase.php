@@ -59,7 +59,12 @@ abstract class TestCase extends BaseTestCase
         // storage_path) keeps this correct whether a test fakes the `local`
         // disk or not — and never leaks bytes into a real deployment's
         // storage/app during a suite run.
-        Storage::disk('local')->put($path, 'dummy-signature');
+        // Valid PNG bytes (1×1): the stream endpoint declares the MIME from
+        // the bytes, not the extension (ship review #46), so a fixture must
+        // be a decodable image for Content-Type assertions to hold.
+        Storage::disk('local')->put($path, base64_decode(
+            'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8//8/AwAF/gL+py1OSwAAAABJRU5ErkJggg==',
+        ));
 
         $user->update(['signature_path' => $path]);
 

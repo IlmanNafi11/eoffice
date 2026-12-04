@@ -99,7 +99,7 @@ class ProfilePhotoUploadTest extends TestCase
         $res->assertOk()
             ->assertJsonPath('success', true)
             ->assertJsonPath('message', 'Foto profil berhasil diunggah.')
-            ->assertJsonPath('data.photo_url', route('profile-photos.show', ['user' => $this->user->id]));
+            ->assertJsonPath('data.photo_url', ProfilePhotoPath::urlFor($this->user->id, $this->user->fresh()->photo_path));
         $path = $this->user->fresh()->photo_path;
         $this->assertNotNull($path);
         Storage::disk('local')->assertExists($path);
@@ -191,6 +191,19 @@ class ProfilePhotoUploadTest extends TestCase
             ->assertJsonValidationErrors('photo')
             ->assertJsonPath('errors.photo.0', 'Dimensi gambar maksimal 2000x2000 pixel.');
         $this->assertCount(0, Storage::disk('local')->allFiles('profile-photos'));
+    }
+
+    public function test_dimension_boundary_2000_passes_and_2001_fails(): void
+    {
+        // The guard compares `>` 2000, not `>=`: pin BOTH sides of the
+        // boundary, because an accidental flip or a drifted constant keeps
+        // every far-over-limit fixture green (ship review #46 H5).
+        $this->upload(UploadedFile::fake()->image('foto.png', 2000, 2000))
+            ->assertOk();
+
+        $this->upload(UploadedFile::fake()->image('foto.png', 2001, 2001))
+            ->assertStatus(422)
+            ->assertJsonPath('errors.photo.0', 'Dimensi gambar maksimal 2000x2000 pixel.');
     }
 
     public function test_fake_header_pixel_bomb_is_rejected_without_writing_a_file(): void

@@ -29,12 +29,14 @@ class UserPhotoErasureTest extends TestCase
         $admin->assignRole('admin');
         Sanctum::actingAs($admin);
 
-        $photo = 'profile-photos/77-photo.jpg';
-        $signature = 'signatures/77-signature.png';
-        $target = User::factory()->create([
-            'photo_path' => $photo,
-            'signature_path' => $signature,
-        ]);
+        $target = User::factory()->create();
+        // Owner-shaped filenames: erasePrivateMedia gates on owned(), so a
+        // fixture name embedding a foreign id (77) is treated as tampered
+        // evidence and must NOT be erased (ship review #46).
+        $photo = 'profile-photos/'.$target->id.'-photo.jpg';
+        $signature = 'signatures/'.$target->id.'-signature.png';
+
+        $target->update(['photo_path' => $photo, 'signature_path' => $signature]);
         Storage::disk('local')->put($photo, 'private-photo');
         Storage::disk('local')->put($signature, 'private-signature');
 

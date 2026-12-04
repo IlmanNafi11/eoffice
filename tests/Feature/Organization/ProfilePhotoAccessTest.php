@@ -6,6 +6,7 @@ use App\Domains\Organization\Http\Resources\UserResource;
 use App\Models\Field;
 use App\Models\Team;
 use App\Models\User;
+use App\Support\ProfilePhoto\ProfilePhotoPath;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
@@ -126,7 +127,7 @@ class ProfilePhotoAccessTest extends TestCase
         Sanctum::actingAs($owner);
         $self = $this->getJson('/api/profile')->assertOk()->json('data.photo_url');
         $this->assertNotNull($self);
-        $this->assertSame(route('profile-photos.show', ['user' => $owner->id]), $self);
+        $this->assertSame(ProfilePhotoPath::urlFor($owner->id, $owner->fresh()->photo_path), $self);
 
         // /api/users is the lean picker projection and /admin/users requires
         // user.manage (which would make the viewer entitled to the URL).
@@ -149,7 +150,7 @@ class ProfilePhotoAccessTest extends TestCase
 
         $this->getJson('/api/admin/users/'.$owner->id)
             ->assertOk()
-            ->assertJsonPath('data.photo_url', route('profile-photos.show', ['user' => $owner->id]));
+            ->assertJsonPath('data.photo_url', ProfilePhotoPath::urlFor($owner->id, $owner->fresh()->photo_path));
     }
 
     public function test_stream_declares_mime_from_bytes_and_fails_closed_for_non_images(): void
@@ -171,5 +172,20 @@ class ProfilePhotoAccessTest extends TestCase
         $this->get($this->photoUrl($owner))
             ->assertOk()
             ->assertHeader('Content-Type', 'application/octet-stream');
+    }
+
+    public function test_owner_cannot_stream_another_users_photo_from_a_tampered_same_directory_pointer(): void
+    {
+        // Ship review #45/#46: delete/replace quarantine a tampered pointer
+        // naming another user's file in the SAME flat directory; the read
+        // path must gate on the same ownership predicate, or the row owner
+        // streams the victim's identity image (proved 200 before the fix).
+        $owner = $this->userInTeam('staf');
+        $victim = $this->userInTeam('staf');
+        Storage::disk('local')->put('profile-photos/'.$victim->id.'-secret.png', 'VICTIM-BYTES');
+        $owner->update(['photo_path' => 'profile-photos/'.$victim->id.'-secret.png']);
+        Sanctum::actingAs($owner->fresh());
+
+        $this->getJson($this->photoUrl($owner))->assertNotFound();
     }
 }

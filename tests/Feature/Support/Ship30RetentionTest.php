@@ -20,20 +20,24 @@ class Ship30RetentionTest extends TestCase
         $admin->assignRole('admin');
         Sanctum::actingAs($admin);
 
-        $user = User::factory()->create([
-            'photo_path' => 'profile-photos/77-photo.jpg',
-            'signature_path' => 'signatures/77-signature.png',
-        ]);
-        Storage::disk('local')->put($user->photo_path, 'photo');
-        Storage::disk('local')->put($user->signature_path, 'signature');
+        $user = User::factory()->create();
+        // Owner-shaped filenames: erasePrivateMedia gates on owned(), so a
+        // fixture name embedding a foreign id (77) would be treated as
+        // tampered evidence and must NOT be erased (ship review #46).
+        $photo = 'profile-photos/'.$user->id.'-photo.jpg';
+        $signature = 'signatures/'.$user->id.'-signature.png';
+        $user->update(['photo_path' => $photo, 'signature_path' => $signature]);
+
+        Storage::disk('local')->put($photo, 'photo');
+        Storage::disk('local')->put($signature, 'signature');
 
         $this->deleteJson('/api/admin/users/'.$user->id)->assertNoContent();
 
         $fresh = $user->fresh();
         $this->assertNull($fresh->photo_path);
         $this->assertNull($fresh->signature_path);
-        $this->assertFalse(Storage::disk('local')->exists('profile-photos/77-photo.jpg'));
-        $this->assertFalse(Storage::disk('local')->exists('signatures/77-signature.png'));
+        $this->assertFalse(Storage::disk('local')->exists($photo));
+        $this->assertFalse(Storage::disk('local')->exists($signature));
     }
 
     public function test_prune_ignores_unexpected_files_and_supports_dry_run(): void

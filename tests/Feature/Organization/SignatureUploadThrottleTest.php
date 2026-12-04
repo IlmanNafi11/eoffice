@@ -35,11 +35,6 @@ class SignatureUploadThrottleTest extends TestCase
         Sanctum::actingAs($this->user);
     }
 
-    public function test_upload_has_a_dedicated_rate_limiter(): void
-    {
-        $this->assertTrue(RateLimiter::limiter('profile-signature-upload') !== null);
-    }
-
     public function test_the_tenth_upload_passes_and_the_eleventh_is_throttled(): void
     {
         // The dedicated bucket is 10/min: pin BOTH bounds, not only the
