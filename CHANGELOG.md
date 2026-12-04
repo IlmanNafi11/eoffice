@@ -4,6 +4,39 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/en/1.1.0).
 Rilis internal dibatasi oleh modul; lihat `SPEC-*.md` untuk kontrak tiap modul.
 
 ## [Unreleased]
+### Fixed (full-stack, 2026-12-04 — closeout ship review #46)
+- Baca foto dan tanda tangan kini memakai predikat yang sama dengan jalur
+  hapus/ganti: `owned()` (bukan hanya `scoped()`), sehingga baris yang
+  dirusak menunjuk file pengguna lain DI DALAM direktori yang sama
+  (`profile-photos/{id}-...`, `signatures/{id}-...`) tidak lagi di-stream
+  ke pemilik baris — sebelumnya terbukti 200 dan membocorkan dokumen
+  identitas (R1).
+- `urlFor()` kedua jalur kini mem-versi URL dengan token unggahan
+  (`?v={token}`): URL per-pengguna yang stabil membuat preview frontend
+  basi setelah ganti file. Nama legacy `{id}.{ext}` jatuh ke basename (R2).
+- Stream tanda tangan menyatakan MIME dari bytes, bukan `image/png`
+  hardcoded — bytes non-gambar gagal-closed ke `application/octet-stream`
+  seperti kembaran fotonya (LOW).
+- Cek kuota foto (10 berkas) dan penulisan bytes keduanya di dalam lock:
+  unggahan yang kalah balapan 409 SEBELUM ada bytes, jadi tidak ada orphan
+  baru untuk prune (O5). Jalur hapus memakai `owned()` dengan pemisahan
+  log dangling-pointer vs tamper (MED, O1).
+- `PruneOrphanProfilePhotos` menerima bentuk legacy `{id}.{ext}` sehingga
+  file teratribusi pemilik tidak ter-strand; file tanpa id pemilik tetap
+  tidak pernah dihapus (O2). `AttendancePhotoResize` memakai
+  `PrivateMediaPath::inDirectory()` (O4).
+- Kontrak OpenAPI: POST `/api/profile/photo` mendokumentasikan 403 & 429,
+  GET `/api/signatures/{user}` didokumentasikan, PUT `/api/profile`
+  mendokumentasikan 403 — dipin contract test (R3).
+- Guard test baru: baca lintas-pemilik (RED→GREEN), `urlFor` versioned,
+  409 tanpa bytes, prefix-sibling, batas persis 2000 lulus/2001 tolak,
+  DELETE 429 shared bucket, komposisi prune×erase, kuota 9-lulus,
+  octet-stream tanda tangan; test limiter yang hanya memeriksa keberadaan
+  dihapus.
+- Gate: Pint bersih, `tsc --noEmit` bersih, Vitest 77 berkas / 1113 test
+  lulus, build sukses, PHPUnit 1410 lulus + 1 skip — 4 kegagalan
+  `NumberFormatter` adalah baseline workstation tanpa `ext-intl`.
+
 ### Fixed (full-stack, 2026-12-04 — closeout ship review #44)
 - Jalur foto kini menegakkan kepemilikan seperti jalur tanda tangan:
   `ProfilePhotoPath::owned()` (`profile-photos/{id}-{token}.{ext}`, charset
