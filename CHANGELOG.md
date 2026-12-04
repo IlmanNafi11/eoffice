@@ -4,6 +4,27 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/en/1.1.0).
 Rilis internal dibatasi oleh modul; lihat `SPEC-*.md` untuk kontrak tiap modul.
 
 ## [Unreleased]
+### Fixed (full-stack, 2026-12-04 — closeout ship review #44)
+- Jalur foto kini menegakkan kepemilikan seperti jalur tanda tangan:
+  `ProfilePhotoPath::owned()` (`profile-photos/{id}-{token}.{ext}`, charset
+  token terbuka) dipakai delete dan replace — baris yang dirusak menunjuk
+  file pengguna lain dikarantina (bytes tetap, log `skipped_tampered_path`)
+  alih-alih terhapus. Regex prune harian diselaraskan dengan bentuk yang
+  sama sehingga tidak ada file yang ter-strand.
+- `SignaturePath::resolve()` dan `PrivateMediaPath::resolveAny()` kini
+  menegakkan containment realpath: symlink in-root yang menunjuk file
+  privat sibling tidak lagi bisa di-embed ke PDF atau di-stream. File yang
+  hilang tetap terbaca `''` (kontrak is_file pemanggil tidak berubah).
+- FormRequest unggah foto dan tanda tangan diawali `bail`: file oversize
+  tidak lagi menghasilkan dua pesan validasi (ukuran + pre-decode) dan
+  tidak membaca upload dua kali.
+- Baca pointer `fresh()` di dalam lock foto/tanda tangan kini null-safe:
+  penghapusan user oleh admin yang berlomba dengan unggah/hapus self-service
+  tidak lagi fatal — degradasi ke no-op idempoten.
+- Kontrak OpenAPI: 409 (lock per-user) terdokumentasi pada POST dan DELETE
+  `/api/profile/photo`, dipin contract test — sebelumnya hanya verb tanda
+  tangan yang didokumentasikan.
+
 ### Fixed (full-stack, 2026-12-04 — closeout ship review #43)
 - Jalur foto profil meniru jalur tanda tangan: lock per-user `photo:{id}`
   menyerialisasi commit pointer unggah/hapus, pointer dibaca DI DALAM lock
