@@ -9,6 +9,7 @@ use App\Support\ProfilePhoto\ProfilePhotoPath;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Testing\MimeType;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Testing\TestResponse;
 use Laravel\Sanctum\Sanctum;
@@ -260,6 +261,66 @@ class ProfilePhotoUploadTest extends TestCase
 
         $this->assertTrue(Storage::disk('local')->exists('signatures/keep.png'));
         $this->assertNull($this->user->fresh()->photo_path);
+    }
+
+    public function test_delete_never_unlinks_another_users_photo_file(): void
+    {
+        // A tampered row naming a file owned by a different user must be
+        // quarantined like any other unscoped pointer: the delete endpoint
+        // may only erase the actor's own photo files (ship review #44 — the
+        // signature twin has had this via SignaturePath::owned() since #41).
+        Storage::disk('local')->put('profile-photos/999-victim.png', 'other-user-bytes');
+        $this->user->update(['photo_path' => 'profile-photos/999-victim.png']);
+
+        $this->deletePhoto()->assertOk();
+
+        $this->assertNull($this->user->fresh()->photo_path);
+        $this->assertTrue(Storage::disk('local')->exists('profile-photos/999-victim.png'));
+    }
+
+    public function test_upload_does_not_unlink_another_users_photo_file(): void
+    {
+        // Mirror of the delete-side ownership guard on the upload's
+        // old-file cleanup: a tampered pointer must not be unlinked by the
+        // next upload either.
+        Storage::disk('local')->put('profile-photos/999-victim.png', 'other-user-bytes');
+        $this->user->update(['photo_path' => 'profile-photos/999-victim.png']);
+
+        $this->upload(UploadedFile::fake()->image('foto.png', 32, 32))->assertOk();
+
+        $this->assertTrue(Storage::disk('local')->exists('profile-photos/999-victim.png'));
+    }
+
+    public function test_delete_logs_a_quarantined_tampered_photo_pointer(): void
+    {
+        // A tampered row naming another user's file is evidence: the delete
+        // must leave the bytes and log the quarantine (ship review #44 — the
+        // signature side pins this log; the photo side must not be able to
+        // silently drop it).
+        Log::spy();
+        Storage::disk('local')->put('profile-photos/999-victim.png', 'other-user-bytes');
+        $this->user->update(['photo_path' => 'profile-photos/999-victim.png']);
+
+        $this->deletePhoto()->assertOk();
+
+        Log::shouldHaveReceived('warning')
+            ->withArgs(fn (string $message, array $context) => $message === 'profile_photos.delete.skipped_tampered_path'
+                && $context['user_id'] === $this->user->id
+                && str_contains((string) $context['path'], '999-victim.png'));
+    }
+
+    public function test_upload_logs_a_quarantined_tampered_photo_pointer_and_keeps_it(): void
+    {
+        Log::spy();
+        Storage::disk('local')->put('profile-photos/999-victim.png', 'other-user-bytes');
+        $this->user->update(['photo_path' => 'profile-photos/999-victim.png']);
+
+        $this->upload(UploadedFile::fake()->image('foto.png', 32, 32))->assertOk();
+
+        Log::shouldHaveReceived('warning')
+            ->withArgs(fn (string $message, array $context) => $message === 'profile_photos.replace.skipped_tampered_path'
+                && str_contains((string) $context['path'], '999-victim.png'));
+        $this->assertTrue(Storage::disk('local')->exists('profile-photos/999-victim.png'));
     }
 
     public function test_tampered_traversal_photo_path_is_not_streamed(): void

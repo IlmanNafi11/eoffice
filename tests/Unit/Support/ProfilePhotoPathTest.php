@@ -97,4 +97,48 @@ class ProfilePhotoPathTest extends TestCase
         $this->assertFalse(ProfilePhotoPath::scoped('signatures/1-abc.png', 'profile-photos'));
         $this->assertFalse(ProfilePhotoPath::scoped('profile-photos/../../.env', 'profile-photos'));
     }
+
+    public function test_owned_accepts_the_owners_unique_filename(): void
+    {
+        $relative = 'profile-photos/7-'.uniqid('', true).'.png';
+        Storage::disk('local')->put($relative, 'x');
+
+        $this->assertTrue(ProfilePhotoPath::owned(7, $relative));
+    }
+
+    public function test_owned_rejects_another_users_file(): void
+    {
+        $relative = 'profile-photos/999-victim.png';
+        Storage::disk('local')->put($relative, 'x');
+
+        $this->assertFalse(ProfilePhotoPath::owned(7, $relative));
+    }
+
+    public function test_owned_rejects_a_name_without_the_owner_prefix(): void
+    {
+        // A bare sibling name inside the directory is NOT owned: only the
+        // upload naming scheme `{id}-{token}.{ext}` embeds the owner id.
+        $this->assertFalse(ProfilePhotoPath::owned(7, 'profile-photos/victim.png'));
+        $this->assertFalse(ProfilePhotoPath::owned(7, 'profile-photos/7.png'));
+    }
+
+    public function test_owned_rejects_unscoped_null_and_empty_paths(): void
+    {
+        $this->assertFalse(ProfilePhotoPath::owned(7, null));
+        $this->assertFalse(ProfilePhotoPath::owned(7, ''));
+        $this->assertFalse(ProfilePhotoPath::owned(7, 'signatures/7-abc123.png'));
+        $this->assertFalse(ProfilePhotoPath::owned(7, 'profile-photos/../7-abc123.png'));
+    }
+
+    public function test_owned_accepts_older_token_charsets(): void
+    {
+        // Str::random() has used different charsets across framework
+        // versions; the owner check must stay shape-based (any token
+        // charset), never charset-based. The charset probe still needs a
+        // real file because owned() resolves through realpath.
+        $relative = 'profile-photos/7-ab_12.z9.png';
+        Storage::disk('local')->put($relative, 'x');
+
+        $this->assertTrue(ProfilePhotoPath::owned(7, $relative));
+    }
 }

@@ -2,6 +2,7 @@
 
 namespace App\Support\ProfilePhoto;
 
+use App\Support\Media\PrivateMediaPath;
 use App\Support\Signature\SignaturePath;
 use Illuminate\Support\Facades\Storage;
 
@@ -22,16 +23,13 @@ final class ProfilePhotoPath
      * True only for a contained path that resolves inside the requested
      * directory. Realpath prevents a symlink from pointing at an unrelated
      * private file, including a sibling directory under the same disk root
-     * (ship reviews #30 and #31).
+     * (ship reviews #30 and #31). Delegates the prefix check to the shared
+     * {@see PrivateMediaPath::inDirectory()} predicate so this copy cannot
+     * drift from the one guarding signatures and evidence (ship review #44).
      */
     public static function scoped(?string $relative, string $directory): bool
     {
-        if ($relative === null || ! SignaturePath::contained($relative)) {
-            return false;
-        }
-
-        $prefix = rtrim($directory, '/').'/';
-        if (! str_starts_with($relative, $prefix)) {
+        if (! PrivateMediaPath::inDirectory($relative, $directory)) {
             return false;
         }
 
@@ -46,6 +44,29 @@ final class ProfilePhotoPath
     public static function resolve(?string $relative): string
     {
         return self::realPath($relative);
+    }
+
+    /**
+     * True when the path is scoped AND owned by the given user. Photo
+     * filenames embed the owner id (`profile-photos/{id}-{token}.{ext}`,
+     * written by ProfilePhotoStore since the private-disk cutover), so a
+     * tampered row naming another user's file must never be erased by this
+     * user's delete or replace — quarantine it as evidence like any unscoped
+     * pointer (ship review #44, mirroring SignaturePath::owned()).
+     *
+     * The token charset is left open (`[^/]+`), mirroring the signature
+     * scheme and the prune regex: Str::random() charsets may change, and
+     * ownership must not depend on them.
+     */
+    public static function owned(int $userId, ?string $relative): bool
+    {
+        if (! self::scoped($relative, 'profile-photos')) {
+            return false;
+        }
+
+        $owner = preg_quote((string) $userId, '#');
+
+        return preg_match('#^profile-photos/'.$owner.'(-[^/]+)?\.(jpg|jpeg|png|webp)$#', $relative) === 1;
     }
 
     public static function exists(?string $relative): bool

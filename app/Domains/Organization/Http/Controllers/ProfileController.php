@@ -182,7 +182,7 @@ class ProfileController extends Controller
                         throw $e;
                     }
 
-                    if (ProfilePhotoPath::scoped($oldPath, 'profile-photos')) {
+                    if (ProfilePhotoPath::owned($user->id, $oldPath)) {
                         if (! Storage::disk('local')->delete($oldPath)) {
                             Log::warning('profile_photos.replace.unremovable_file', [
                                 'user_id' => $user->id,
@@ -190,9 +190,10 @@ class ProfileController extends Controller
                             ]);
                         }
                     } elseif ($oldPath !== null && $oldPath !== '') {
-                        // A tampered row pointing outside the photo directory
-                        // is quarantined as evidence and logged (same rule as
-                        // deletePhoto/erasePrivateMedia, ship review #41).
+                        // A tampered row pointing outside the owner's photo
+                        // files (unscoped or another user's) is quarantined as
+                        // evidence and logged (same rule as
+                        // deletePhoto/erasePrivateMedia, ship review #44).
                         Log::warning('profile_photos.replace.skipped_tampered_path', [
                             'user_id' => $user->id,
                             'path' => addcslashes($oldPath, "\0..\37\\"),
@@ -246,10 +247,11 @@ class ProfileController extends Controller
                     // invariant).
                 } elseif ($path === null || $path === '') {
                     // Nothing was ever set (idempotent delete) — no log, no I/O.
-                } elseif (! ProfilePhotoPath::scoped($path, 'profile-photos')) {
-                    // A tampered row pointing outside the photo directory is
-                    // quarantined as evidence and logged (same rule as
-                    // UserController::erasePrivateMedia, ship review #41).
+                } elseif (! ProfilePhotoPath::owned($user->id, $path)) {
+                    // A tampered row pointing outside the owner's photo files
+                    // (unscoped or another user's) is quarantined as evidence
+                    // and logged (same rule as UserController::erasePrivateMedia,
+                    // ship review #44).
                     Log::warning('profile_photos.delete.skipped_tampered_path', [
                         'user_id' => $user->id,
                         'path' => addcslashes($path, "\0..\37\\"),

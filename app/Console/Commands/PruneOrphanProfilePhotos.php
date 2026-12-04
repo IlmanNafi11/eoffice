@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Models\User;
+use App\Support\ProfilePhoto\ProfilePhotoPath;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
@@ -10,10 +11,11 @@ use Illuminate\Support\Facades\Storage;
 /**
  * Removes private profile-photo files that no user row references.
  *
- * Only files matching the upload naming scheme are considered, and files
- * written in the last minute are skipped: uploads write bytes before the DB
- * transaction commits, so a concurrent prune must not delete a pending photo
- * (ship review #30 M2).
+ * Only files matching the upload naming scheme are considered — the same
+ * owner-id shape the delete path's {@see ProfilePhotoPath::owned()}
+ * enforces — and files written in the last minute are skipped: uploads write
+ * bytes before the DB transaction commits, so a concurrent prune must not
+ * delete a pending photo (ship review #30 M2).
  */
 class PruneOrphanProfilePhotos extends Command
 {
@@ -41,7 +43,7 @@ class PruneOrphanProfilePhotos extends Command
                 continue;
             }
 
-            if (! preg_match('#^profile-photos/\d+-[A-Za-z0-9]+\.(jpg|jpeg|png|webp)$#', $path)) {
+            if (! preg_match('#^profile-photos/\d+-[^/]+\.(jpg|jpeg|png|webp)$#', $path)) {
                 continue;
             }
 

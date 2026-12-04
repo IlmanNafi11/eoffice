@@ -68,4 +68,22 @@ class ProfilePhotoPruneCommandTest extends TestCase
             ->assertSuccessful();
         $this->assertFalse(Storage::disk('local')->exists($fresh));
     }
+
+    public function test_it_skips_files_outside_the_upload_naming_scheme(): void
+    {
+        // Ship review #44: the ownership regex mirrors the one the delete
+        // path now enforces. A file whose name does not embed an owner id
+        // (`{id}-{token}.{ext}`) is unattributable and must never be
+        // deleted by the prune — the old bare-prefix regex would have
+        // deleted `profile-photos/legacy.png`.
+        $unattributable = 'profile-photos/legacy.png';
+        Storage::disk('local')->put($unattributable, 'legacy-bytes');
+        touch(Storage::disk('local')->path($unattributable), time() - 120);
+
+        $this->artisan('profile-photos:prune')
+            ->expectsOutputToContain('0 berkas foto profil yatim dihapus')
+            ->assertSuccessful();
+
+        $this->assertTrue(Storage::disk('local')->exists($unattributable));
+    }
 }
