@@ -237,7 +237,8 @@ class UserController extends Controller
             // on the soft-deleted row after erasure so prune cannot keep an
             // undeletable file referenced forever (ship review #30 M1).
             // Tampered paths pointing into sibling directories are kept as
-            // evidence and logged, never erased.
+            // evidence: the file is logged but never erased, and the pointer
+            // is left untouched for the operator to inspect.
             $this->erasePrivateMedia($user, 'photo_path', 'profile-photos');
             $this->erasePrivateMedia($user, 'signature_path', 'signatures');
         });

@@ -12,6 +12,7 @@ use App\Support\ProfilePhoto\ProfilePhotoPath;
 use App\Support\ProfilePhoto\ProfilePhotoStore;
 use App\Support\Signature\SignaturePath;
 use App\Support\Signature\SignatureServiceInterface;
+use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
@@ -23,6 +24,23 @@ use Illuminate\Validation\ValidationException;
 
 class ProfileController extends Controller
 {
+    /**
+     * Per-user media locks. TTL is a safety net only: the critical section is
+     * a pointer read→commit→unlink (milliseconds, decode moved outside), so
+     * 30s is orders of magnitude above it. Single-node assumption:
+     * CACHE_DRIVER=file keeps the lock on local disk, serializing per app
+     * node. Unique filenames keep the bytes race-safe across nodes; only the
+     * pointer commit ordering degrades there. Move to a shared cache store
+     * before any multi-node deployment (ship review #36 lesson).
+     */
+    private const LOCK_TTL_SECONDS = 30;
+
+    private const LOCK_BLOCK_SECONDS = 3;
+
+    private const SIGNATURE_LOCK = 'signature:';
+
+    private const PHOTO_LOCK = 'photo:';
+
     public function __construct(
         private SignatureServiceInterface $signatureService,
     ) {}
@@ -56,68 +74,69 @@ class ProfileController extends Controller
         $user = $request->user();
         $file = $request->file('signature');
 
-        // Same per-user lock as deleteSignature: the delete's unlink must not
-        // race this pointer commit. Unique filenames (ImageSignatureService)
-        // already make the bytes race-safe; the lock keeps the pointer and
-        // the old-file cleanup serialized. TTL 30s comfortably exceeds
-        // normalize()'s bounded decode runtime (the 16M-px budget from
-        // PdfImage::maxDecodedPixels() caps any single decode), and expiry
-        // degrades gracefully anyway — unique names keep the bytes safe;
-        // worst case is pointer last-write-wins plus an orphan the daily
-        // prune collects. block(3) is the client waiting, not the lock
-        // lifetime (ship review #41: 5s was shorter than a slow decode).
-        //
-        // Single-node assumption: with CACHE_DRIVER=file the lock lives on
-        // local disk, so it serializes per app node only. Unique filenames
-        // keep the bytes race-safe even across nodes; only the pointer
-        // commit ordering degrades. Move to a shared cache store before any
-        // multi-node deployment (same lesson as ship review #36's Postgres
-        // claim swap).
-        return Cache::lock("signature:{$user->id}", 30)->block(3, function () use ($user, $file) {
-            $path = $this->signatureService->normalize(
-                $file->getRealPath(),
-                $user->id,
-            );
+        // Decode OUTSIDE the lock (ship review #43): normalize() is the
+        // CPU-heavy part (GD decode + O(W×H) trim loop, bounded in MEMORY
+        // by PdfImage::maxDecodedPixels() but not in wall-clock time), and
+        // holding the lock through it expired mid-critical-section under
+        // load — voiding the pointer serialization the lock exists for.
+        // Unique filenames make the bytes race-safe, so only the pointer
+        // read→commit→old-file-cleanup needs the lock, and that section is
+        // now milliseconds — a user's own rapid-fire uploads and deletes
+        // mostly stop 409ing (block(3) was the client waiting on a decode).
+        $path = $this->signatureService->normalize(
+            $file->getRealPath(),
+            $user->id,
+        );
 
-            // Read the pointer INSIDE the lock from a FRESH row: `$user` was
-            // hydrated before acquiring the lock, so a racing upload that
-            // committed first would otherwise be invisible and the delete
-            // below would unlink its newer bytes (same rule as deleteSignature).
-            $oldPath = $user->fresh()->signature_path;
+        try {
+            return Cache::lock(self::SIGNATURE_LOCK.$user->id, self::LOCK_TTL_SECONDS)
+                ->block(self::LOCK_BLOCK_SECONDS, function () use ($user, $path) {
+                    // Read the pointer INSIDE the lock from a FRESH row: `$user`
+                    // was hydrated before acquiring the lock, so a racing upload
+                    // or delete that committed first would otherwise be invisible
+                    // and the cleanup below would unlink its newer bytes.
+                    $oldPath = $user->fresh()->signature_path;
 
-            try {
-                DB::transaction(fn () => $user->update(['signature_path' => $path]));
-            } catch (\Throwable $e) {
-                Storage::disk('local')->delete($path);
-                Log::warning('signature.upload.failed', [
-                    'user_id' => $user->id,
-                    'path' => addcslashes($path, "\0..\37\\"),
-                    'error' => $e->getMessage(),
-                ]);
+                    try {
+                        DB::transaction(fn () => $user->update(['signature_path' => $path]));
+                    } catch (\Throwable $e) {
+                        Storage::disk('local')->delete($path);
+                        Log::warning('signature.upload.failed', [
+                            'user_id' => $user->id,
+                            'path' => addcslashes($path, "\0..\37\\"),
+                            'error' => $e->getMessage(),
+                        ]);
 
-                throw $e;
-            }
+                        throw $e;
+                    }
 
-            if ($oldPath !== null && ! SignaturePath::owned($user->id, $oldPath)) {
-                // A tampered row pointing into a sibling private directory
-                // or at another user's file is quarantined as evidence and
-                // logged, never erased (same rule as deletePhoto and
-                // UserController::erasePrivateMedia, ship review #41).
-                Log::warning('signature.upload.skipped_tampered_path', [
-                    'user_id' => $user->id,
-                    'path' => addcslashes($oldPath, "\0..\37\\"),
-                ]);
-            } elseif (SignaturePath::owned($user->id, $oldPath) && ! Storage::disk('local')->delete($oldPath)) {
-                Log::warning('signature.upload.old_file_unremovable', [
-                    'user_id' => $user->id,
-                    'path' => addcslashes($oldPath, "\0..\37\\"),
-                ]);
-            }
+                    if ($oldPath !== null && $oldPath !== '' && ! SignaturePath::owned($user->id, $oldPath)) {
+                        // A tampered row pointing into a sibling private directory
+                        // or at another user's file is quarantined as evidence and
+                        // logged (same rule as deletePhoto and
+                        // UserController::erasePrivateMedia, ship review #41).
+                        Log::warning('signature.upload.skipped_tampered_path', [
+                            'user_id' => $user->id,
+                            'path' => addcslashes($oldPath, "\0..\37\\"),
+                        ]);
+                    } elseif (SignaturePath::owned($user->id, $oldPath) && ! Storage::disk('local')->delete($oldPath)) {
+                        Log::warning('signature.upload.old_file_unremovable', [
+                            'user_id' => $user->id,
+                            'path' => addcslashes($oldPath, "\0..\37\\"),
+                        ]);
+                    }
 
-            return ApiResponse::ok([
-                'signature_url' => SignaturePath::urlFor($user->id, $path),
-            ], 'Tanda tangan berhasil diunggah.');
-        });
+                    return ApiResponse::ok([
+                        'signature_url' => SignaturePath::urlFor($user->id, $path),
+                    ], 'Tanda tangan berhasil diunggah.');
+                });
+        } catch (LockTimeoutException $e) {
+            // The bytes were written before the lock (decode ran outside it);
+            // a contended upload must not strand them for the daily prune.
+            Storage::disk('local')->delete($path);
+
+            throw $e;
+        }
     }
 
     public function uploadPhoto(UploadProfilePhotoRequest $request): JsonResponse
@@ -139,66 +158,111 @@ class ProfileController extends Controller
 
         $path = ProfilePhotoStore::store($request->file('photo'), $user->id);
 
+        // Same per-user lock as deletePhoto (ship review #43: the photo path
+        // is the twin of the signature path — decode/store already ran
+        // outside, so the locked section is pointer-only and milliseconds).
         try {
-            DB::transaction(fn () => $user->update(['photo_path' => $path]));
-        } catch (\Throwable $e) {
+            return Cache::lock(self::PHOTO_LOCK.$user->id, self::LOCK_TTL_SECONDS)
+                ->block(self::LOCK_BLOCK_SECONDS, function () use ($user, $path) {
+                    // Read the pointer INSIDE the lock from a FRESH row: the
+                    // hydrated model may be stale behind a racing commit, and
+                    // the cleanup below must unlink the row's real old file.
+                    $oldPath = $user->fresh()->photo_path;
+
+                    try {
+                        DB::transaction(fn () => $user->update(['photo_path' => $path]));
+                    } catch (\Throwable $e) {
+                        Storage::disk('local')->delete($path);
+                        Log::warning('profile_photos.replace.failed', [
+                            'user_id' => $user->id,
+                            'path' => addcslashes($path, "\0..\37\\"),
+                            'error' => $e->getMessage(),
+                        ]);
+
+                        throw $e;
+                    }
+
+                    if (ProfilePhotoPath::scoped($oldPath, 'profile-photos')) {
+                        if (! Storage::disk('local')->delete($oldPath)) {
+                            Log::warning('profile_photos.replace.unremovable_file', [
+                                'user_id' => $user->id,
+                                'path' => addcslashes((string) $oldPath, "\0..\37\\"),
+                            ]);
+                        }
+                    } elseif ($oldPath !== null && $oldPath !== '') {
+                        // A tampered row pointing outside the photo directory
+                        // is quarantined as evidence and logged (same rule as
+                        // deletePhoto/erasePrivateMedia, ship review #41).
+                        Log::warning('profile_photos.replace.skipped_tampered_path', [
+                            'user_id' => $user->id,
+                            'path' => addcslashes($oldPath, "\0..\37\\"),
+                        ]);
+                    }
+
+                    return ApiResponse::ok([
+                        'photo_url' => ProfilePhotoPath::urlFor($user->id, $path),
+                    ], 'Foto profil berhasil diunggah.');
+                });
+        } catch (LockTimeoutException $e) {
+            // The bytes were stored before the lock (store() ran outside it);
+            // a contended upload must not strand them for the daily prune.
             Storage::disk('local')->delete($path);
-            Log::warning('profile_photos.replace.failed', [
-                'user_id' => $user->id,
-                'path' => addcslashes($path, "\0..\37\\"),
-                'error' => $e->getMessage(),
-            ]);
 
             throw $e;
         }
-
-        if (ProfilePhotoPath::scoped($oldPath, 'profile-photos')) {
-            Storage::disk('local')->delete($oldPath);
-        }
-
-        return ApiResponse::ok([
-            'photo_url' => ProfilePhotoPath::urlFor($user->id, $path),
-        ], 'Foto profil berhasil diunggah.');
     }
 
     public function deletePhoto(Request $request): JsonResponse
     {
         $user = $request->user();
-        $path = $user->photo_path;
 
-        // Commit the pointer change first: a DB failure must leave the file
-        // intact, otherwise a restored pointer references deleted bytes
-        // (ship review #30 B2). The file is removed only after the commit.
-        try {
-            DB::transaction(fn () => $user->update(['photo_path' => null]));
-        } catch (\Throwable $e) {
-            Log::warning('profile_photos.delete.failed', [
-                'user_id' => $user->id,
-                'path' => addcslashes((string) $path, "\0..\37\\"),
-                'error' => $e->getMessage(),
-            ]);
+        return Cache::lock(self::PHOTO_LOCK.$user->id, self::LOCK_TTL_SECONDS)
+            ->block(self::LOCK_BLOCK_SECONDS, function () use ($user) {
+                // Read the pointer INSIDE the lock: a pointer read before the
+                // lock could be replaced by a racing upload's commit, and the
+                // delete would then null the fresh pointer (ship review #43,
+                // same invariant as deleteSignature).
+                $path = $user->fresh()->photo_path;
 
-            throw $e;
-        }
+                // Commit the pointer change first: a DB failure must leave
+                // the file intact, otherwise a restored pointer references
+                // deleted bytes (ship review #30 B2).
+                try {
+                    DB::transaction(fn () => $user->update(['photo_path' => null]));
+                } catch (\Throwable $e) {
+                    Log::warning('profile_photos.delete.failed', [
+                        'user_id' => $user->id,
+                        'path' => addcslashes((string) $path, "\0..\37\\"),
+                        'error' => $e->getMessage(),
+                    ]);
 
-        if (ProfilePhotoPath::scoped($path, 'profile-photos')) {
-            if (! Storage::disk('local')->delete($path)) {
-                Log::warning('profile_photos.delete.unremovable_file', [
-                    'user_id' => $user->id,
-                    'path' => addcslashes($path, "\0..\37\\"),
-                ]);
-            }
-        } elseif ($path !== null && $path !== '') {
-            // A tampered row pointing outside the photo directory is
-            // quarantined as evidence and logged, never erased (same rule as
-            // UserController::erasePrivateMedia, ship review #41).
-            Log::warning('profile_photos.delete.skipped_tampered_path', [
-                'user_id' => $user->id,
-                'path' => addcslashes($path, "\0..\37\\"),
-            ]);
-        }
+                    throw $e;
+                }
 
-        return ApiResponse::ok(['photo_url' => null], 'Foto profil berhasil dihapus.');
+                if ($user->fresh()->photo_path !== null) {
+                    // A racing re-upload re-committed a pointer between the
+                    // delete's commit and this check: its bytes are live
+                    // again, so the old file must stay (pointer double-check
+                    // invariant).
+                } elseif ($path === null || $path === '') {
+                    // Nothing was ever set (idempotent delete) — no log, no I/O.
+                } elseif (! ProfilePhotoPath::scoped($path, 'profile-photos')) {
+                    // A tampered row pointing outside the photo directory is
+                    // quarantined as evidence and logged (same rule as
+                    // UserController::erasePrivateMedia, ship review #41).
+                    Log::warning('profile_photos.delete.skipped_tampered_path', [
+                        'user_id' => $user->id,
+                        'path' => addcslashes($path, "\0..\37\\"),
+                    ]);
+                } elseif (! Storage::disk('local')->delete($path)) {
+                    Log::warning('profile_photos.delete.unremovable_file', [
+                        'user_id' => $user->id,
+                        'path' => addcslashes($path, "\0..\37\\"),
+                    ]);
+                }
+
+                return ApiResponse::ok(['photo_url' => null], 'Foto profil berhasil dihapus.');
+            });
     }
 
     public function deleteSignature(Request $request): JsonResponse
@@ -211,48 +275,53 @@ class ProfileController extends Controller
         // The per-user lock serializes the pointer commits (delete nulls,
         // upload commits) so the delete's stale-pointer check below cannot
         // interleave with an upload's commit (ship review #40/#41).
-        return Cache::lock("signature:{$user->id}", 30)->block(3, function () use ($user) {
-            // Read the pointer INSIDE the lock: a pointer read before the
-            // lock could be replaced by a racing upload's commit, and the
-            // delete would then null the fresh pointer (ship review #41).
-            $path = $user->fresh()->signature_path;
+        return Cache::lock(self::SIGNATURE_LOCK.$user->id, self::LOCK_TTL_SECONDS)
+            ->block(self::LOCK_BLOCK_SECONDS, function () use ($user) {
+                // Read the pointer INSIDE the lock: a pointer read before the
+                // lock could be replaced by a racing upload's commit, and the
+                // delete would then null the fresh pointer (ship review #41).
+                $path = $user->fresh()->signature_path;
 
-            // Commit the pointer change first: a DB failure must leave the
-            // file intact, otherwise a restored pointer references deleted
-            // bytes (same ordering as deletePhoto).
-            try {
-                DB::transaction(fn () => $user->update(['signature_path' => null]));
-            } catch (\Throwable $e) {
-                Log::warning('signature.delete.failed', [
-                    'user_id' => $user->id,
-                    'path' => addcslashes((string) $path, "\0..\37\\"),
-                    'error' => $e->getMessage(),
-                ]);
+                // Commit the pointer change first: a DB failure must leave the
+                // file intact, otherwise a restored pointer references deleted
+                // bytes (same ordering as deletePhoto).
+                try {
+                    DB::transaction(fn () => $user->update(['signature_path' => null]));
+                } catch (\Throwable $e) {
+                    Log::warning('signature.delete.failed', [
+                        'user_id' => $user->id,
+                        'path' => addcslashes((string) $path, "\0..\37\\"),
+                        'error' => $e->getMessage(),
+                    ]);
 
-                throw $e;
-            }
+                    throw $e;
+                }
 
-            // Scoped AND owned: a tampered row pointing into a sibling
-            // private directory or at another user's file is quarantined as
-            // evidence and logged, never erased (same rule as
-            // deletePhoto/erasePrivateMedia, ship review #41).
-            if ($user->fresh()->signature_path !== null) {
-                // A racing re-upload re-committed a pointer between the
-                // delete's commit and this check: its bytes are live again,
-                // so the old file must stay (pointer double-check invariant).
-            } elseif (! SignaturePath::owned($user->id, $path)) {
-                Log::warning('signature.delete.skipped_tampered_path', [
-                    'user_id' => $user->id,
-                    'path' => addcslashes((string) $path, "\0..\37\\"),
-                ]);
-            } elseif (! Storage::disk('local')->delete($path)) {
-                Log::warning('signature.delete.unremovable_file', [
-                    'user_id' => $user->id,
-                    'path' => addcslashes((string) $path, "\0..\37\\"),
-                ]);
-            }
+                // Scoped AND owned: a tampered row pointing into a sibling
+                // private directory or at another user's file is quarantined as
+                // evidence and logged (the bytes survive the next daily prune
+                // only if they match the signature naming scheme — see
+                // PruneOrphanSignatures). Null/empty is a normal no-op, never a
+                // tamper signal (same guard as deletePhoto, ship review #41).
+                if ($user->fresh()->signature_path !== null) {
+                    // A racing re-upload re-committed a pointer between the
+                    // delete's commit and this check: its bytes are live again,
+                    // so the old file must stay (pointer double-check invariant).
+                } elseif ($path === null || $path === '') {
+                    // Nothing was ever set (idempotent delete) — no log, no I/O.
+                } elseif (! SignaturePath::owned($user->id, $path)) {
+                    Log::warning('signature.delete.skipped_tampered_path', [
+                        'user_id' => $user->id,
+                        'path' => addcslashes($path, "\0..\37\\"),
+                    ]);
+                } elseif (! Storage::disk('local')->delete($path)) {
+                    Log::warning('signature.delete.unremovable_file', [
+                        'user_id' => $user->id,
+                        'path' => addcslashes($path, "\0..\37\\"),
+                    ]);
+                }
 
-            return ApiResponse::ok(['signature_url' => null], 'Tanda tangan berhasil dihapus.');
-        });
+                return ApiResponse::ok(['signature_url' => null], 'Tanda tangan berhasil dihapus.');
+            });
     }
 }

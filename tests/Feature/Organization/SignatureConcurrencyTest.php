@@ -8,6 +8,7 @@ use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Storage;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
@@ -52,6 +53,7 @@ class SignatureConcurrencyTest extends TestCase
     {
         // Same key as the delete path: proves upload contends on the shared
         // per-user lock instead of bypassing it.
+        Storage::fake('local');
         Cache::lock("signature:{$this->user->id}", 10)->acquire();
 
         $res = $this->actingAs(Sanctum::actingAs($this->user))
@@ -62,6 +64,25 @@ class SignatureConcurrencyTest extends TestCase
         $res->assertStatus(409)
             ->assertJsonPath('success', false)
             ->assertJsonPath('message', 'Sedang ada proses lain pada data Anda. Coba beberapa saat lagi.');
+    }
+
+    public function test_a_409_upload_leaves_the_pointer_and_disk_untouched(): void
+    {
+        // The decode/normalize runs BEFORE the lock (ship review #43 B1), so a
+        // contended upload has already written its uniquely named bytes when
+        // the lock times out. A 409 must clean them up: no pointer commit, no
+        // stranded file a later prune would have to collect.
+        Storage::fake('local');
+        Cache::lock("signature:{$this->user->id}", 10)->acquire();
+
+        $this->actingAs(Sanctum::actingAs($this->user))
+            ->postJson('/api/profile/signature', [
+                'signature' => UploadedFile::fake()->image('sig.png', 300, 100),
+            ])
+            ->assertStatus(409);
+
+        $this->assertNull($this->user->fresh()->signature_path);
+        $this->assertSame([], Storage::disk('local')->files('signatures'));
     }
 
     public function test_lock_is_released_after_a_successful_delete(): void

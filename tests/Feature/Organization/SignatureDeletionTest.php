@@ -66,12 +66,18 @@ class SignatureDeletionTest extends TestCase
     public function test_is_idempotent_without_signature(): void
     {
         Storage::fake('local');
+        Log::spy();
 
         $res = $this->deleteSignature();
 
         $res->assertOk()
             ->assertJsonPath('data.signature_url', null);
         $this->assertNull($this->user->fresh()->signature_path);
+        // Ship review #43 Low: a delete with no pointer at all is a normal
+        // no-op, not a tamper signal. A `skipped_tampered_path` warning here
+        // would cry wolf on every idempotent delete and erode trust in the
+        // tamper alert (deletePhoto already guards for null/empty).
+        Log::shouldNotHaveReceived('warning');
     }
 
     public function test_tolerates_pointer_whose_file_is_already_missing(): void

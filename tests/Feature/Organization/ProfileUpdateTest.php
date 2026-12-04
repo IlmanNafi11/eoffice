@@ -148,6 +148,24 @@ class ProfileUpdateTest extends TestCase
         $res->assertStatus(422)->assertJsonValidationErrors('rank');
     }
 
+    public function test_empty_string_phone_is_normalized_to_null_end_to_end(): void
+    {
+        // Ship review #43 Rec-3: `''` must never land in users.phone. The
+        // global ConvertEmptyStringsToNull middleware normalizes it to null
+        // before the FormRequest validates, so this pins the end-to-end
+        // wiring: empty input from the UI clears the column.
+        $res = $this->putProfile(['phone' => '', 'rank' => 'Penata Muda']);
+
+        $res->assertOk()
+            ->assertJsonPath('data.phone', null);
+
+        $this->assertDatabaseHas('users', [
+            'id' => $this->user->id,
+            'phone' => null,
+            'rank' => 'Penata Muda',
+        ]);
+    }
+
     public function test_admin_is_rejected_too_position_is_admin_endpoint_only(): void
     {
         // The restriction is endpoint-level, not role-level: jabatan is only

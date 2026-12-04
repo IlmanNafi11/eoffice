@@ -135,6 +135,24 @@ class SignaturePruneCommandTest extends TestCase
         }
     }
 
+    public function test_it_deletes_an_orphan_whose_token_uses_non_alnum_characters(): void
+    {
+        // Ship review #43 R3: commit 6590ae2 widened the prune regex token
+        // charset from [A-Za-z0-9]+ to [^/]+ so it stays aligned with
+        // SignaturePath::owned(). The skip-fixtures above are rejected by
+        // BOTH regexes, so a revert would go unnoticed — this aged orphan
+        // must be DELETED (fails on the old charset, passes on the new one).
+        $orphan = 'signatures/7-a_b.png';
+        Storage::disk('local')->put($orphan, 'orphan');
+        touch(Storage::disk('local')->path($orphan), time() - 120);
+
+        $this->artisan('signatures:prune')
+            ->expectsOutputToContain('1 berkas tanda tangan yatim dihapus')
+            ->assertSuccessful();
+
+        $this->assertFalse(Storage::disk('local')->exists($orphan));
+    }
+
     public function test_dry_run_reports_without_deleting(): void
     {
         $orphan = 'signatures/5-orphan.png';
