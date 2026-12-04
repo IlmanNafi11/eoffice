@@ -3549,6 +3549,15 @@ paths:
                   value:
                     success: false
                     message: Jabatan diatur oleh admin dan tidak dapat diubah mandiri.
+        "403":
+          description: Forbidden — account inactive or password change required (password.changed middleware)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                message: Password harus diubah sebelum mengakses fitur ini.
   /api/profile/signature:
     post:
       tags: [Profile]
@@ -3704,6 +3713,17 @@ paths:
               example:
                 success: false
                 message: Sedang ada proses lain pada data Anda. Coba beberapa saat lagi.
+        "403":
+          description: Forbidden — account inactive or password change required (password.changed middleware)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                message: Password harus diubah sebelum mengakses fitur ini.
+        "429":
+          description: Too many requests (dedicated 10/min profile-photo-upload bucket)
     delete:
       tags: [Profile]
       summary: Delete current user's profile photo
@@ -3809,6 +3829,50 @@ paths:
               example:
                 success: false
                 message: Foto profil tidak ditemukan.
+  # ── User Management ──────────────────────────────────────────────
+  /api/signatures/{user}:
+    get:
+      tags: [Profile]
+      summary: Stream an authorized e-signature image
+      description: Signatures embed real names/NIPs, so the image is only served to its owner, a `user.manage` holder, or a kepala_* of the same bidang (approval flow).
+      operationId: showSignature
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/UserIdPath"
+      responses:
+        "200":
+          description: Signature PNG bytes (Cache-Control no-store)
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                example: no-store, private
+          content:
+            image/png:
+              schema:
+                type: string
+                format: binary
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403":
+          description: User is neither the owner, a `user.manage` holder, nor a kepala_* of the same bidang
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                message: Anda tidak memiliki akses ke tanda tangan ini.
+        "404":
+          description: User has no signature (or the stored pointer is not owner-shaped)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                message: Tanda tangan tidak ditemukan.
+
   # ── User Management ──────────────────────────────────────────────
   /api/admin/users:
     get:

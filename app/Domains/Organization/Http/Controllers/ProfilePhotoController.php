@@ -25,7 +25,12 @@ class ProfilePhotoController extends Controller
             return ApiResponse::fail('Anda tidak memiliki akses ke foto profil ini.', 403);
         }
 
-        if (! ProfilePhotoPath::scoped($user->photo_path, 'profile-photos')) {
+        // Owned, not merely scoped: a tampered row naming another user's
+        // photo inside the same flat directory passes scoped() and would
+        // stream that user's image to the row owner (ship review #45/#46;
+        // delete/replace quarantine exactly this pointer, so the read path
+        // gates on the same predicate set).
+        if (! ProfilePhotoPath::owned($user->id, $user->photo_path)) {
             return ApiResponse::fail('Foto profil tidak ditemukan.', 404);
         }
 

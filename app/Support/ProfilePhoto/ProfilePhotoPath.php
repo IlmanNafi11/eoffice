@@ -54,19 +54,27 @@ final class ProfilePhotoPath
      * user's delete or replace — quarantine it as evidence like any unscoped
      * pointer (ship review #44, mirroring SignaturePath::owned()).
      *
+     * The owner-id shape lives in {@see PrivateMediaPath::shapeOwned()} so
+     * this predicate and its signature twin cannot drift (ship review #46).
      * The token charset is left open (`[^/]+`), mirroring the signature
      * scheme and the prune regex: Str::random() charsets may change, and
      * ownership must not depend on them.
      */
     public static function owned(int $userId, ?string $relative): bool
     {
-        if (! self::scoped($relative, 'profile-photos')) {
-            return false;
-        }
+        return self::scoped($relative, 'profile-photos')
+            && PrivateMediaPath::shapeOwned($relative, 'profile-photos', $userId, 'png|jpe?g|webp');
+    }
 
-        $owner = preg_quote((string) $userId, '#');
-
-        return preg_match('#^profile-photos/'.$owner.'(-[^/]+)?\.(jpg|jpeg|png|webp)$#', $relative) === 1;
+    /**
+     * Shape-only ownership: contained, inside `profile-photos/`, and named
+     * after the owner. No realpath and no existence check, so a dangling
+     * pointer (bytes gone, name still the owner's) reads true and stays
+     * distinct from a tampered pointer (ship review #46 O1).
+     */
+    public static function shapeOwned(int $userId, ?string $relative): bool
+    {
+        return PrivateMediaPath::shapeOwned($relative, 'profile-photos', $userId, 'png|jpe?g|webp');
     }
 
     public static function exists(?string $relative): bool
@@ -118,6 +126,11 @@ final class ProfilePhotoPath
     /**
      * Authorized URL for a stored photo, or null when the user has none. The
      * endpoint re-checks visibility on every request.
+     *
+     * Versioned with the unique per-upload token — see
+     * {@see PrivateMediaPath::versionedUrl()} for why a stable per-user URL
+     * alone leaves the frontend preview stale after a replace (ship review
+     * #46 R2).
      */
     public static function urlFor(int $userId, ?string $relative): ?string
     {
@@ -125,6 +138,6 @@ final class ProfilePhotoPath
             return null;
         }
 
-        return route('profile-photos.show', ['user' => $userId]);
+        return PrivateMediaPath::versionedUrl(route('profile-photos.show', ['user' => $userId]), $relative);
     }
 }

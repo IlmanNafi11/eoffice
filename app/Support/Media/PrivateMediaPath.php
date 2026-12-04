@@ -56,6 +56,92 @@ class PrivateMediaPath
     }
 
     /**
+     * True when a relative path is SHAPE-attributable to the given user
+     * inside the given directory: contained, prefixed by the directory, and
+     * named `{userId}` or `{userId}-{token}.{ext}` — the same owner-id shape
+     * every upload path writes. Shape-only: it performs no filesystem I/O
+     * and says nothing about existence or symlinks, so it can never confuse
+     * a missing file with a tampered one.
+     *
+     * The single source for owner attribution across media kinds (ship
+     * review #46): SignaturePath::owned() and ProfilePhotoPath::owned()
+     * delegate here instead of keeping sibling regexes, so the shape
+     * cannot drift from the naming scheme the stores write.
+     */
+    public static function shapeOwned(
+        ?string $relative,
+        string $directory,
+        int $userId,
+        string $extensions,
+    ): bool {
+        if (! self::inDirectory($relative, $directory)) {
+            return false;
+        }
+
+        $base = preg_quote(rtrim($directory, '/'), '#');
+        $owner = preg_quote((string) $userId, '#');
+
+        return preg_match(
+            '#^'.$base."/{$owner}(-[^/]+)?\\.({$extensions})$#",
+            $relative,
+        ) === 1;
+    }
+
+    /**
+     * True when the contained relative path has bytes on the private disk.
+     * Callers that must distinguish "the file is gone" (interrupted write,
+     * operator cleanup — a benign dangling pointer) from "the row names a
+     * file outside the owner's namespace" (tamper evidence) use this so the
+     * two conditions no longer collapse into one tamper warning (ship
+     * review #46 O1).
+     */
+    public static function fileExists(?string $relative): bool
+    {
+        return $relative !== null && $relative !== ''
+            && SignaturePath::contained($relative)
+            && Storage::disk('local')->exists($relative);
+    }
+
+    /**
+     * Append the unique per-upload token as a cache-busting version query
+     * (`?v={token}`). Media routes are per-user and stable, so without a
+     * version the URL string after a replace is identical and the frontend
+     * preview hook — keyed on that string — never refetches (ship review
+     * #46 R2). Derived from the filename, not `updated_at`, so it needs no
+     * query and no clock.
+     */
+    public static function versionedUrl(string $url, string $relative): string
+    {
+        $basename = pathinfo($relative, PATHINFO_FILENAME);
+
+        // `1-abc123` → `abc123`; a legacy fixed-name file (`1`) has no token
+        // and falls back to the basename itself.
+        $version = str_contains($basename, '-')
+            ? (string) substr($basename, strrpos($basename, '-') + 1)
+            : $basename;
+
+        return $url.'?v='.rawurlencode($version);
+    }
+
+    /**
+     * Content-Type declared from the actual bytes, never from the
+     * (tamperable) extension: an extension mismatch must fail closed to
+     * application/octet-stream rather than mislabel the payload.
+     * Shared by every media stream endpoint so the twins cannot disagree
+     * on labeling (ship review #46: the signature stream hardcoded
+     * image/png while its photo twin derived it from the bytes).
+     */
+    public static function imageMimeFor(string $absolutePath): string
+    {
+        $info = @getimagesize($absolutePath);
+
+        return is_array($info) && isset($info['mime'])
+            && in_array($info['mime'], ['image/jpeg', 'image/png', 'image/webp'], true)
+            ? $info['mime']
+            : 'application/octet-stream';
+    }
+
+    /**
      * Absolute path for a row written before the private-disk cutover.
      *
      * The private disk is authoritative; the public disk is consulted only so

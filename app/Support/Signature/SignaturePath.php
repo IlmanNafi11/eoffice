@@ -96,6 +96,12 @@ class SignaturePath
     /**
      * Authorized URL for a signature file, or null when the user has none.
      * The client must be authenticated; the endpoint re-checks visibility.
+     *
+     * The URL is versioned with the unique per-upload token (`?v={token}`):
+     * the route itself is per-user and stable, so without the version the
+     * string after a replace is identical and the frontend preview hook —
+     * keyed on the URL string — never refetches, leaving a stale signature
+     * on screen (ship review #46 R2). Same scheme as ProfilePhotoPath.
      */
     public static function urlFor(int $userId, ?string $relative): ?string
     {
@@ -103,7 +109,7 @@ class SignaturePath
             return null;
         }
 
-        return route('signatures.show', ['user' => $userId]);
+        return PrivateMediaPath::versionedUrl(route('signatures.show', ['user' => $userId]), $relative);
     }
 
     /**
@@ -131,15 +137,23 @@ class SignaturePath
      * `signatures/{id}.png` written before v6.18.0. Accepting the legacy
      * shape is what lets an upload clean up the previous fixed-name file
      * instead of stranding it as an unprunable orphan (ship review #41).
+     * The owner-id shape lives in {@see PrivateMediaPath::shapeOwned()} so
+     * this predicate and the photo twin cannot drift (ship review #46).
      */
     public static function owned(int $userId, ?string $relative): bool
     {
-        if (! self::scoped($relative)) {
-            return false;
-        }
+        return self::scoped($relative)
+            && PrivateMediaPath::shapeOwned($relative, self::DIRECTORY, $userId, 'png');
+    }
 
-        $owner = preg_quote((string) $userId, '#');
-
-        return preg_match('#^'.self::DIRECTORY."/{$owner}(-[^/]+)?\.png$#", $relative) === 1;
+    /**
+     * Shape-only ownership: contained, inside `signatures/`, and named after
+     * the owner. No realpath and no existence check, so a dangling pointer
+     * (bytes gone, name still the owner's) reads true and stays distinct
+     * from a tampered pointer (ship review #46 O1).
+     */
+    public static function shapeOwned(int $userId, ?string $relative): bool
+    {
+        return PrivateMediaPath::shapeOwned($relative, self::DIRECTORY, $userId, 'png');
     }
 }

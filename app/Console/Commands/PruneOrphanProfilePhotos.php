@@ -43,7 +43,14 @@ class PruneOrphanProfilePhotos extends Command
                 continue;
             }
 
-            if (! preg_match('#^profile-photos/\d+-[^/]+\.(jpg|jpeg|png|webp)$#', $path)) {
+            // The optional token group mirrors ProfilePhotoPath::owned(),
+            // which accepts both the unique `{id}-{token}.{ext}` and a
+            // legacy fixed `{id}.{ext}` name. Requiring the token would
+            // strand an owner-attributable legacy file forever — the exact
+            // bug PruneOrphanSignatures avoided (ship review #46 O2). A
+            // file with no owner id at all (e.g. `legacy.png`) stays
+            // unattributable and is never deleted.
+            if (! preg_match('#^profile-photos/\d+(-[^/]+)?\.(jpg|jpeg|png|webp)$#', $path)) {
                 continue;
             }
 

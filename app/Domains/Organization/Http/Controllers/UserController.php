@@ -17,6 +17,8 @@ use App\Support\Http\Concerns\ClampsPerPage;
 use App\Support\Http\Concerns\SortsLists;
 use App\Support\Import\UserImport;
 use App\Support\Media\PrivateMediaPath;
+use App\Support\ProfilePhoto\ProfilePhotoPath;
+use App\Support\Signature\SignaturePath;
 use App\Support\Users\DefaultPassword;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Http\JsonResponse;
@@ -247,17 +249,36 @@ class UserController extends Controller
     }
 
     /**
-     * Delete one private file referenced by a user row. Both guards matter:
-     * containment rejects traversal, the prefix rejects a tampered path
-     * pointing into another media directory.
+     * Delete one private file referenced by a user row. Owned, not merely
+     * scoped: deletion DESTROYS bytes, so a tampered row naming another
+     * user's file inside the same directory must be quarantined like a
+     * sibling-directory pointer (ship review #46: parity with the
+     * self-service delete/replace paths). A dangling pointer — the name is
+     * still the owner's, the bytes are gone — is a benign no-op, not a
+     * tamper signal (ship review #46 O1).
      */
     private function erasePrivateMedia(User $user, string $attribute, string $directory): void
     {
         $path = $user->{$attribute};
 
-        if (! is_string($path) || ! PrivateMediaPath::scoped($path, $directory)) {
-            if (is_string($path) && $path !== '') {
+        if (! is_string($path) || $path === '') {
+            return;
+        }
+
+        $owned = $directory === 'signatures'
+            ? SignaturePath::owned($user->id, $path)
+            : ProfilePhotoPath::owned($user->id, $path);
+
+        if (! $owned) {
+            if (! PrivateMediaPath::shapeOwned($path, $directory, $user->id, 'png|jpe?g|webp')
+                || PrivateMediaPath::fileExists($path)) {
                 Log::warning('user.delete.skipped_tampered_path', [
+                    'user_id' => $user->id,
+                    'field' => $attribute,
+                    'path' => addcslashes($path, "\0..\37\\"),
+                ]);
+            } else {
+                Log::info('user.delete.dangling_pointer', [
                     'user_id' => $user->id,
                     'field' => $attribute,
                     'path' => addcslashes($path, "\0..\37\\"),

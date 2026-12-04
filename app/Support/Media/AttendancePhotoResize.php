@@ -3,7 +3,6 @@
 namespace App\Support\Media;
 
 use App\Support\Pdf\PdfImage;
-use App\Support\Signature\SignaturePath;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
 
@@ -26,7 +25,7 @@ class AttendancePhotoResize
     public static function store(UploadedFile $photo, string $directory, string $filename): string
     {
         $path = trim($directory, '/').'/'.$filename;
-        if (! SignaturePath::contained($path) || ! str_starts_with($path, 'attendances/')) {
+        if (! PrivateMediaPath::inDirectory($path, 'attendances')) {
             throw new \InvalidArgumentException('Path foto presensi tidak valid.');
         }
 

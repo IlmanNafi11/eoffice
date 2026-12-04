@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\User;
 use App\Support\Constants\Roles;
 use App\Support\Http\ApiResponse;
+use App\Support\Media\PrivateMediaPath;
 use App\Support\Signature\SignaturePath;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -53,19 +54,26 @@ class SignatureController extends Controller
             }
         }
 
-        // Scoped, not merely contained: the new delete path treats a tampered
-        // row as untrusted and quarantines sibling-directory pointers; the
-        // read path must stay consistent with that threat model, or it would
-        // stream e.g. change evidence to the row owner (ship review #41).
-        if (! SignaturePath::scoped($user->signature_path)) {
+        // Owned, not merely scoped: a tampered row naming another user's
+        // file inside the same directory (signatures/{other}-*.png) passes
+        // scoped() and would stream that user's identity document to the
+        // row owner (ship review #45/#46: the delete and replace paths
+        // quarantine exactly this pointer, so the read path must gate on
+        // the same predicate set). owned() accepts both the unique
+        // `{id}-{token}.png` and legacy `{id}.png` shapes.
+        if (! SignaturePath::owned($user->id, $user->signature_path)) {
             return ApiResponse::fail('Tanda tangan tidak ditemukan.', 404);
         }
 
         // Same reasoning as the attachment stream: BinaryFileResponse would
-        // otherwise append "public" alongside our "no-store".
+        // otherwise append "public" alongside our "no-store". The MIME is
+        // declared from the bytes, not the (tamperable) extension — same
+        // rule as the photo twin (ship review #46).
         return response()
             ->file(SignaturePath::resolve($user->signature_path), [
-                'Content-Type' => 'image/png',
+                'Content-Type' => PrivateMediaPath::imageMimeFor(
+                    SignaturePath::resolve($user->signature_path),
+                ),
                 'Cache-Control' => 'no-store',
             ])
             ->setPrivate();

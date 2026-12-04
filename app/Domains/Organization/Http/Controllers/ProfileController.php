@@ -8,6 +8,7 @@ use App\Domains\Organization\Http\Requests\UploadSignatureRequest;
 use App\Domains\Organization\Http\Resources\UserResource;
 use App\Exceptions\ApiException;
 use App\Support\Http\ApiResponse;
+use App\Support\Media\PrivateMediaPath;
 use App\Support\ProfilePhoto\ProfilePhotoPath;
 use App\Support\ProfilePhoto\ProfilePhotoStore;
 use App\Support\Signature\SignaturePath;
@@ -110,17 +111,31 @@ class ProfileController extends Controller
                         throw $e;
                     }
 
-                    if ($oldPath !== null && $oldPath !== '' && ! SignaturePath::owned($user->id, $oldPath)) {
-                        // A tampered row pointing into a sibling private directory
-                        // or at another user's file is quarantined as evidence and
-                        // logged (same rule as deletePhoto and
-                        // UserController::erasePrivateMedia, ship review #41).
-                        Log::warning('signature.upload.skipped_tampered_path', [
+                    if ($oldPath === null || $oldPath === '') {
+                        // Nothing was ever set — no log, no I/O.
+                    } elseif (SignaturePath::owned($user->id, $oldPath)) {
+                        if (! Storage::disk('local')->delete($oldPath)) {
+                            Log::warning('signature.upload.old_file_unremovable', [
+                                'user_id' => $user->id,
+                                'path' => addcslashes($oldPath, "\0..\37\\"),
+                            ]);
+                        }
+                    } elseif (SignaturePath::shapeOwned($user->id, $oldPath) && ! PrivateMediaPath::fileExists($oldPath)) {
+                        // The name is still the owner's but the bytes are
+                        // gone (interrupted write, operator cleanup): a
+                        // benign dangling pointer, not tamper evidence
+                        // (ship review #46 O1).
+                        Log::info('signature.upload.dangling_pointer', [
                             'user_id' => $user->id,
                             'path' => addcslashes($oldPath, "\0..\37\\"),
                         ]);
-                    } elseif (SignaturePath::owned($user->id, $oldPath) && ! Storage::disk('local')->delete($oldPath)) {
-                        Log::warning('signature.upload.old_file_unremovable', [
+                    } else {
+                        // A tampered row pointing into a sibling private
+                        // directory or at another user's file is quarantined
+                        // as evidence and logged (same rule as deletePhoto
+                        // and UserController::erasePrivateMedia, ship
+                        // review #41).
+                        Log::warning('signature.upload.skipped_tampered_path', [
                             'user_id' => $user->id,
                             'path' => addcslashes($oldPath, "\0..\37\\"),
                         ]);
@@ -143,26 +158,29 @@ class ProfileController extends Controller
     {
         $user = $request->user();
 
-        // Count only this user's files, stopping at the cap. The early exit
-        // keeps the scan bounded as the shared directory grows (ship #30 L).
-        $count = 0;
-        $prefix = $user->id.'-';
-        foreach (Storage::disk('local')->files('profile-photos') as $file) {
-            if (str_starts_with(basename($file), $prefix) && ++$count >= ProfilePhotoStore::MAX_FILES_PER_USER) {
-                throw ValidationException::withMessages([
-                    'photo' => ['Batas foto profil per pengguna telah tercapai.'],
-                ]);
-            }
-        }
-
-        $path = ProfilePhotoStore::store($request->file('photo'), $user->id);
-
         // Same per-user lock as deletePhoto (ship review #43: the photo path
         // is the twin of the signature path — decode/store already ran
         // outside, so the locked section is pointer-only and milliseconds).
+        // The quota check runs INSIDE the lock: two concurrent uploads both
+        // passing a pre-lock count could land at cap+1 (ship review #46 O5).
         try {
             return Cache::lock(self::PHOTO_LOCK.$user->id, self::LOCK_TTL_SECONDS)
-                ->block(self::LOCK_BLOCK_SECONDS, function () use ($user, $path) {
+                ->block(self::LOCK_BLOCK_SECONDS, function () use ($user, $request) {
+                    // Count only this user's files, stopping at the cap. The
+                    // early exit keeps the scan bounded as the shared
+                    // directory grows (ship #30 L).
+                    $count = 0;
+                    $prefix = $user->id.'-';
+                    foreach (Storage::disk('local')->files('profile-photos') as $file) {
+                        if (str_starts_with(basename($file), $prefix) && ++$count >= ProfilePhotoStore::MAX_FILES_PER_USER) {
+                            throw ValidationException::withMessages([
+                                'photo' => ['Batas foto profil per pengguna telah tercapai.'],
+                            ]);
+                        }
+                    }
+
+                    $path = ProfilePhotoStore::store($request->file('photo'), $user->id);
+
                     // Read the pointer INSIDE the lock from a FRESH row: the
                     // hydrated model may be stale behind a racing commit, and
                     // the cleanup below must unlink the row's real old file.
@@ -181,17 +199,27 @@ class ProfileController extends Controller
                         throw $e;
                     }
 
-                    if (ProfilePhotoPath::owned($user->id, $oldPath)) {
+                    if ($oldPath === null || $oldPath === '') {
+                        // Nothing was ever set — no log, no I/O.
+                    } elseif (ProfilePhotoPath::owned($user->id, $oldPath)) {
                         if (! Storage::disk('local')->delete($oldPath)) {
                             Log::warning('profile_photos.replace.unremovable_file', [
                                 'user_id' => $user->id,
                                 'path' => addcslashes((string) $oldPath, "\0..\37\\"),
                             ]);
                         }
-                    } elseif ($oldPath !== null && $oldPath !== '') {
+                    } elseif (ProfilePhotoPath::shapeOwned($user->id, $oldPath) && ! PrivateMediaPath::fileExists($oldPath)) {
+                        // The name is still the owner's but the bytes are
+                        // gone: a benign dangling pointer, not tamper
+                        // evidence (ship review #46 O1).
+                        Log::info('profile_photos.replace.dangling_pointer', [
+                            'user_id' => $user->id,
+                            'path' => addcslashes($oldPath, "\0..\37\\"),
+                        ]);
+                    } else {
                         // A tampered row pointing outside the owner's photo
-                        // files (unscoped or another user's) is quarantined as
-                        // evidence and logged (same rule as
+                        // files (unscoped or another user's) is quarantined
+                        // as evidence and logged (same rule as
                         // deletePhoto/erasePrivateMedia, ship review #44).
                         Log::warning('profile_photos.replace.skipped_tampered_path', [
                             'user_id' => $user->id,
@@ -204,10 +232,9 @@ class ProfileController extends Controller
                     ], 'Foto profil berhasil diunggah.');
                 });
         } catch (LockTimeoutException $e) {
-            // The bytes were stored before the lock (store() ran outside it);
-            // a contended upload must not strand them for the daily prune.
-            Storage::disk('local')->delete($path);
-
+            // The quota check and the byte store both run INSIDE the lock
+            // now, so a contended upload 409s before any bytes exist —
+            // there is nothing to clean up (ship review #46 O5).
             throw $e;
         }
     }
@@ -246,17 +273,28 @@ class ProfileController extends Controller
                     // invariant).
                 } elseif ($path === null || $path === '') {
                     // Nothing was ever set (idempotent delete) — no log, no I/O.
-                } elseif (! ProfilePhotoPath::owned($user->id, $path)) {
-                    // A tampered row pointing outside the owner's photo files
-                    // (unscoped or another user's) is quarantined as evidence
-                    // and logged (same rule as UserController::erasePrivateMedia,
-                    // ship review #44).
-                    Log::warning('profile_photos.delete.skipped_tampered_path', [
+                } elseif (ProfilePhotoPath::owned($user->id, $path)) {
+                    if (! Storage::disk('local')->delete($path)) {
+                        Log::warning('profile_photos.delete.unremovable_file', [
+                            'user_id' => $user->id,
+                            'path' => addcslashes($path, "\0..\37\\"),
+                        ]);
+                    }
+                } elseif (ProfilePhotoPath::shapeOwned($user->id, $path) && ! PrivateMediaPath::fileExists($path)) {
+                    // The name is still the owner's but the bytes are gone
+                    // (interrupted write, operator cleanup): a benign
+                    // dangling pointer, not tamper evidence (ship review
+                    // #46 O1).
+                    Log::info('profile_photos.delete.dangling_pointer', [
                         'user_id' => $user->id,
                         'path' => addcslashes($path, "\0..\37\\"),
                     ]);
-                } elseif (! Storage::disk('local')->delete($path)) {
-                    Log::warning('profile_photos.delete.unremovable_file', [
+                } else {
+                    // A tampered row pointing outside the owner's photo
+                    // files (unscoped or another user's) is quarantined as
+                    // evidence and logged (same rule as
+                    // UserController::erasePrivateMedia, ship review #44).
+                    Log::warning('profile_photos.delete.skipped_tampered_path', [
                         'user_id' => $user->id,
                         'path' => addcslashes($path, "\0..\37\\"),
                     ]);
@@ -310,13 +348,24 @@ class ProfileController extends Controller
                     // so the old file must stay (pointer double-check invariant).
                 } elseif ($path === null || $path === '') {
                     // Nothing was ever set (idempotent delete) — no log, no I/O.
-                } elseif (! SignaturePath::owned($user->id, $path)) {
-                    Log::warning('signature.delete.skipped_tampered_path', [
+                } elseif (SignaturePath::owned($user->id, $path)) {
+                    if (! Storage::disk('local')->delete($path)) {
+                        Log::warning('signature.delete.unremovable_file', [
+                            'user_id' => $user->id,
+                            'path' => addcslashes($path, "\0..\37\\"),
+                        ]);
+                    }
+                } elseif (SignaturePath::shapeOwned($user->id, $path) && ! PrivateMediaPath::fileExists($path)) {
+                    // The name is still the owner's but the bytes are gone
+                    // (interrupted write, operator cleanup): a benign
+                    // dangling pointer, not tamper evidence (ship review
+                    // #46 O1).
+                    Log::info('signature.delete.dangling_pointer', [
                         'user_id' => $user->id,
                         'path' => addcslashes($path, "\0..\37\\"),
                     ]);
-                } elseif (! Storage::disk('local')->delete($path)) {
-                    Log::warning('signature.delete.unremovable_file', [
+                } else {
+                    Log::warning('signature.delete.skipped_tampered_path', [
                         'user_id' => $user->id,
                         'path' => addcslashes($path, "\0..\37\\"),
                     ]);
