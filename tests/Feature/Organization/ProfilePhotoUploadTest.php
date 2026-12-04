@@ -175,6 +175,11 @@ class ProfilePhotoUploadTest extends TestCase
         $res->assertStatus(422)
             ->assertJsonValidationErrors('photo')
             ->assertJsonPath('errors.photo.0', 'Ukuran file maksimal 2MB.');
+        // `bail` stops at the first failure: the custom pre-decode rule
+        // must not add a second message on top of the size one (ship
+        // review #44 Low — a double-read of the upload for a message the
+        // user cannot act on anyway).
+        $this->assertSame(['Ukuran file maksimal 2MB.'], $res->json('errors.photo'));
         $this->assertCount(0, Storage::disk('local')->allFiles('profile-photos'));
     }
 

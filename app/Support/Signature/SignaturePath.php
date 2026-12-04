@@ -54,9 +54,12 @@ class SignaturePath
      * '' exactly like the stream endpoint refuses it (ship review #41: the
      * read paths must not drift from the delete path's threat model).
      *
-     * Prefix check, not the full {@see self::scoped()}: resolve() keeps its
-     * "may not exist yet" contract (callers do their own is_file), and
-     * scoped() demands an existing file. The prefix predicate itself is
+     * Realpath containment, not just the prefix check: an in-root symlink
+     * whose target is a sibling private file must resolve to '' — the PDF
+     * embedders and the stream endpoint must not read through it (ship
+     * review #44 Low; the delete path has refused symlinks since #31). A
+     * missing file still resolves to '' (callers keep doing their own
+     * is_file), and the prefix predicate itself is
      * {@see PrivateMediaPath::inDirectory()} — one shared copy, not a fourth
      * inline reimplementation.
      */
@@ -66,7 +69,16 @@ class SignaturePath
             return '';
         }
 
-        return Storage::disk('local')->path($relative);
+        $root = realpath(Storage::disk('local')->path(self::DIRECTORY));
+        $absolute = realpath(Storage::disk('local')->path($relative));
+
+        if ($root === false || $absolute === false) {
+            return '';
+        }
+
+        $root = rtrim($root, DIRECTORY_SEPARATOR).DIRECTORY_SEPARATOR;
+
+        return str_starts_with($absolute, $root) ? $absolute : '';
     }
 
     /**

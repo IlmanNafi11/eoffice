@@ -69,12 +69,25 @@ class PrivateMediaPath
             return '';
         }
 
-        if (Storage::disk('local')->exists($relative)) {
-            return Storage::disk('local')->path($relative);
-        }
+        foreach (['local', 'public'] as $disk) {
+            // Realpath containment, not just the prefix check: an in-root
+            // symlink whose target is a sibling private file must resolve to
+            // '' — PDF embedders and the stream endpoint must not read
+            // through it (ship review #44 Low; the delete path has refused
+            // symlinks since #31). A missing file reads '' like "no
+            // evidence", keeping the legacy public-disk fallback intact.
+            $root = realpath(Storage::disk($disk)->path(''));
+            $absolute = realpath(Storage::disk($disk)->path($relative));
 
-        if (Storage::disk('public')->exists($relative)) {
-            return Storage::disk('public')->path($relative);
+            if ($root === false || $absolute === false) {
+                continue;
+            }
+
+            $root = rtrim($root, DIRECTORY_SEPARATOR).DIRECTORY_SEPARATOR;
+
+            if (str_starts_with($absolute, $root)) {
+                return $absolute;
+            }
         }
 
         return '';

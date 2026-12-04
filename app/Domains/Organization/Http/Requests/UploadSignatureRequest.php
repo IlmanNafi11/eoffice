@@ -17,6 +17,11 @@ class UploadSignatureRequest extends FormRequest
     {
         return [
             'signature' => [
+                // `bail` before every other rule: the pre-decode guard reads
+                // the whole upload again, and its message on top of the size
+                // one only buries the single thing the user must fix (ship
+                // review #44 Low).
+                'bail',
                 'required',
                 'image',
                 'mimes:png,jpg,jpeg',

@@ -111,6 +111,10 @@ class SignatureUploadTest extends TestCase
         $res->assertStatus(422)
             ->assertJsonValidationErrors('signature')
             ->assertJsonPath('errors.signature.0', 'Ukuran file maksimal 2MB.');
+        // `bail` stops at the first failure: the custom pre-decode rule
+        // must not add a second message on top of the size one (ship
+        // review #44 Low).
+        $this->assertSame(['Ukuran file maksimal 2MB.'], $res->json('errors.signature'));
     }
 
     public function test_dimensions_over_2000px_are_rejected(): void

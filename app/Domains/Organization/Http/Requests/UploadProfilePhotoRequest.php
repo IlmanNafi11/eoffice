@@ -17,6 +17,12 @@ class UploadProfilePhotoRequest extends FormRequest
     {
         return [
             'photo' => [
+                // `bail` before every other rule: the pre-decode guard reads
+                // the whole upload again, and its message on top of the size
+                // one only buries the single thing the user must fix (ship
+                // review #44 Low). The size/dimension rules still run first,
+                // so an oversized file never reaches the custom rule.
+                'bail',
                 'required',
                 'image',
                 'mimes:jpg,jpeg,png,webp',

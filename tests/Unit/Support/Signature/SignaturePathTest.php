@@ -13,14 +13,28 @@ class SignaturePathTest extends TestCase
         $this->assertSame('', SignaturePath::resolve(null));
     }
 
-    public function test_resolve_returns_the_private_disk_root(): void
+    public function test_resolve_returns_the_private_disk_path_for_an_existing_file(): void
     {
         // Resolved through the `local` disk (faked in tests), never a
         // hardcoded storage_path, so a config change cannot drift silently.
-        $expected = Storage::disk('local')->path('signatures/a.png');
+        // Since ship review #44 resolve() demands an existing, contained
+        // file: realpath containment refuses an in-root symlink escape, and
+        // a missing file resolves to '' like any other unreadable pointer.
+        $relative = 'signatures/'.uniqid('probe-', true).'.png';
+        Storage::disk('local')->put($relative, 'x');
 
-        $this->assertSame($expected, SignaturePath::resolve('signatures/a.png'));
-        $this->assertStringNotContainsString('public', $expected);
+        $resolved = SignaturePath::resolve($relative);
+
+        $this->assertSame(Storage::disk('local')->path($relative), $resolved);
+        $this->assertStringNotContainsString('public', $resolved);
+    }
+
+    public function test_resolve_returns_empty_string_for_a_missing_file(): void
+    {
+        // The "callers do their own is_file" contract now reads '' for a
+        // missing path (realpath is false), which is already every caller's
+        // no-file signal.
+        $this->assertSame('', SignaturePath::resolve('signatures/does-not-exist.png'));
     }
 
     public function test_exists_returns_false_for_null(): void
@@ -49,6 +63,18 @@ class SignaturePathTest extends TestCase
         $this->assertTrue(SignaturePath::scoped($relative));
     }
 
+    public function test_scoped_rejects_a_prefix_sibling_directory(): void
+    {
+        // `signatures-evil/` starts with the bare string `signatures` but is
+        // a sibling directory: the trailing separator in the shared prefix
+        // predicate is what refuses it (ship review #44 — untested until the
+        // photo twin landed).
+        Storage::disk('local')->put('signatures-evil/7-abc.png', 'x');
+
+        $this->assertFalse(SignaturePath::scoped('signatures-evil/7-abc.png'));
+        $this->assertFalse(SignaturePath::owned(7, 'signatures-evil/7-abc.png'));
+    }
+
     public function test_scoped_rejects_a_sibling_directory_path(): void
     {
         Storage::disk('local')->put('profile-photos/other.png', 'x');
@@ -59,6 +85,32 @@ class SignaturePathTest extends TestCase
     public function test_scoped_rejects_null(): void
     {
         $this->assertFalse(SignaturePath::scoped(null));
+    }
+
+    public function test_resolve_rejects_a_symlink_that_escapes_the_signature_directory(): void
+    {
+        // resolve() only enforces the disk root, so it honours an in-root
+        // symlink; that is exactly how a tampered row could stream a sibling
+        // private file into a PDF (ship review #44 Low). realpath containment
+        // must refuse it, while a plain inside file still resolves.
+        $relative = 'signatures/escape-'.uniqid('', true).'.png';
+        $absolute = Storage::disk('local')->path($relative);
+        if (! is_dir(dirname($absolute))) {
+            mkdir(dirname($absolute), 0777, true);
+        }
+        $sibling = Storage::disk('local')->path('profile-photos/'.uniqid('victim-', true).'.png');
+        if (! is_dir(dirname($sibling))) {
+            mkdir(dirname($sibling), 0777, true);
+        }
+        file_put_contents($sibling, 'RAHASIA');
+        symlink($sibling, $absolute);
+
+        try {
+            $this->assertSame('', SignaturePath::resolve($relative));
+        } finally {
+            @unlink($absolute);
+            @unlink($sibling);
+        }
     }
 
     public function test_scoped_rejects_an_uncontained_path(): void
