@@ -3695,6 +3695,15 @@ paths:
               example:
                 success: false
                 message: "Ukuran foto profil maksimal 2MB."
+        "409":
+          description: Conflict — another photo upload/delete is still in progress for this user (per-user lock)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                message: Sedang ada proses lain pada data Anda. Coba beberapa saat lagi.
     delete:
       tags: [Profile]
       summary: Delete current user's profile photo
@@ -3742,6 +3751,15 @@ paths:
                 message: Password harus diubah sebelum mengakses fitur ini.
         "429":
           description: Too many requests (shared 60/min api bucket)
+        "409":
+          description: Conflict — another photo upload/delete is still in progress for this user (per-user lock)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                message: Sedang ada proses lain pada data Anda. Coba beberapa saat lagi.
   /api/profile-photos/{user}:
     get:
       tags: [Profile]

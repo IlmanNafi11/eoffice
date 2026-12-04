@@ -143,4 +143,21 @@ class OpenApiProfilePhotoContractTest extends TestCase
             $deleteSignature['responses']['409']['content']['application/json']['example']['message'],
         );
     }
+
+    public function test_photo_verbs_document_the_per_user_lock_409(): void
+    {
+        $paths = $this->spec()['paths'];
+
+        // Photo verbs take the same per-user lock as signatures (ship
+        // review #44 R3): 409 is reachable on both and must be documented,
+        // not only on the signature twin.
+        foreach (['post', 'delete'] as $method) {
+            $photo = $paths['/api/profile/photo'][$method];
+            $this->assertArrayHasKey('409', $photo['responses'], "{$method} /api/profile/photo must document 409");
+            $this->assertSame(
+                'Sedang ada proses lain pada data Anda. Coba beberapa saat lagi.',
+                $photo['responses']['409']['content']['application/json']['example']['message'],
+            );
+        }
+    }
 }

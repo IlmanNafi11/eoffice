@@ -142,7 +142,6 @@ class ProfileController extends Controller
     public function uploadPhoto(UploadProfilePhotoRequest $request): JsonResponse
     {
         $user = $request->user();
-        $oldPath = $user->photo_path;
 
         // Count only this user's files, stopping at the cap. The early exit
         // keeps the scan bounded as the shared directory grows (ship #30 L).
