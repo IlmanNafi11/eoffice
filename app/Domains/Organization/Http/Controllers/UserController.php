@@ -269,12 +269,15 @@ class UserController extends Controller
         // photo-shaped union (ship review #47): SignaturePath::owned() is
         // png-only because the signature store only writes .png, so a
         // `signatures/{id}.jpg` pointer is tamper evidence, not a dangling
-        // one. Keep the two sets alongside the owned() twins.
+        // one. The sets come from the owned() twins' own constants so all
+        // three cannot drift (ship review #48).
         $owned = $directory === 'signatures'
             ? SignaturePath::owned($user->id, $path)
             : ProfilePhotoPath::owned($user->id, $path);
 
-        $shapes = $directory === 'signatures' ? 'png' : 'png|jpe?g|webp';
+        $shapes = $directory === 'signatures'
+            ? SignaturePath::EXTENSIONS
+            : ProfilePhotoPath::EXTENSIONS;
 
         if (! $owned) {
             if (! PrivateMediaPath::shapeOwned($path, $directory, $user->id, $shapes)

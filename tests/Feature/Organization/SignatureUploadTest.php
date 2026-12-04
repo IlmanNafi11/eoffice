@@ -117,6 +117,29 @@ class SignatureUploadTest extends TestCase
         $this->assertSame(['Ukuran file maksimal 2MB.'], $res->json('errors.signature'));
     }
 
+    public function test_size_boundary_2048_passes_and_2049_fails(): void
+    {
+        // Ship review #48: `max:2048` (KB) is a boundary, not a magic
+        // literal — pin BOTH sides like the 2000px guard. The fixture is a
+        // real PNG padded after IEND: `fake()->create()` produces non-image
+        // bytes that the pre-decode guard would reject before the size rule.
+        $png = imagecreatetruecolor(32, 32);
+        ob_start();
+        imagepng($png);
+        $base = (string) ob_get_clean();
+
+        $this->upload(UploadedFile::fake()->createWithContent(
+            'ttd.png',
+            str_pad($base, 2048 * 1024, "\0"),
+        ))->assertOk();
+
+        $this->upload(UploadedFile::fake()->createWithContent(
+            'ttd.png',
+            str_pad($base, 2049 * 1024, "\0"),
+        ))->assertStatus(422)
+            ->assertJsonPath('errors.signature.0', 'Ukuran file maksimal 2MB.');
+    }
+
     public function test_dimensions_over_2000px_are_rejected(): void
     {
         $res = $this->upload(UploadedFile::fake()->image('ttd.png', 2400, 100));

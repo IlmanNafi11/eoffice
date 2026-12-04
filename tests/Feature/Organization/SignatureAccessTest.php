@@ -194,4 +194,18 @@ class SignatureAccessTest extends TestCase
             ->assertOk()
             ->assertHeader('Content-Type', 'application/octet-stream');
     }
+
+    public function test_stream_of_unsupported_photo_bytes_fails_closed_to_octet_stream(): void
+    {
+        // The photo twin of the signature octet-stream test: a stored
+        // non-image must fail closed, never mislabel the payload.
+        $owner = User::factory()->create(['team_id' => $this->team->id]);
+        Storage::disk('local')->put('profile-photos/'.$owner->id.'-txt.png', 'not-an-image');
+        $owner->update(['photo_path' => 'profile-photos/'.$owner->id.'-txt.png']);
+        Sanctum::actingAs($owner->fresh());
+
+        $this->get("/api/profile-photos/{$owner->id}")
+            ->assertOk()
+            ->assertHeader('Content-Type', 'application/octet-stream');
+    }
 }

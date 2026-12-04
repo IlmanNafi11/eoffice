@@ -46,7 +46,7 @@ const profile: AuthUser = {
   rank: "Pengatur Muda",
   position: "Staf Pelaksana",
   phone: "081234567890",
-  signature_url: "http://localhost/storage/signatures/budi-signature.png",
+  signature_url: "/api/signatures/1",
   is_active: true,
   roles: ["staf"],
   permissions: ["wfh.report.create"],
@@ -84,7 +84,7 @@ describe("api/profile — endpoint & multipart (frontend-phase1)", () => {
     ok({
       success: true,
       data: {
-        signature_url: "http://localhost/storage/signatures/1-signature.png",
+        signature_url: "/api/signatures/1?v=abc123",
       },
       message: null,
     });
@@ -100,7 +100,7 @@ describe("api/profile — endpoint & multipart (frontend-phase1)", () => {
     expect(requests[0]?.body).toBe(form);
     expect(requests[0]?.headers.get("content-type")).toContain("multipart/form-data");
     expect(result).toEqual({
-      signature_url: "http://localhost/storage/signatures/1-signature.png",
+      signature_url: "/api/signatures/1?v=abc123",
       message: "",
     });
   });
@@ -143,7 +143,7 @@ describe("api/profile — mutasi meneruskan message envelope (T4)", () => {
   it("uploadSignature menyertakan message server", async () => {
     ok({
       success: true,
-      data: { signature_url: "http://localhost/storage/signatures/1-signature.png" },
+      data: { signature_url: "/api/signatures/1?v=abc123" },
       message: "Tanda tangan berhasil diunggah.",
     });
 
@@ -152,7 +152,7 @@ describe("api/profile — mutasi meneruskan message envelope (T4)", () => {
 
     const result = await uploadSignature(form);
 
-    expect(result.signature_url).toBe("http://localhost/storage/signatures/1-signature.png");
+    expect(result.signature_url).toBe("/api/signatures/1?v=abc123");
     expect(result.message).toBe("Tanda tangan berhasil diunggah.");
   });
 });

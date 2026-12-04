@@ -183,6 +183,29 @@ class ProfilePhotoUploadTest extends TestCase
         $this->assertCount(0, Storage::disk('local')->allFiles('profile-photos'));
     }
 
+    public function test_size_boundary_2048_passes_and_2049_fails(): void
+    {
+        // The photo twin of the signature boundary test (ship review #48):
+        // pin BOTH sides of `max:2048` (KB). The fixture is a real PNG
+        // padded after IEND, since fake()->create() bytes are not an image
+        // and would be rejected by the pre-decode guard before the size rule.
+        $png = imagecreatetruecolor(32, 32);
+        ob_start();
+        imagepng($png);
+        $base = (string) ob_get_clean();
+
+        $this->upload(UploadedFile::fake()->createWithContent(
+            'foto.png',
+            str_pad($base, 2048 * 1024, "\0"),
+        ))->assertOk();
+
+        $this->upload(UploadedFile::fake()->createWithContent(
+            'foto.png',
+            str_pad($base, 2049 * 1024, "\0"),
+        ))->assertStatus(422)
+            ->assertJsonPath('errors.photo.0', 'Ukuran file maksimal 2MB.');
+    }
+
     public function test_dimensions_over_2000px_are_rejected(): void
     {
         $res = $this->upload(UploadedFile::fake()->image('foto.png', 2400, 100));
@@ -339,6 +362,62 @@ class ProfilePhotoUploadTest extends TestCase
             ->withArgs(fn (string $message, array $context) => $message === 'profile_photos.replace.skipped_tampered_path'
                 && str_contains((string) $context['path'], '999-victim.png'));
         $this->assertTrue(Storage::disk('local')->exists('profile-photos/999-victim.png'));
+    }
+
+    public function test_delete_logs_a_dangling_pointer_as_info_not_warning(): void
+    {
+        // Ship review #48: the name is still the owner's but the bytes are
+        // gone — a benign dangling pointer must stay on the info channel.
+        // Collapsing it back into the tamper warning would cry wolf on
+        // every interrupted write (the signature twin pins the same rule).
+        Log::spy();
+        $this->user->update(['photo_path' => "profile-photos/{$this->user->id}.png"]);
+        Storage::disk('local')->assertMissing("profile-photos/{$this->user->id}.png");
+
+        $this->deletePhoto()->assertOk()->assertJsonPath('data.photo_url', null);
+        $this->assertNull($this->user->fresh()->photo_path);
+
+        Log::shouldHaveReceived('info')
+            ->withArgs(fn (string $message, array $context) => $message === 'profile_photos.delete.dangling_pointer'
+                && $context['user_id'] === $this->user->id);
+        Log::shouldNotHaveReceived('warning');
+    }
+
+    public function test_upload_replaces_a_legacy_fixed_name_pointer_without_orphaning_it(): void
+    {
+        // The photo twin of the signature legacy test: owned() accepts the
+        // pre-cutover `profile-photos/{id}.{ext}` shape, so the next upload
+        // must clean it up instead of stranding it (ship review #48 —
+        // previously pinned for signatures only).
+        $legacy = "profile-photos/{$this->user->id}.png";
+        Storage::disk('local')->put($legacy, 'legacy-bytes');
+        $this->user->update(['photo_path' => $legacy]);
+
+        $this->upload(UploadedFile::fake()->image('foto.png', 300, 300))->assertOk();
+
+        $new = $this->user->fresh()->photo_path;
+        $this->assertNotSame($legacy, $new);
+        Storage::disk('local')->assertExists($new);
+        Storage::disk('local')->assertMissing($legacy);
+        $this->assertSame([$new], Storage::disk('local')->files('profile-photos'));
+    }
+
+    public function test_upload_logs_a_dangling_pointer_as_info_not_warning(): void
+    {
+        // The replace path's dangling branch: same classification rule as
+        // the delete path, pinned so a regression back to the warning
+        // channel fails loudly (ship review #48 — 4 of 5 dangling call
+        // sites had no test).
+        Log::spy();
+        $this->user->update(['photo_path' => "profile-photos/{$this->user->id}.png"]);
+        Storage::disk('local')->assertMissing("profile-photos/{$this->user->id}.png");
+
+        $this->upload(UploadedFile::fake()->image('foto.png', 32, 32))->assertOk();
+
+        Log::shouldHaveReceived('info')
+            ->withArgs(fn (string $message, array $context) => $message === 'profile_photos.replace.dangling_pointer'
+                && $context['user_id'] === $this->user->id);
+        Log::shouldNotHaveReceived('warning');
     }
 
     public function test_tampered_traversal_photo_path_is_not_streamed(): void

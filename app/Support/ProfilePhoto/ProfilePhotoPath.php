@@ -14,6 +14,17 @@ use Illuminate\Support\Facades\Storage;
  */
 final class ProfilePhotoPath
 {
+    public const DIRECTORY = 'profile-photos';
+
+    /**
+     * The single extension set this directory accepts (what
+     * ProfilePhotoStore can write). Every predicate and regex over
+     * `profile-photos/` must use exactly this string, so owned(),
+     * shapeOwned(), the quota scan, the prune regex and the erasure
+     * classification cannot drift apart (ship review #48).
+     */
+    public const EXTENSIONS = 'png|jpe?g|webp';
+
     public static function contained(?string $relative): bool
     {
         return SignaturePath::contained($relative);
@@ -62,8 +73,8 @@ final class ProfilePhotoPath
      */
     public static function owned(int $userId, ?string $relative): bool
     {
-        return self::scoped($relative, 'profile-photos')
-            && PrivateMediaPath::shapeOwned($relative, 'profile-photos', $userId, 'png|jpe?g|webp');
+        return self::scoped($relative, self::DIRECTORY)
+            && PrivateMediaPath::shapeOwned($relative, self::DIRECTORY, $userId, self::EXTENSIONS);
     }
 
     /**
@@ -74,7 +85,7 @@ final class ProfilePhotoPath
      */
     public static function shapeOwned(int $userId, ?string $relative): bool
     {
-        return PrivateMediaPath::shapeOwned($relative, 'profile-photos', $userId, 'png|jpe?g|webp');
+        return PrivateMediaPath::shapeOwned($relative, self::DIRECTORY, $userId, self::EXTENSIONS);
     }
 
     public static function exists(?string $relative): bool

@@ -10,6 +10,7 @@ use App\Domains\Organization\Http\Controllers\PermissionController;
 use App\Domains\Organization\Http\Controllers\ProfileController;
 use App\Domains\Organization\Http\Controllers\ProfilePhotoController;
 use App\Domains\Organization\Http\Controllers\RoleController;
+use App\Domains\Organization\Http\Controllers\SignatureController;
 use App\Domains\Organization\Http\Controllers\TeamController;
 use App\Domains\Organization\Http\Controllers\UserController;
 use App\Domains\Wfh\Http\Controllers\AttendanceController;
@@ -22,7 +23,6 @@ use App\Domains\Wfh\Http\Controllers\TeamReportController;
 use App\Domains\Wfh\Http\Controllers\WfhMonitoringController;
 use App\Domains\Wfh\Http\Controllers\WfhReminderController;
 use App\Http\Controllers\SettingController;
-use App\Http\Controllers\SignatureController;
 
 Route::post('/auth/login', [AuthController::class, 'login'])->middleware('throttle:auth');
 

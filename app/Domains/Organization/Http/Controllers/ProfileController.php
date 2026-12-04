@@ -26,13 +26,22 @@ use Illuminate\Validation\ValidationException;
 class ProfileController extends Controller
 {
     /**
-     * Per-user media locks. TTL is a safety net only: the critical section is
-     * a pointer read→commit→unlink (milliseconds, decode moved outside), so
-     * 30s is orders of magnitude above it. Single-node assumption:
-     * CACHE_DRIVER=file keeps the lock on local disk, serializing per app
-     * node. Unique filenames keep the bytes race-safe across nodes; only the
-     * pointer commit ordering degrades there. Move to a shared cache store
-     * before any multi-node deployment (ship review #36 lesson).
+     * Per-user media locks. Two regimes share this TTL:
+     *
+     * - Signature: the critical section is pointer read→commit→unlink only
+     *   (milliseconds). The GD decode + trim loop in `normalize()` runs
+     *   OUTSIDE the lock on purpose (ship review #43).
+     * - Photo: the section also runs the quota scan, the byte store and the
+     *   bounded decode (preDecodeGuard caps declared pixels at ~16 MP), so its
+     *   wall clock is dominated by one narrow resize, not by a pointer swap
+     *   (ship review #46 O5). Never describe this lock as pointer-only.
+     *
+     * 30s is a safety net for the pathological case in both regimes.
+     * Single-node assumption: CACHE_DRIVER=file keeps the lock on local disk,
+     * serializing per app node. Unique filenames keep the bytes race-safe
+     * across nodes; only the pointer commit ordering degrades there. Move to a
+     * shared cache store before any multi-node deployment (ship review #36
+     * lesson).
      */
     private const LOCK_TTL_SECONDS = 30;
 
@@ -177,12 +186,14 @@ class ProfileController extends Controller
                     // be the real fix once this directory grows).
                     $count = 0;
                     // Count BOTH owner shapes the prune and owned() accept:
-                    // unique `{id}-{token}.{ext}` and legacy `{id}.{ext}`.
-                    // Counting only the prefixed form let a user with legacy
-                    // files exceed the cap (ship review #47).
-                    $pattern = '#^'.$user->id.'(-[^/]+)?\.(jpg|jpeg|png|webp)$#';
+                    // unique `{id}-{token}.{ext}` and legacy `{id}.{ext}`,
+                    // via the shared pattern. Counting only the prefixed form
+                    // let a user with legacy files exceed the cap (ship
+                    // review #47); an inline regex here could drift from the
+                    // predicate again (ship review #48).
+                    $pattern = PrivateMediaPath::ownedPathPattern($user->id, ProfilePhotoPath::DIRECTORY, ProfilePhotoPath::EXTENSIONS);
                     foreach (Storage::disk('local')->files('profile-photos') as $file) {
-                        if (preg_match($pattern, basename($file)) && ++$count >= ProfilePhotoStore::MAX_FILES_PER_USER) {
+                        if (preg_match($pattern, $file) && ++$count >= ProfilePhotoStore::MAX_FILES_PER_USER) {
                             throw ValidationException::withMessages([
                                 'photo' => ['Batas foto profil per pengguna telah tercapai.'],
                             ]);

@@ -78,13 +78,29 @@ class PrivateMediaPath
             return false;
         }
 
-        $base = preg_quote(rtrim($directory, '/'), '#');
-        $owner = preg_quote((string) $userId, '#');
+        return preg_match(self::ownedPathPattern($userId, $directory, $extensions), $relative) === 1;
+    }
 
-        return preg_match(
-            '#^'.$base."/{$owner}(-[^/]+)?\\.({$extensions})$#",
-            $relative,
-        ) === 1;
+    /**
+     * The anchored FULL-PATH pattern for an owner-attributable file inside a
+     * directory: `{directory}/{userId}` or `{directory}/{userId}-{token}.
+     * {ext}`. `$userId === null` matches any owner (`\d+`) — the variant
+     * prune commands use, since a prune scans every user's files at once.
+     *
+     * The single source for the owner-id shape across predicates and
+     * directory scans: {@see self::shapeOwned()}, the photo quota count and
+     * both prune commands match against this, so none of them can drift from
+     * the naming scheme the stores write (ship review #48). Anchoring the
+     * directory prefix into the pattern (instead of matching a basename
+     * after a prefix check) keeps nested subdirectories OUT of the prunable
+     * universe, exactly like the inline regexes this replaced.
+     */
+    public static function ownedPathPattern(?int $userId, string $directory, string $extensions): string
+    {
+        $base = preg_quote(rtrim($directory, '/'), '#');
+        $owner = $userId === null ? '\d+' : preg_quote((string) $userId, '#');
+
+        return '#^'.$base."/{$owner}(-[^/]+)?\\.({$extensions})$#";
     }
 
     /**

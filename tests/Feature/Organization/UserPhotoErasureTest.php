@@ -125,4 +125,27 @@ class UserPhotoErasureTest extends TestCase
                 && $context['field'] === 'signature_path');
         Log::shouldNotHaveReceived('info');
     }
+
+    public function test_admin_delete_logs_a_dangling_pointer_as_info_not_warning(): void
+    {
+        // Ship review #48: the erasure path is the fourth dangling branch.
+        // A pointer whose name is still the owner's but whose bytes are gone
+        // is benign (info); collapsing it into the tamper warning would cry
+        // wolf on every interrupted write.
+        $admin = User::factory()->create();
+        $admin->assignRole('admin');
+        Sanctum::actingAs($admin);
+
+        $target = User::factory()->create();
+        $target->update(['photo_path' => 'profile-photos/'.$target->id.'.png']);
+        Storage::disk('local')->assertMissing('profile-photos/'.$target->id.'.png');
+        Log::spy();
+
+        $this->deleteJson("/api/admin/users/{$target->id}")->assertNoContent();
+
+        Log::shouldHaveReceived('info')
+            ->withArgs(fn (string $message, array $context) => $message === 'user.delete.dangling_pointer'
+                && $context['field'] === 'photo_path');
+        Log::shouldNotHaveReceived('warning');
+    }
 }

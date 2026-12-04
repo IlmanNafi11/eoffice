@@ -136,6 +136,28 @@ class ProfilePhotoStoreTest extends TestCase
         $this->assertSame([256, 128], [$info[0], $info[1]]);
     }
 
+    /**
+     * `filesystems.disks.local.throw` is false, so a failed write returns
+     * false instead of throwing. store() must refuse to return a path whose
+     * bytes never landed — the exact bug ship review #47 closed — so this
+     * regression test mocks the disk write to fail (ship review #48
+     * gap-critical: the fix shipped without a test).
+     */
+    public function test_store_rejects_when_the_private_disk_write_fails(): void
+    {
+        Storage::shouldReceive('disk')->with('local')->andReturnSelf();
+        Storage::shouldReceive('put')->andReturnFalse();
+
+        $file = $this->photo(300, 200, 'jpg');
+
+        try {
+            ProfilePhotoStore::store($file, 7);
+            $this->fail('A failed disk write must not return a pointer.');
+        } catch (ValidationException $e) {
+            $this->assertSame('Gagal menyimpan foto profil.', $e->errors()['photo'][0]);
+        }
+    }
+
     private function photo(int $width, int $height, string $extension): UploadedFile
     {
         $gd = imagecreatetruecolor($width, $height);

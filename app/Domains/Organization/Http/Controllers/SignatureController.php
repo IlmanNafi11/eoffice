@@ -1,6 +1,6 @@
 <?php
 
-namespace App\Http\Controllers;
+namespace App\Domains\Organization\Http\Controllers;
 
 use App\Models\User;
 use App\Support\Constants\Roles;
@@ -69,7 +69,16 @@ class SignatureController extends Controller
         // otherwise append "public" alongside our "no-store". The MIME is
         // declared from the bytes, not the (tamperable) extension — same
         // rule as the photo twin (ship review #46).
+        //
+        // resolve() re-realpaths independently of owned(): a delete or prune
+        // committing between the two calls leaves '' here, which
+        // BinaryFileResponse would turn into a 500. Fail closed to the same
+        // 404 the pointer gate answers (ship review #48).
         $absolute = SignaturePath::resolve($user->signature_path);
+
+        if ($absolute === '') {
+            return ApiResponse::fail('Tanda tangan tidak ditemukan.', 404);
+        }
 
         return response()
             ->file($absolute, [

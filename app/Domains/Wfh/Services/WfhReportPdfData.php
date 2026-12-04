@@ -41,11 +41,15 @@ class WfhReportPdfData
             ];
         })->toArray();
 
-        $makerSig = SignaturePath::resolve($user->signature_path) ?: null;
+        // resolveOwned(), not resolve(): the row value is untrusted, so a
+        // tampered pointer naming another user's file inside signatures/ must
+        // not be inlined into a PDF this builder can legitimately produce
+        // (ship review #48 — read parity with the stream endpoints).
+        $makerSig = SignaturePath::resolveOwned((int) $user->id, $user->signature_path) ?: null;
 
         $supervisorSig = null;
         if ($isApproved && $supervisor?->signature_path) {
-            $supervisorSig = SignaturePath::resolve($supervisor->signature_path);
+            $supervisorSig = SignaturePath::resolveOwned((int) $supervisor->id, $supervisor->signature_path);
         }
 
         return [
@@ -104,11 +108,11 @@ class WfhReportPdfData
             $sessions[$sessionName] = $entries;
         }
 
-        $makerSig = $maker ? (SignaturePath::resolve($maker->signature_path) ?: null) : null;
+        $makerSig = $maker ? (SignaturePath::resolveOwned((int) $maker->id, $maker->signature_path) ?: null) : null;
 
         $supervisorSig = null;
         if ($isApproved && $head?->signature_path) {
-            $supervisorSig = SignaturePath::resolve($head->signature_path);
+            $supervisorSig = SignaturePath::resolveOwned((int) $head->id, $head->signature_path);
         }
 
         return [

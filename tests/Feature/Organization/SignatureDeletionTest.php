@@ -296,6 +296,28 @@ class SignatureDeletionTest extends TestCase
         Storage::disk('local')->assertExists('signatures/999-victim.png');
     }
 
+    public function test_upload_logs_a_dangling_pointer_as_info_not_warning(): void
+    {
+        // Ship review #48: the upload's old-file cleanup is the third
+        // dangling branch; only signature.delete was pinned before. A name
+        // that is still the owner's with no bytes is benign (info), not
+        // tamper evidence (warning).
+        Storage::fake('local');
+        Log::spy();
+        $this->actingAs(Sanctum::actingAs($this->user));
+        $this->user->update(['signature_path' => "signatures/{$this->user->id}.png"]);
+        Storage::disk('local')->assertMissing("signatures/{$this->user->id}.png");
+
+        $this->postJson('/api/profile/signature', [
+            'signature' => UploadedFile::fake()->image('sig.png', 300, 100),
+        ])->assertOk();
+
+        Log::shouldHaveReceived('info')
+            ->withArgs(fn (string $message, array $context) => $message === 'signature.upload.dangling_pointer'
+                && $context['user_id'] === $this->user->id);
+        Log::shouldNotHaveReceived('warning');
+    }
+
     public function test_upload_reads_the_old_pointer_inside_the_lock(): void
     {
         // The upload's old-file unlink must read the pointer AFTER acquiring

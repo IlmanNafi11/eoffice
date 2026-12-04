@@ -124,10 +124,32 @@ class ProfilePhotoPathTest extends TestCase
 
     public function test_owned_rejects_a_name_without_the_owner_prefix(): void
     {
-        // A bare sibling name inside the directory is NOT owned: only the
-        // upload naming scheme `{id}-{token}.{ext}` embeds the owner id.
+        // A bare sibling name with NO owner id is not owned by anyone.
         $this->assertFalse(ProfilePhotoPath::owned(7, 'profile-photos/victim.png'));
-        $this->assertFalse(ProfilePhotoPath::owned(7, 'profile-photos/7.png'));
+    }
+
+    public function test_owned_accepts_the_legacy_fixed_name(): void
+    {
+        // The legacy `profile-photos/{id}.{ext}` shape IS owned — the prune
+        // regex and the quota count accept it (ship review #47), so the
+        // predicate must too, or an upload would strand a legacy file. The
+        // bytes must exist: owned() resolves through realpath, so asserting
+        // on a missing file would pass for the wrong reason (ship review
+        // #48 — the previous vacuous assertion here read as "legacy
+        // rejected", contradicting ProfilePhotoPruneCommandTest).
+        $relative = 'profile-photos/7.png';
+        Storage::disk('local')->put($relative, 'x');
+
+        $this->assertTrue(ProfilePhotoPath::owned(7, $relative));
+        $this->assertTrue(ProfilePhotoPath::shapeOwned(7, $relative));
+    }
+
+    public function test_owned_rejects_another_users_legacy_file(): void
+    {
+        $relative = 'profile-photos/999.png';
+        Storage::disk('local')->put($relative, 'x');
+
+        $this->assertFalse(ProfilePhotoPath::owned(7, $relative));
     }
 
     public function test_owned_rejects_unscoped_null_and_empty_paths(): void

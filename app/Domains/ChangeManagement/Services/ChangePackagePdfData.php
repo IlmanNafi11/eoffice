@@ -34,11 +34,11 @@ class ChangePackagePdfData
             'initiatorName' => strtoupper($initiator?->name ?? '-'),
             'initiatorNip' => $initiator?->nip ?? '-',
             'initiatorPosition' => $initiator?->position ?? '-',
-            'initiatorSig' => $this->resolveSignature($initiator?->signature_path),
+            'initiatorSig' => $this->resolveSignature((int) $initiator?->id, $initiator?->signature_path),
             'reviewerName' => $reviewer ? strtoupper($reviewer->name) : '-',
             'reviewerNip' => $reviewer?->nip ?? '-',
             'reviewerPosition' => $reviewer?->position ?? '-',
-            'reviewerSig' => $this->resolveSignature($reviewer?->signature_path),
+            'reviewerSig' => $this->resolveSignature((int) $reviewer?->id, $reviewer?->signature_path),
             'logoDoc' => PdfImage::dataUri('images/logo-doc.webp'),
         ];
     }
@@ -81,15 +81,15 @@ class ChangePackagePdfData
             'evaluatorName' => $initiator ? strtoupper($initiator->name) : '-',
             'evaluatorNip' => $initiator?->nip ?? '-',
             'evaluatorPosition' => $initiator?->position ?? '-',
-            'evaluatorSig' => $this->resolveSignature($initiator?->signature_path),
+            'evaluatorSig' => $this->resolveSignature((int) $initiator?->id, $initiator?->signature_path),
             'reviewerName' => $impl->reviewer ? strtoupper($impl->reviewer->name) : '-',
             'reviewerNip' => $impl->reviewer?->nip ?? '-',
             'reviewerPosition' => $impl->reviewer?->position ?? '-',
-            'reviewerSig' => $this->resolveSignature($impl->reviewer?->signature_path),
+            'reviewerSig' => $this->resolveSignature((int) $impl->reviewer?->id, $impl->reviewer?->signature_path),
             'responsibleName' => $impl->responsible ? strtoupper($impl->responsible->name) : '-',
             'responsibleNip' => $impl->responsible?->nip ?? '-',
             'responsiblePosition' => $impl->responsible?->position ?? '-',
-            'responsibleSig' => $this->resolveSignature($impl->responsible?->signature_path),
+            'responsibleSig' => $this->resolveSignature((int) $impl->responsible?->id, $impl->responsible?->signature_path),
             'logoDoc' => PdfImage::dataUri('images/logo-doc.webp'),
             'isNormalPriority' => strtolower((string) $impl->priority) === 'normal',
             'isEmergencyPriority' => strtolower((string) $impl->priority) === 'emergency',
@@ -100,17 +100,20 @@ class ChangePackagePdfData
         ];
     }
 
-    private function resolveSignature(?string $path): string
+    private function resolveSignature(int $userId, ?string $path): string
     {
         // Signatures live on the private disk — a different disk from the
-        // attachments below (ship review SEC-03).
+        // attachments below (ship review SEC-03). resolveOwned(), not
+        // resolve(): the row value is untrusted, so a tampered pointer naming
+        // another user's file inside signatures/ must not be inlined into a
+        // PDF this exporter can legitimately produce (ship review #48).
         if (! $path) {
             return '';
         }
 
-        $full = SignaturePath::resolve($path);
+        $full = SignaturePath::resolveOwned($userId, $path);
 
-        return is_file($full)
+        return $full !== '' && is_file($full)
             ? 'data:image/png;base64,'.base64_encode((string) file_get_contents($full))
             : '';
     }

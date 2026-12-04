@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Models\User;
+use App\Support\Media\PrivateMediaPath;
 use App\Support\ProfilePhoto\ProfilePhotoPath;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Log;
@@ -45,12 +46,13 @@ class PruneOrphanProfilePhotos extends Command
 
             // The optional token group mirrors ProfilePhotoPath::owned(),
             // which accepts both the unique `{id}-{token}.{ext}` and a
-            // legacy fixed `{id}.{ext}` name. Requiring the token would
-            // strand an owner-attributable legacy file forever — the exact
-            // bug PruneOrphanSignatures avoided (ship review #46 O2). A
-            // file with no owner id at all (e.g. `legacy.png`) stays
-            // unattributable and is never deleted.
-            if (! preg_match('#^profile-photos/\d+(-[^/]+)?\.(jpg|jpeg|png|webp)$#', $path)) {
+            // legacy fixed `{id}.{ext}` name — via the shared full-path
+            // pattern, so this regex cannot drift from the predicate.
+            // Requiring the token would strand an owner-attributable legacy
+            // file forever (ship review #46 O2). A file with no owner id at
+            // all (e.g. `legacy.png`) stays unattributable and is never
+            // deleted.
+            if (! preg_match(PrivateMediaPath::ownedPathPattern(null, ProfilePhotoPath::DIRECTORY, ProfilePhotoPath::EXTENSIONS), $path)) {
                 continue;
             }
 

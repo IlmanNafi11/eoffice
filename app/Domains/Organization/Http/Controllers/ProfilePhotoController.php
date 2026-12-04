@@ -35,7 +35,15 @@ class ProfilePhotoController extends Controller
             return ApiResponse::fail('Foto profil tidak ditemukan.', 404);
         }
 
+        // resolveInDirectory re-realpaths independently of owned(): a delete
+        // or prune committing between the two calls leaves '' here, which
+        // BinaryFileResponse would turn into a 500. Fail closed to the same
+        // 404 the pointer gate answers (ship review #48).
         $path = ProfilePhotoPath::resolveInDirectory($user->photo_path, 'profile-photos');
+
+        if ($path === '') {
+            return ApiResponse::fail('Foto profil tidak ditemukan.', 404);
+        }
 
         // Declare the MIME from the bytes, not the (tamperable) extension.
         // An extension mismatch must fail closed rather than mislabel bytes.

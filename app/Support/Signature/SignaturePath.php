@@ -18,7 +18,16 @@ use Illuminate\Support\Facades\Storage;
  */
 class SignaturePath
 {
-    private const DIRECTORY = 'signatures';
+    public const DIRECTORY = 'signatures';
+
+    /**
+     * The single extension set this directory accepts. Signature uploads are
+     * normalized to PNG by ImageSignatureService, so every predicate and
+     * regex over `signatures/` must use exactly this string — sharing it from
+     * one constant keeps owned(), shapeOwned(), the prune regex and the
+     * erasure classification from drifting apart (ship review #48).
+     */
+    public const EXTENSIONS = 'png';
 
     /**
      * True when the relative path stays inside the disk root: no `..`
@@ -143,7 +152,7 @@ class SignaturePath
     public static function owned(int $userId, ?string $relative): bool
     {
         return self::scoped($relative)
-            && PrivateMediaPath::shapeOwned($relative, self::DIRECTORY, $userId, 'png');
+            && PrivateMediaPath::shapeOwned($relative, self::DIRECTORY, $userId, self::EXTENSIONS);
     }
 
     /**
@@ -154,6 +163,24 @@ class SignaturePath
      */
     public static function shapeOwned(int $userId, ?string $relative): bool
     {
-        return PrivateMediaPath::shapeOwned($relative, self::DIRECTORY, $userId, 'png');
+        return PrivateMediaPath::shapeOwned($relative, self::DIRECTORY, $userId, self::EXTENSIONS);
+    }
+
+    /**
+     * Absolute path for an owned signature, or '' when the pointer is
+     * missing, unscoped, another user's, or the bytes are gone. PDF embedders
+     * must gate on this, not on resolve() alone: resolve() only enforces
+     * containment, so a tampered row naming another user's file inside
+     * `signatures/` would inline that user's identity document into a PDF the
+     * exporter can legitimately generate (ship review #48 — read parity with
+     * the stream endpoints' owned() gate).
+     */
+    public static function resolveOwned(int $userId, ?string $relative): string
+    {
+        if (! self::owned($userId, $relative)) {
+            return '';
+        }
+
+        return self::resolve($relative);
     }
 }

@@ -3810,6 +3810,11 @@ paths:
               schema:
                 type: string
                 format: binary
+            application/octet-stream:
+              description: Fails closed when the stored bytes are not a supported image
+              schema:
+                type: string
+                format: binary
         "401": { $ref: "#/components/responses/Unauthenticated" }
         "403":
           description: User is neither the owner nor a `user.manage` holder
@@ -3850,6 +3855,11 @@ paths:
                 example: no-store, private
           content:
             image/png:
+              schema:
+                type: string
+                format: binary
+            application/octet-stream:
+              description: Fails closed when the stored bytes are not a supported image
               schema:
                 type: string
                 format: binary

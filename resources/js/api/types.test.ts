@@ -50,7 +50,7 @@ const authUser: AuthUser = {
   rank: "Pengatur Muda",
   position: "Staf Pelaksana",
   phone: "081234567890",
-  signature_url: "http://localhost/storage/signatures/budi-signature.png",
+  signature_url: "/api/signatures/1",
   must_change_password: true,
   is_active: true,
   roles: ["staf"],

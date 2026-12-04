@@ -4,6 +4,47 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/en/1.1.0).
 Rilis internal dibatasi oleh modul; lihat `SPEC-*.md` untuk kontrak tiap modul.
 
 ## [Unreleased]
+### Fixed (full-stack, 2026-12-04 — closeout ship review #48)
+- Docblock kelas `LOCK_TTL_SECONDS` kini menjelaskan DUA rezim lock: tanda
+  tangan pointer-only dengan decode di luar, foto dengan kuota + store +
+  decode terbatas di dalam. Sebelumnya docblock kelas masih mengklaim
+  "decode moved outside" dan kontradiktif dengan komentar metode
+  `uploadPhoto` — rot yang sama dengan #47, kali ini di level konstanta.
+- `SignatureController` dan `ProfilePhotoController` menjawab 404 (bukan
+  500) ketika `resolve()` mengembalikan `''` karena berkas hilang di antara
+  `owned()` dan `resolve()` — jendela race delete/prune. Sebelumnya
+  `BinaryFileResponse` melempar `FileDoesNotExistException` → 500 generik.
+- PDF embedder (`ChangePackagePdfData`, `WfhReportPdfData`) memakai
+  `SignaturePath::resolveOwned()`, sehingga baris yang dirusak menunjuk
+  berkas pengguna lain tetap tidak di-inline ke PDF yang sah diekspor
+  (parity baca dengan endpoint stream).
+- Set ekstensi per-direktori kini konstanta tunggal (`SignaturePath::
+  EXTENSIONS` = `png`, `ProfilePhotoPath::EXTENSIONS` = `png|jpe?g|webp`)
+  yang dipakai `owned()`, `shapeOwned()`, scan kuota, kedua prune command,
+  dan klasifikasi erasure. Pola owner-shape dipusatkan di
+  `PrivateMediaPath::ownedPathPattern()` sehingga kuota, prune, dan
+  predikat tidak bisa menyimpang lagi.
+- `SignatureController` dipindah ke `App\Domains\Organization\Http\
+  Controllers` (sebelumnya satu-satunya controller media di namespace
+  legacy `App\Http\Controllers`).
+- Guard test baru: `Storage::put` gagal → 422 `Gagal menyimpan foto
+  profil.` (gap-critical #48 — fix #47 sebelumnya tanpa test); kanal
+  `dangling_pointer` (info) vs `skipped_tampered_path` (warning) di
+  keempat site tersisa (signature upload, photo replace, photo delete,
+  user erasure); replace pointer legacy foto `{id}.{ext}` tanpa orphan
+  (twin dari sisi tanda tangan); `owned()`/`shapeOwned()` positif untuk
+  nama legacy foto dengan berkas nyata (assertion lama lolos karena berkas
+  tidak ada, bukan karena bentuk nama ditolak); batas 2MB dua sisi
+  (2048 lulus / 2049 tolak) di kedua upload; stream foto non-gambar
+  fail-closed ke `application/octet-stream`.
+- Kontrak OpenAPI: `GET /api/signatures/{user}` dan
+  `GET /api/profile-photos/{user}` mendokumentasikan fallback
+  `application/octet-stream`; fixture `profile.test.ts`/`types.test.ts`
+  memakai bentuk URL aktif `/api/signatures/{id}?v=…`.
+- Gate: `pint --test` bersih, `tsc --noEmit` bersih, Vitest lulus,
+  `npm run build` sukses, PHPUnit lulus — 4 kegagalan `NumberFormatter`
+  tetap baseline workstation tanpa `ext-intl`.
+
 ### Fixed (full-stack, 2026-12-04 — closeout ship review #47)
 - Komentar lock `uploadPhoto` tidak lagi menyatakan "decode/store sudah
   berjalan di luar lock" (salah sejak #46 O5): byte store dan cek kuota
