@@ -63,4 +63,28 @@ class ProfilePhotoQuotaTest extends TestCase
 
         $this->assertNotNull($user->fresh()->photo_path);
     }
+
+    public function test_legacy_owner_named_file_counts_toward_the_quota(): void
+    {
+        // Ship review #47: the quota scan must count BOTH owner shapes the
+        // delete path and prune accept — unique `{id}-{token}.{ext}` and
+        // legacy `{id}.{ext}`. Nine unique files plus one legacy file is
+        // exactly at the cap, so the upload must be rejected; a scan that
+        // only counts the prefixed form sees nine and lets an eleventh file
+        // through (the exact cap+1 breach).
+        $field = Field::create(['name' => 'Bidang Legacy']);
+        $team = Team::create(['field_id' => $field->id, 'name' => 'Tim Legacy']);
+        $user = User::factory()->create(['team_id' => $team->id]);
+        Sanctum::actingAs($user);
+
+        foreach (range(1, ProfilePhotoStore::MAX_FILES_PER_USER - 1) as $n) {
+            Storage::disk('local')->put("profile-photos/{$user->id}-existing{$n}.png", 'old-photo');
+        }
+        Storage::disk('local')->put("profile-photos/{$user->id}.png", 'legacy-photo');
+
+        $this->postJson('/api/profile/photo', [
+            'photo' => UploadedFile::fake()->image('lebih.png', 32, 32),
+        ])->assertStatus(422)
+            ->assertJsonPath('errors.photo.0', 'Batas foto profil per pengguna telah tercapai.');
+    }
 }

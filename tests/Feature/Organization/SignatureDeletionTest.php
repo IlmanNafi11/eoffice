@@ -82,7 +82,13 @@ class SignatureDeletionTest extends TestCase
 
     public function test_tolerates_pointer_whose_file_is_already_missing(): void
     {
+        // The #46 O1 split: the name is still the owner's but the bytes are
+        // gone, so the delete must classify this as a benign dangling
+        // pointer (info), NOT tamper evidence (warning). Collapsing the
+        // branch back into skipped_tampered_path kept the suite green before
+        // ship review #47 pinned the channel.
         Storage::fake('local');
+        Log::spy();
         $path = "signatures/{$this->user->id}.png";
         $this->user->update(['signature_path' => $path]);
         Storage::disk('local')->assertMissing($path);
@@ -91,6 +97,11 @@ class SignatureDeletionTest extends TestCase
 
         $res->assertOk()->assertJsonPath('data.signature_url', null);
         $this->assertNull($this->user->fresh()->signature_path);
+
+        Log::shouldHaveReceived('info')
+            ->withArgs(fn (string $message, array $context) => $message === 'signature.delete.dangling_pointer'
+                && $context['user_id'] === $this->user->id);
+        Log::shouldNotHaveReceived('warning');
     }
 
     public function test_never_unlinks_a_path_that_escapes_the_disk_root(): void

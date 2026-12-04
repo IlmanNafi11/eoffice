@@ -69,11 +69,11 @@ class SignatureController extends Controller
         // otherwise append "public" alongside our "no-store". The MIME is
         // declared from the bytes, not the (tamperable) extension — same
         // rule as the photo twin (ship review #46).
+        $absolute = SignaturePath::resolve($user->signature_path);
+
         return response()
-            ->file(SignaturePath::resolve($user->signature_path), [
-                'Content-Type' => PrivateMediaPath::imageMimeFor(
-                    SignaturePath::resolve($user->signature_path),
-                ),
+            ->file($absolute, [
+                'Content-Type' => PrivateMediaPath::imageMimeFor($absolute),
                 'Cache-Control' => 'no-store',
             ])
             ->setPrivate();

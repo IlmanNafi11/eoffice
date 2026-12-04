@@ -265,12 +265,19 @@ class UserController extends Controller
             return;
         }
 
+        // The extension set must mirror the directory's naming scheme, not a
+        // photo-shaped union (ship review #47): SignaturePath::owned() is
+        // png-only because the signature store only writes .png, so a
+        // `signatures/{id}.jpg` pointer is tamper evidence, not a dangling
+        // one. Keep the two sets alongside the owned() twins.
         $owned = $directory === 'signatures'
             ? SignaturePath::owned($user->id, $path)
             : ProfilePhotoPath::owned($user->id, $path);
 
+        $shapes = $directory === 'signatures' ? 'png' : 'png|jpe?g|webp';
+
         if (! $owned) {
-            if (! PrivateMediaPath::shapeOwned($path, $directory, $user->id, 'png|jpe?g|webp')
+            if (! PrivateMediaPath::shapeOwned($path, $directory, $user->id, $shapes)
                 || PrivateMediaPath::fileExists($path)) {
                 Log::warning('user.delete.skipped_tampered_path', [
                     'user_id' => $user->id,

@@ -4,6 +4,36 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/en/1.1.0).
 Rilis internal dibatasi oleh modul; lihat `SPEC-*.md` untuk kontrak tiap modul.
 
 ## [Unreleased]
+### Fixed (full-stack, 2026-12-04 — closeout ship review #47)
+- Komentar lock `uploadPhoto` tidak lagi menyatakan "decode/store sudah
+  berjalan di luar lock" (salah sejak #46 O5): byte store dan cek kuota
+  memang berjalan DI DALAM lock, dengan anggaran decode dibatasi
+  `preDecodeGuard` (~16 MP) di bawah TTL 30 detik. Komentar sebelumnya
+  menyesatkan untuk pass hardening berikutnya.
+- `ProfilePhotoController::show` memakai `PrivateMediaPath::imageMimeFor()`,
+  bukan salinan inline `getimagesize` + `match` — helper itu dibuat di
+  cabang yang sama supaya kedua stream tidak bisa menyimpang.
+- `UserController::erasePrivateMedia` memakai set ekstensi per-direktori
+  (`png` untuk tanda tangan, `png|jpe?g|webp` untuk foto) alih-alih union
+  bentuk foto untuk keduanya: pointer `signatures/{id}.jpg` kini
+  terklasifikasi tamper (warning), bukan dangling (info).
+- Cek kuota foto menghitung kedua bentuk kepemilikan yang diterima delete
+  dan prune — unik `{id}-{token}.{ext}` DAN legacy `{id}.{ext}`;
+  sebelumnya pengguna dengan file legacy bisa melewati batas 10 berkas.
+- `ProfilePhotoStore::store()` memeriksa hasil `Storage::put()`: disk
+  penuh/izin gagal kini menjawab 422 yang jujur, bukan 200 dengan pointer
+  ke bytes yang tidak pernah ada.
+- `SignatureController::show` me-resolve path sekali (dulu dua kali
+  realpath per request: satu untuk body, satu untuk MIME).
+- Guard test baru: versi `?v=` pada `SignaturePath::urlFor()` (termasuk
+  fallback nama legacy), batas 2000 lulus/2001 tolak pada tanda tangan,
+  prune foto mengumpulkan orphan legacy `{id}.{ext}`, kanal log
+  `dangling_pointer` (info) vs `skipped_tampered_path` (warning) pada
+  hapus tanda tangan, dan klasifikasi per-direktori saat admin menghapus
+  pengguna.
+- Gate: Pint bersih, `tsc --noEmit` bersih, Vitest lulus, build sukses,
+  PHPUnit 1415 lulus + 1 skip — 4 kegagalan `NumberFormatter` tetap
+  baseline workstation tanpa `ext-intl`.
 ### Fixed (full-stack, 2026-12-04 — closeout ship review #46)
 - Baca foto dan tanda tangan kini memakai predikat yang sama dengan jalur
   hapus/ganti: `owned()` (bukan hanya `scoped()`), sehingga baris yang

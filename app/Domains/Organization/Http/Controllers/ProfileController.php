@@ -159,20 +159,30 @@ class ProfileController extends Controller
         $user = $request->user();
 
         // Same per-user lock as deletePhoto (ship review #43: the photo path
-        // is the twin of the signature path — decode/store already ran
-        // outside, so the locked section is pointer-only and milliseconds).
-        // The quota check runs INSIDE the lock: two concurrent uploads both
-        // passing a pre-lock count could land at cap+1 (ship review #46 O5).
+        // is the twin of the signature path). UNLIKE the signature path, the
+        // byte store deliberately runs INSIDE the lock (ship review #46 O5):
+        // the quota check and the write must both be serialized with the
+        // pointer commit, so a contended upload 409s before any bytes exist.
+        // The locked section is therefore not pointer-only — its wall clock
+        // includes one bounded decode (preDecodeGuard caps declared pixels
+        // to ~16 MP, far under a 30s decode on target hardware), and the
+        // TTL is a safety net for the pathological case, same as the
+        // signature path's 30s budget.
         try {
             return Cache::lock(self::PHOTO_LOCK.$user->id, self::LOCK_TTL_SECONDS)
                 ->block(self::LOCK_BLOCK_SECONDS, function () use ($user, $request) {
-                    // Count only this user's files, stopping at the cap. The
-                    // early exit keeps the scan bounded as the shared
-                    // directory grows (ship #30 L).
+                    // Stop counting at the cap. The directory listing itself
+                    // is O(all photos) — the early exit only bounds the
+                    // counter scan (ship #30 L; per-user subdirectories would
+                    // be the real fix once this directory grows).
                     $count = 0;
-                    $prefix = $user->id.'-';
+                    // Count BOTH owner shapes the prune and owned() accept:
+                    // unique `{id}-{token}.{ext}` and legacy `{id}.{ext}`.
+                    // Counting only the prefixed form let a user with legacy
+                    // files exceed the cap (ship review #47).
+                    $pattern = '#^'.$user->id.'(-[^/]+)?\.(jpg|jpeg|png|webp)$#';
                     foreach (Storage::disk('local')->files('profile-photos') as $file) {
-                        if (str_starts_with(basename($file), $prefix) && ++$count >= ProfilePhotoStore::MAX_FILES_PER_USER) {
+                        if (preg_match($pattern, basename($file)) && ++$count >= ProfilePhotoStore::MAX_FILES_PER_USER) {
                             throw ValidationException::withMessages([
                                 'photo' => ['Batas foto profil per pengguna telah tercapai.'],
                             ]);

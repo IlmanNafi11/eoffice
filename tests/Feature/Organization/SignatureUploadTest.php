@@ -126,6 +126,21 @@ class SignatureUploadTest extends TestCase
             ->assertJsonPath('errors.signature.0', 'Dimensi gambar maksimal 2000x2000 pixel.');
     }
 
+    public function test_dimension_boundary_2000_passes_and_2001_fails(): void
+    {
+        // The guard compares `>` 2000, not `>=`: pin BOTH sides of the
+        // boundary, because an accidental flip keeps every far-over-limit
+        // fixture green (ship review #46 H5; the photo twin already did).
+        Storage::fake('local');
+
+        $this->upload(UploadedFile::fake()->image('ttd.png', 2000, 2000))
+            ->assertOk();
+
+        $this->upload(UploadedFile::fake()->image('ttd.png', 2001, 2001))
+            ->assertStatus(422)
+            ->assertJsonPath('errors.signature.0', 'Dimensi gambar maksimal 2000x2000 pixel.');
+    }
+
     public function test_missing_file_is_rejected(): void
     {
         $res = $this->actingAs(Sanctum::actingAs($this->user))

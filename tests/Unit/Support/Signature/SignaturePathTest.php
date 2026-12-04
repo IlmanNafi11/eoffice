@@ -154,4 +154,24 @@ class SignaturePathTest extends TestCase
 
         $this->assertFalse(SignaturePath::owned(7, $relative));
     }
+
+    public function test_url_for_returns_null_for_missing_path_and_versioned_route_for_stored_path(): void
+    {
+        $this->assertNull(SignaturePath::urlFor(7, null));
+        $this->assertNull(SignaturePath::urlFor(7, ''));
+
+        // The token versions the URL: a stable per-user URL would leave the
+        // frontend preview stale after a replace (ship review #46 R2). Same
+        // scheme as the photo twin.
+        $this->assertSame(
+            route('signatures.show', ['user' => 7]).'?v=abc',
+            SignaturePath::urlFor(7, 'signatures/7-abc.png'),
+        );
+        // Legacy fixed-name shape carries no token and falls back to the
+        // basename, so the URL still changes when the file does.
+        $this->assertSame(
+            route('signatures.show', ['user' => 7]).'?v=7',
+            SignaturePath::urlFor(7, 'signatures/7.png'),
+        );
+    }
 }

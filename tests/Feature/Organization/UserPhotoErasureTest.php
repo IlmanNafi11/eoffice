@@ -4,6 +4,7 @@ namespace Tests\Feature\Organization;
 
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
@@ -97,5 +98,31 @@ class UserPhotoErasureTest extends TestCase
         } finally {
             @unlink($absolute);
         }
+    }
+
+    public function test_admin_delete_classifies_a_non_png_signature_pointer_as_tamper(): void
+    {
+        // Ship review #47: erasePrivateMedia must use each directory's own
+        // extension set — SignaturePath::owned() is png-only because the
+        // signature store only writes .png. A `signatures/{id}.jpg` pointer
+        // is therefore tamper evidence (warning), not a benign dangling
+        // pointer (info). The photo-shaped union the code previously used
+        // for both directories misclassified it.
+        $admin = User::factory()->create();
+        $admin->assignRole('admin');
+        Sanctum::actingAs($admin);
+
+        $target = User::factory()->create();
+        // Name matches the owner id but no bytes exist: without the
+        // per-directory set this would read as a dangling pointer.
+        $target->update(['signature_path' => 'signatures/'.$target->id.'.jpg']);
+        Log::spy();
+
+        $this->deleteJson("/api/admin/users/{$target->id}")->assertNoContent();
+
+        Log::shouldHaveReceived('warning')
+            ->withArgs(fn (string $message, array $context) => $message === 'user.delete.skipped_tampered_path'
+                && $context['field'] === 'signature_path');
+        Log::shouldNotHaveReceived('info');
     }
 }

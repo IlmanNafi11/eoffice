@@ -4,6 +4,7 @@ namespace App\Domains\Organization\Http\Controllers;
 
 use App\Models\User;
 use App\Support\Http\ApiResponse;
+use App\Support\Media\PrivateMediaPath;
 use App\Support\ProfilePhoto\ProfilePhotoPath;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -38,13 +39,7 @@ class ProfilePhotoController extends Controller
 
         // Declare the MIME from the bytes, not the (tamperable) extension.
         // An extension mismatch must fail closed rather than mislabel bytes.
-        $info = @getimagesize($path);
-        $mime = is_array($info) && isset($info['mime'])
-            ? match ($info['mime']) {
-                'image/jpeg', 'image/png', 'image/webp' => $info['mime'],
-                default => 'application/octet-stream',
-            }
-        : 'application/octet-stream';
+        $mime = PrivateMediaPath::imageMimeFor($path);
 
         return response()
             ->file($path, [

@@ -87,6 +87,24 @@ class ProfilePhotoPruneCommandTest extends TestCase
         $this->assertTrue(Storage::disk('local')->exists($unattributable));
     }
 
+    public function test_it_collects_an_unreferenced_legacy_fixed_name_photo_orphan(): void
+    {
+        // Ship review #47: the prune regex accepts the legacy bare shape
+        // `{id}.{ext}` (ProfilePhotoPath::owned does too), so an orphaned
+        // legacy photo must be reclaimed instead of stranded forever. The
+        // signature twin already pins this; without it a regex regression
+        // to token-only would keep the suite green.
+        $legacy = 'profile-photos/7.png';
+        Storage::disk('local')->put($legacy, 'legacy-bytes');
+        touch(Storage::disk('local')->path($legacy), time() - 120);
+
+        $this->artisan('profile-photos:prune')
+            ->expectsOutputToContain('1 berkas foto profil yatim dihapus')
+            ->assertSuccessful();
+
+        $this->assertFalse(Storage::disk('local')->exists($legacy));
+    }
+
     public function test_prune_reclaims_files_stranded_by_a_successful_replace(): void
     {
         // Ship review #46 M3: composition, not either side alone. A replace

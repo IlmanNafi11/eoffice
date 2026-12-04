@@ -96,7 +96,12 @@ final class ProfilePhotoStore
             self::reject('Path foto profil tidak valid.');
         }
 
-        Storage::disk('local')->put($path, $encoded);
+        // `local` runs with throw => false, so a failed write returns false
+        // instead of throwing; returning the path anyway would hand the
+        // caller a pointer to bytes that never landed (ship review #47).
+        if (! Storage::disk('local')->put($path, $encoded)) {
+            self::reject('Gagal menyimpan foto profil.');
+        }
 
         return $path;
     }
