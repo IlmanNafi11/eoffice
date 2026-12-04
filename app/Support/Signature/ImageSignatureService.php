@@ -2,7 +2,6 @@
 
 namespace App\Support\Signature;
 
-use App\Support\Pdf\PdfImage;
 use App\Support\ProfilePhoto\ImageStructure;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -18,30 +17,18 @@ class ImageSignatureService implements SignatureServiceInterface
 
     public function normalize(string $sourcePath, int $userId): string
     {
-        // Same guard order as ProfilePhotoStore: dimension header first
-        // (pixel bombs refused before any bitmap allocation), then the cheap
-        // structural check so a truncated stream never reaches the decoder,
-        // then decode with residual failures mapped to 422 instead of a 500
-        // (ship review #41: the photo path had these guards, this one did
-        // not, leaving an authenticated attacker a cheap CPU-amplification
-        // loop through repeated malformed uploads).
-        $info = @getimagesize($sourcePath);
+        // Shared pre-decode guard (dimension header first, then structural
+        // completeness) — one predicate for every upload path (ship review
+        // #41/#43). Residual decode failures below map to 422 instead of a
+        // 500: without that mapping a malformed upload that passes the
+        // structural checks would hand an authenticated attacker a cheap
+        // CPU-amplification loop.
+        $guard = ImageStructure::preDecodeGuard($sourcePath);
 
-        if (
-            ! is_array($info)
-            || ! isset($info[0], $info[1], $info['mime'])
-            || ! is_int($info[0]) || ! is_int($info[1])
-            || $info[0] < 1 || $info[1] < 1
-        ) {
-            $this->reject('Format tanda tangan tidak didukung.');
-        }
-
-        if (($info[0] * $info[1]) > PdfImage::maxDecodedPixels()) {
-            $this->reject('Gambar terlalu besar untuk diproses.');
-        }
-
-        if (! ImageStructure::isComplete((string) file_get_contents($sourcePath))) {
-            $this->reject('Format tanda tangan tidak didukung.');
+        if (is_string($guard)) {
+            $this->reject($guard === 'too-large'
+                ? 'Gambar terlalu besar untuk diproses.'
+                : 'Format tanda tangan tidak didukung.');
         }
 
         try {

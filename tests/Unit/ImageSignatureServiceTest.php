@@ -116,18 +116,67 @@ class ImageSignatureServiceTest extends TestCase
         $this->assertSame([], Storage::disk('local')->files('signatures'));
     }
 
-    public function test_rejects_a_malformed_png_whose_header_passes(): void
+    public function test_rejects_a_corrupt_zlib_png_at_decode_with_422(): void
     {
-        $file = UploadedFile::fake()->create('malformed.png', 1, 'image/png');
-        $bytes = "\x89PNG\r\n\x1a\n"
-            .pack('N', 13).'IHDR'
-            .pack('NNCCCCC', 2, 2, 8, 6, 0, 0, 0)
-            .pack('N', 0)
-            .'corrupt-idat';
+        // The only fixture class that reaches Intervention: getimagesize()
+        // reads the header, ImageStructure::isComplete() ignores CRCs and
+        // accepts a full IHDR+IDAT+IEND walk, yet the IDAT payload is not
+        // valid zlib so GD cannot decode it. If the residual DecoderException
+        // mapping ever regresses (wrong class, rethrow), malformed uploads
+        // that pass the structural checks would 500 again — the CPU
+        // amplification loop ship review #41 closed (ship review #43 R1).
+        $chunk = fn (string $type, string $data): string => pack('N', strlen($data)).$type.$data."\0\0\0\0";
+        $file = UploadedFile::fake()->create('corrupt-zlib.png', 1, 'image/png');
+        file_put_contents($file->getRealPath(), "\x89PNG\r\n\x1a\n"
+            .$chunk('IHDR', pack('NNCCCCC', 2, 2, 8, 6, 0, 0, 0))
+            .$chunk('IDAT', 'garbage-not-zlib')
+            .$chunk('IEND', ''));
+
+        try {
+            $this->service->normalize($file->getRealPath(), 10);
+            $this->fail('A corrupt-zlib PNG must be rejected at decode.');
+        } catch (ValidationException $e) {
+            $this->assertSame(['Format tanda tangan tidak didukung.'], $e->errors()['signature']);
+        }
+
+        $this->assertSame([], Storage::disk('local')->files('signatures'));
+    }
+
+    public function test_normalizes_a_valid_jpeg_signature(): void
+    {
+        // Ship review #43 R2: JPEG is an accepted rule (mimes:png,jpg,jpeg)
+        // and must survive the full pipeline — structural check, decode,
+        // trim, scale — not just PNG.
+        $file = UploadedFile::fake()->image('sig.jpg', 400, 150);
+
+        $path = $this->service->normalize($file->getRealPath(), 11);
+
+        $this->assertStringStartsWith('signatures/11-', $path);
+        Storage::disk('local')->assertExists($path);
+        [$width, $height] = getimagesize(Storage::disk('local')->path($path));
+        $this->assertLessThanOrEqual(300, $width);
+        $this->assertLessThanOrEqual(100, $height);
+    }
+
+    public function test_rejects_a_truncated_jpeg_with_422_before_decode(): void
+    {
+        // Valid SOI + SOF header (getimagesize() passes) but no EOI:
+        // ImageStructure::jpegComplete() must refuse it before Intervention
+        // decodes, same guard the PNG path is pinned by.
+        $file = UploadedFile::fake()->create('truncated.jpg', 1, 'image/jpeg');
+        $bytes = "\xFF\xD8"
+            ."\xFF\xE0\x00\x10JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00"
+            ."\xFF\xC0\x00\x11\x08".pack('nn', 2, 2)."\x03"
+            .'JFIF-syntax-broken-truncated-stream-without-eoi-marker';
         file_put_contents($file->getRealPath(), $bytes);
 
-        $this->expectException(ValidationException::class);
+        try {
+            $this->service->normalize($file->getRealPath(), 12);
+            $this->fail('A truncated JPEG must be rejected.');
+        } catch (ValidationException $e) {
+            $this->assertSame(['Format tanda tangan tidak didukung.'], $e->errors()['signature']);
+        }
 
-        $this->service->normalize($file->getRealPath(), 10);
+        $this->assertSame([], Storage::disk('local')->files('signatures'));
     }
 }

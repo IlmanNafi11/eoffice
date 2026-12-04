@@ -2,7 +2,6 @@
 
 namespace App\Support\ProfilePhoto;
 
-use App\Support\Pdf\PdfImage;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -22,19 +21,15 @@ final class ProfilePhotoStore
 
     public static function store(UploadedFile $photo, int $userId): string
     {
-        $info = @getimagesize($photo->getRealPath());
+        // Shared pre-decode guard (#26/#30): declared pixel bombs refused
+        // before any byte work or bitmap allocation, truncated streams
+        // refused before GD — one predicate for every upload path.
+        $info = ImageStructure::preDecodeGuard($photo->getRealPath());
 
-        if (
-            ! is_array($info)
-            || ! isset($info[0], $info[1], $info['mime'])
-            || ! is_int($info[0]) || ! is_int($info[1])
-            || $info[0] < 1 || $info[1] < 1
-        ) {
-            self::reject('Format foto profil tidak didukung.');
-        }
-
-        if (($info[0] * $info[1]) > PdfImage::maxDecodedPixels()) {
-            self::reject('Gambar terlalu besar untuk diproses.');
+        if (is_string($info)) {
+            self::reject($info === 'too-large'
+                ? 'Gambar terlalu besar untuk diproses.'
+                : 'Format foto profil tidak didukung.');
         }
 
         $mime = $info['mime'];

@@ -19,6 +19,10 @@ use Tests\TestCase;
  * - `mimes:png,jpg,jpeg` (sniff isi, bukan ekstensi),
  * - `max:2048` KB → pesan "Ukuran file maksimal 2MB.",
  * - `dimensions:max_width=2000,max_height=2000` → pesan dimensi,
+ * - integritas byte sebelum GD (ship review #41/#43): deklarasi piksel di
+ *   atas PdfImage::maxDecodedPixels() → "Gambar terlalu besar untuk
+ *   diproses."; stream terpotong (PNG tanpa IEND, JPEG tanpa EOI) →
+ *   "Format tanda tangan tidak didukung.",
  * - sukses → envelope ok + `signature_url`, berkas dinormalisasi service.
  */
 class SignatureUploadTest extends TestCase

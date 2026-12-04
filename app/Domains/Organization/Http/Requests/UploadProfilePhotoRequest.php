@@ -2,7 +2,6 @@
 
 namespace App\Domains\Organization\Http\Requests;
 
-use App\Support\Pdf\PdfImage;
 use App\Support\ProfilePhoto\ImageStructure;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Http\UploadedFile;
@@ -27,42 +26,20 @@ class UploadProfilePhotoRequest extends FormRequest
                         return;
                     }
 
-                    $info = @getimagesize($value->getRealPath());
+                    // Shared pre-decode guard (declared pixel bombs and
+                    // truncated streams, #26/#30) — one predicate for every
+                    // upload path so the copies cannot drift apart.
+                    $guard = ImageStructure::preDecodeGuard($value->getRealPath());
 
-                    // Reject declared pixel bombs before any byte work: a
-                    // hostile header must never drive GD allocation (#26/#30).
-                    if (
-                        is_array($info)
-                        && isset($info[0], $info[1])
-                        && is_int($info[0]) && is_int($info[1])
-                        && ($info[0] * $info[1]) > PdfImage::maxDecodedPixels()
-                    ) {
-                        $fail('Gambar terlalu besar untuk diproses.');
+                    if (is_string($guard)) {
+                        $fail($guard === 'too-large'
+                            ? 'Gambar terlalu besar untuk diproses.'
+                            : 'Format foto profil tidak didukung.');
 
                         return;
                     }
 
-                    // Reject truncated byte streams before GD decodes them.
-                    // getimagesize() only reads the header, so dimension
-                    // checks alone cannot detect a missing IDAT/EOI (#30).
-                    if (! ImageStructure::isComplete((string) file_get_contents($value->getRealPath()))) {
-                        $fail('Format foto profil tidak didukung.');
-
-                        return;
-                    }
-
-                    if (
-                        ! is_array($info)
-                        || ! isset($info[0], $info[1], $info['mime'])
-                        || ! is_int($info[0]) || ! is_int($info[1])
-                        || $info[0] < 1 || $info[1] < 1
-                    ) {
-                        $fail('Format foto profil tidak didukung.');
-
-                        return;
-                    }
-
-                    if ($info[0] > 2000 || $info[1] > 2000) {
+                    if ($guard[0] > 2000 || $guard[1] > 2000) {
                         $fail('Dimensi gambar maksimal 2000x2000 pixel.');
                     }
                 },

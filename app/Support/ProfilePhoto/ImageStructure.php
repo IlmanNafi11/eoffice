@@ -2,6 +2,8 @@
 
 namespace App\Support\ProfilePhoto;
 
+use App\Support\Pdf\PdfImage;
+
 /**
  * Cheap structural check on untrusted image bytes before GD decodes them.
  * `getimagesize()` reports dimensions from the header alone, so a truncated
@@ -9,6 +11,42 @@ namespace App\Support\ProfilePhoto;
  */
 final class ImageStructure
 {
+    /**
+     * Single shared pre-decode guard for every untrusted image upload path
+     * (profile photo, signature, attendance). Order matters: dimension
+     * header first so a declared pixel bomb is refused before any byte work
+     * or bitmap allocation, then the cheap structural check so a truncated
+     * stream never reaches GD (getimagesize() reads the header alone, so
+     * dimension checks cannot see a missing IDAT/EOI).
+     *
+     * Returns the getimagesize() info array on success, or a rejection
+     * reason string; callers map the reason to their own field-scoped
+     * message. Residual GD decode failures stay the caller's second line.
+     */
+    public static function preDecodeGuard(string $path): array|string
+    {
+        $info = @getimagesize($path);
+
+        if (
+            ! is_array($info)
+            || ! isset($info[0], $info[1], $info['mime'])
+            || ! is_int($info[0]) || ! is_int($info[1])
+            || $info[0] < 1 || $info[1] < 1
+        ) {
+            return 'unsupported';
+        }
+
+        if (($info[0] * $info[1]) > PdfImage::maxDecodedPixels()) {
+            return 'too-large';
+        }
+
+        if (! self::isComplete((string) file_get_contents($path))) {
+            return 'unsupported';
+        }
+
+        return $info;
+    }
+
     public static function isComplete(string $bytes): bool
     {
         if (str_starts_with($bytes, "\x89PNG\r\n\x1a\n")) {
