@@ -12,7 +12,8 @@
  * - 422 menampilkan error per-field via FieldError; input file dikosongkan
  *   setelah upload agar file sama bisa dipilih ulang.
  * - Respons foto yang selesai setelah save tidak boleh mengembalikan field
- *   profil yang lebih baru (H1): setPhotoUrl hanya menyentuh `photo_url`.
+ *   profil yang lebih baru (H1): reducer sempit hanya menyentuh `photo_url`
+ *   (diuji di authSlice.test.ts, bukan di sini).
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Mock } from "vitest";
@@ -40,7 +41,7 @@ import { ApiError } from "@/api/client";
 import { useAuthorizedImageObjectUrl } from "@/lib/use-authorized-image-object-url";
 import { ProfilePage } from "@/pages/profile/ProfilePage";
 import { makeStore } from "@/store";
-import { setPhotoUrl, setToken, setUser } from "@/store/authSlice";
+import { setToken, setUser } from "@/store/authSlice";
 
 const mockedUpdate = profileApi.updateProfile as unknown as Mock;
 const mockedUpload = profileApi.uploadSignature as unknown as Mock;
@@ -771,48 +772,6 @@ describe("ProfilePage — photo response setelah save profil", () => {
       position: "Analis Sistem",
       rank: "Penata Muda",
     });
-  });
-});
-
-describe("authSlice — setPhotoUrl", () => {
-  it("menggabungkan photo_url ke user terkini tanpa menimpa field lain", () => {
-    const store = makeStore();
-    const current = {
-      ...user,
-      phone: "081398765432",
-      position: "Analis Sistem",
-      rank: "Penata Muda",
-    };
-    store.dispatch(setUser(current));
-
-    store.dispatch(setPhotoUrl("/api/profile-photos/42"));
-
-    expect(store.getState().auth.user).toEqual({
-      ...current,
-      photo_url: "/api/profile-photos/42",
-    });
-  });
-
-  it("menghapus photo_url dengan null tanpa mengubah field lain", () => {
-    const store = makeStore();
-    const current = {
-      ...user,
-      photo_url: "/api/profile-photos/1",
-      rank: "Penata Muda",
-    };
-    store.dispatch(setUser(current));
-
-    store.dispatch(setPhotoUrl(null));
-
-    expect(store.getState().auth.user).toEqual({ ...current, photo_url: null });
-  });
-
-  it("tidak melakukan apa-apa saat user masih null", () => {
-    const store = makeStore();
-
-    store.dispatch(setPhotoUrl("/api/profile-photos/42"));
-
-    expect(store.getState().auth.user).toBeNull();
   });
 });
 

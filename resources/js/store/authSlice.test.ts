@@ -30,6 +30,7 @@ import {
   clearToken,
   login,
   setSignatureUrl,
+  setPhotoUrl,
   logout,
   fetchMe,
   changePassword,
@@ -108,6 +109,26 @@ describe("authSlice — reducers", () => {
 
   it("setSignatureUrl tidak melakukan apa-apa saat user masih null", () => {
     const state = authReducer(seeded(), setSignatureUrl("/api/signatures/1"));
+
+    expect(state.user).toBeNull();
+  });
+
+  it("setPhotoUrl menggabungkan photo_url ke user terkini tanpa menimpa field lain", () => {
+    const current = { ...user, phone: "081398765432", rank: "Penata Muda" };
+    const state = authReducer(authReducer(undefined, setUser(current)), setPhotoUrl("/api/profile-photos/42"));
+
+    expect(state.user).toEqual({ ...current, photo_url: "/api/profile-photos/42" });
+  });
+
+  it("setPhotoUrl null menghapus photo_url tanpa mengubah field lain", () => {
+    const current = { ...user, photo_url: "/api/profile-photos/1", rank: "Penata Muda" };
+    const state = authReducer(authReducer(undefined, setUser(current)), setPhotoUrl(null));
+
+    expect(state.user).toEqual({ ...current, photo_url: null });
+  });
+
+  it("setPhotoUrl tidak melakukan apa-apa saat user masih null", () => {
+    const state = authReducer(seeded(), setPhotoUrl("/api/profile-photos/42"));
 
     expect(state.user).toBeNull();
   });

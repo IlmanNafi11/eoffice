@@ -4,6 +4,23 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/en/1.1.0).
 Rilis internal dibatasi oleh modul; lihat `SPEC-*.md` untuk kontrak tiap modul.
 
 ## [Unreleased]
+### Fixed (full-stack, 2026-12-04 — closeout ship review #43)
+- Jalur foto profil meniru jalur tanda tangan: lock per-user `photo:{id}`
+  menyerialisasi commit pointer unggah/hapus, pointer dibaca DI DALAM lock
+  dari baris fresh, dan delete yang balapan dengan re-upload mempertahankan
+  bytes baru (invariant double-check pointer).
+- Decode berat (tanda tangan) dan store foto dijalankan DI LUAR lock;
+  unggahan yang 409 karena lock kontensi membersihkan bytes yang sudah
+  ditulisnya — tidak ada orphan baru untuk prune harian.
+- Guard pra-decode (pixel bomb + stream terpotong) diekstrak menjadi satu
+  predikat `ImageStructure::preDecodeGuard()` — dipakai FormRequest foto,
+  FormRequest tanda tangan, `ProfilePhotoStore`, dan `ImageSignatureService`;
+  empat salinan tidak bisa lagi saling menyimpang.
+- Test integritas JPEG ditambahkan (JPEG valid dinormalisasi; JPEG terpotong
+  ditolak sebelum decode) — sebelumnya hanya PNG yang dipin.
+- Kontrak OpenAPI: contoh `signature_url` dikoreksi dari path
+  `storage/…` (tidak terjangkau) ke route ber-otorisasi `signatures.show`.
+
 ### Fixed (full-stack, 2026-12-04 — closeout ship review #41)
 - Tanda tangan kini lulus guard integritas yang sama dengan foto profil:
   dimensi header dicek dan pixel budget (`PdfImage::maxDecodedPixels()`)
@@ -11,10 +28,11 @@ Rilis internal dibatasi oleh modul; lihat `SPEC-*.md` untuk kontrak tiap modul.
   decode, dan sisa kegagalan decode dipetakan 422 — bukan 500 (menutup loop
   amplifikasi CPU via unggahan malformed berulang).
 - Nama file unik memakai `Str::random(12)` (bukan `uniqid()`), lock per-user
-  `signature:{id}` naik ke TTL 30s — melebihi runtime decode yang dibatasi
-  budget `PdfImage::maxDecodedPixels()` (16M px), dan bila lock tetap kedalu-
-  warsa degradasinya aman: nama unik menjaga bytes, sisa kasusnya orphan yang
-  diambil prune harian. Pesan 409 `LockTimeoutException` dibuat generik
+  `signature:{id}` (TTL 30s). Decode berat dipindah DI LUAR lock (ship review
+  #43): critical section kini hanya baca pointer → commit → unlink
+  (milidetik), jadi TTL 30s jauh di atas runtime-nya dan bila lock tetap
+  kedaluwarsa degradasinya aman — nama unik menjaga bytes, orphan diambil
+  prune harian. Pesan 409 `LockTimeoutException` dibuat generik
   ("pada data Anda") karena lock yang sama dipakai unggah foto.
 - `SignaturePath::owned()` menerima nama legacy `signatures/{id}.png` (pra-
   v6.18.0): unggah berikutnya membersihkan file lama, dan `signatures:prune`

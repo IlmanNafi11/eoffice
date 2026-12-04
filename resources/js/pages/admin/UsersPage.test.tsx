@@ -320,7 +320,6 @@ describe("UsersPage — hapus user", () => {
     const dialog = await screen.findByRole("dialog");
     expect(dialog).toBeTruthy();
 
-
     await u.click(within(dialog).getByRole("button", { name: /hapus/i }));
 
     await waitFor(() => expect(mockedDelete).toHaveBeenCalledWith(13));

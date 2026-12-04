@@ -43,8 +43,10 @@ export function useAuthorizedImageObjectUrl(
         const status = errorStatus(err);
         setObjectUrl(null);
         if (status !== 401 && status !== 403) {
+          // Generic wording: this hook serves both the profile photo and
+          // the signature preview, so naming one resource is misleading.
           console.warn(
-            "Gagal memuat foto profil ber-otorisasi.",
+            "Gagal memuat gambar ber-otorisasi.",
             status === undefined ? "unknown error" : `HTTP ${status}`,
           );
         }

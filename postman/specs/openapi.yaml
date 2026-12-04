@@ -455,8 +455,8 @@ components:
           type: string
           nullable: true
           format: uri
-          description: Absolute URL to signature image (asset(storage/{path})); null when no signature set.
-          example: http://localhost/storage/signatures/budi-signature.png
+          description: Authorized URL to the signature image (`signatures.show`, requires bearer token); null when no signature set.
+          example: http://localhost/api/signatures/1
         photo_url:
           type: string
           nullable: true
@@ -490,7 +490,7 @@ components:
         rank: Pengatur Muda
         position: Staf Pelaksana
         phone: "081234567890"
-        signature_url: http://localhost/storage/signatures/budi-signature.png
+        signature_url: http://localhost/api/signatures/1
         photo_url: http://localhost/api/profile-photos/1
         must_change_password: true
         is_active: true
@@ -537,7 +537,7 @@ components:
           type: string
           nullable: true
           format: uri
-          example: http://localhost/storage/signatures/budi-kb-signature.png
+          example: http://localhost/api/signatures/2
         photo_url:
           type: string
           nullable: true
@@ -570,7 +570,7 @@ components:
         rank: Pembina
         position: Kepala Bidang Pengembangan Aplikasi
         phone: "081234567890"
-        signature_url: http://localhost/storage/signatures/budi-kb-signature.png
+        signature_url: http://localhost/api/signatures/2
         photo_url: http://localhost/api/profile-photos/1
         must_change_password: false
         is_active: true
@@ -618,12 +618,12 @@ components:
             signature_url:
               type: string
               format: uri
-              example: http://localhost/storage/signatures/1-signature.png
+              example: http://localhost/api/signatures/1
       example:
         success: true
         message: Tanda tangan berhasil diunggah.
         data:
-          signature_url: http://localhost/storage/signatures/1-signature.png
+          signature_url: http://localhost/api/signatures/1
     ProfilePhotoUploadResponse:
       type: object
       required: [success, message, data]
@@ -3462,7 +3462,7 @@ paths:
                   rank: Pengatur Muda
                   position: Staf Pelaksana
                   phone: "081234567890"
-                  signature_url: http://localhost/storage/signatures/budi-signature.png
+                  signature_url: http://localhost/api/signatures/1
                   photo_url: http://localhost/api/profile-photos/1
                   is_active: true
                   roles: [staf]
@@ -3516,7 +3516,7 @@ paths:
                   rank: Penata Muda
                   position: Analis Sistem Informasi
                   phone: "081298765432"
-                  signature_url: http://localhost/storage/signatures/budi-signature.png
+                  signature_url: http://localhost/api/signatures/1
                   photo_url: http://localhost/api/profile-photos/1
                   is_active: true
                   roles: [staf]
