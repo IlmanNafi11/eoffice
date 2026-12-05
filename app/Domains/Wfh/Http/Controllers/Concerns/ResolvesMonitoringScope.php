@@ -144,14 +144,17 @@ trait ResolvesMonitoringScope
             return [$team, null];
         }
 
-        $actorFieldId = FieldLeadership::ledFieldId($user);
-        $allowed = $actorFieldId !== null
-            && $team->field_id === $actorFieldId
-            && match (true) {
-                $user->hasRole(Roles::KEPALA_BIDANG) => true,
-                $user->hasRole(Roles::KEPALA_TIM) => (int) $user->ledTeams()->orderBy('id')->value('id') === $teamId,
-                default => false,
-            };
+        // Authorization semantics, not scope resolution: kepala_bidang must
+        // HEAD the target team's field (strict `head_id`, no "my own team's
+        // field" fallback); kepala_tim must lead the team itself. Null-safe
+        // against a leaderless team — the int cast of a null id would
+        // otherwise answer 0 === 0 for a route segment "0" (ship review #53
+        // INFO).
+        $allowed = match (true) {
+            $user->hasRole(Roles::KEPALA_BIDANG) => FieldLeadership::isHeadOf($user, $team->field_id),
+            $user->hasRole(Roles::KEPALA_TIM) => $user->ledTeams()->orderBy('id')->value('id') === $teamId,
+            default => false,
+        };
 
         return $allowed
             ? [$team, null]

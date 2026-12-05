@@ -49,8 +49,9 @@ export function hasRole(user: MaybeUser<RoleUser>, role: string): boolean {
  */
 export function canViewTeamDetail(user: MaybeUser<RoleUser & PermissionUser>): boolean {
   return (
-    hasRole(user, "admin") ||
-    hasRole(user, "kepala_bidang") ||
-    hasRole(user, "kepala_tim")
+    can(user, "wfh.monitoring.view") &&
+    (hasRole(user, "admin") ||
+      hasRole(user, "kepala_bidang") ||
+      hasRole(user, "kepala_tim"))
   );
 }
