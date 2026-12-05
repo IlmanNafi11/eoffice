@@ -9,6 +9,7 @@ use App\Models\User;
 use App\Support\Media\PrivateMediaPath;
 use App\Support\Pdf\PdfImage;
 use App\Support\Signature\SignaturePath;
+use App\Support\Wfh\WfhSessions;
 use Illuminate\Support\Carbon;
 
 class WfhReportPdfData

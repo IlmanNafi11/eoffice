@@ -122,7 +122,6 @@ trait ResolvesMonitoringScope
      * out-of-scope one — deliberately no `exists` rule and no route-model
      * binding, so the endpoint is not a team-existence oracle (ship review
      * #36). Validation stays with the caller.
-     *
      */
     private function monitoringTeamAccess(Request $request, int $teamId): MonitoringAccess
     {

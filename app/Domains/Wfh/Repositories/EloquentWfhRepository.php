@@ -15,6 +15,7 @@ use App\Repositories\EloquentRepository;
 use App\Support\Constants\WfhReportStatus;
 use App\Support\Http\Concerns\SortsLists;
 use App\Support\Media\PrivateMediaPath;
+use App\Support\Wfh\WfhSessions;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;

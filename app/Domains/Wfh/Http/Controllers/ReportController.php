@@ -15,6 +15,7 @@ use App\Support\Http\ApiResponse;
 use App\Support\Http\Concerns\ClampsPerPage;
 use App\Support\Http\Concerns\SortsLists;
 use App\Support\Media\AttendancePhotoResize;
+use App\Support\Wfh\WfhSessions;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
