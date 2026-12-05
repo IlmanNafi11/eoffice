@@ -7,7 +7,9 @@
  *   yang menuju `/wfh`;
  * - tanpa permission itu (atau tanpa sesi) kartu sama sekali tidak dirender;
  * - kartu hilang saat sidebar diciutkan ke mode ikon — kelas
- *   `group-data-[collapsible=icon]:hidden` ada di container.
+ *   `group-data-[collapsible=icon]:hidden` ada di container — pin LEVEL
+ *   CLASS, bukan render state collapsed sungguhan (bila mekanisme
+ *   collapsible berubah, sesuaikan assertion di sini).
  */
 import { afterEach, describe, expect, it } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
@@ -67,7 +69,10 @@ describe("Sidebar — kartu CTA laporan WFH", () => {
     expect(button.textContent).toContain("Laporkan sekarang");
   });
 
-  it("hides the CTA card when icon-collapsed", () => {
+  it("carries the hidden-when-collapsed class on the CTA container", () => {
+    // Pin level CLASS (see file docstring): this asserts the Tailwind
+    // data-attribute hook exists — the actual hiding is the Sidebar util's
+    // runtime `group-data-[collapsible=icon]` state, not rendered here.
     renderSidebar(userWith(["wfh.report.create"]));
 
     expect(

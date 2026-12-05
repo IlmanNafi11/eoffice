@@ -150,6 +150,20 @@ describe("TeamMonitoringDetailPage — muat & header", () => {
     });
   });
 
+  it("?date= kalender nyata di masa depan dikirim apa adanya (pin perilaku)", async () => {
+    // Board membatasi pemilihan lewat `maxDate` (UI picker), tapi halaman
+    // DETAIL sengaja tidak memvalidasi masa depan: server yang memutuskan,
+    // dan untuk tanggal tanpa laporan tabelnya kosong. Pin ini membuat
+    // keputusan itu eksplisit — bila detail suatu saat harus menolak masa
+    // depan, test ini diubah bersama implementasinya.
+    renderPage("/monitoring/teams/7?date=2027-06-15");
+
+    await waitFor(() => {
+      expect(mockedDetail).toHaveBeenCalledWith(7, { date: "2027-06-15" });
+    });
+  });
+
+
   it("?date= berformat benar tapi bukan tanggal kalender (2026-02-30) jatuh ke hari ini", async () => {
     // Ship review #49 B6: regex `YYYY-MM-DD` saja menerima 2026-02-30 dan
     // mengirimkannya ke API; validasi harus memeriksa kalender sungguhan.
@@ -386,9 +400,19 @@ describe("TeamMonitoringDetailPage — route & label contracts", () => {
     expect(alert.textContent).toBe("ID tim tidak valid.");
     expect(mockedDetail).not.toHaveBeenCalled();
     expect(screen.queryByTestId("team-detail-table")).toBeNull();
+    // Escape hatch: the invalid-id branch still offers the way back.
+    expect(screen.getByTestId("team-detail-back").getAttribute("href")).toBe(
+      "/monitoring?date=2026-12-01",
+    );
   });
 
-  /** Ship review #50: label sesi tak dikenal dilewatkan apa adanya. */
+  /**
+   * Ship review #50: label sesi tak dikenal dilewatkan apa adanya. The
+   * server filters chips to the configured session universe, so a value
+   * outside `WFH_SESSION_LABELS` should never arrive — this pins the
+   * render-side defense-in-depth (a stale snapshot must not render as an
+   * empty chip or crash the label lookup).
+   */
   it("sesi tak dikenal dirender apa adanya, bukan kosong", async () => {
     mockedDetail.mockResolvedValueOnce({
       ...detail,

@@ -13,7 +13,6 @@ use App\Models\Team;
 use App\Models\User;
 use App\Repositories\EloquentRepository;
 use App\Support\Constants\WfhReportStatus;
-use App\Support\Constants\WfhSessions;
 use App\Support\Http\Concerns\SortsLists;
 use App\Support\Media\PrivateMediaPath;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
@@ -249,20 +248,25 @@ class EloquentWfhRepository extends EloquentRepository implements WfhRepositoryI
                 'nip' => $pair['member']->nip,
                 'report_status' => $pair['report']?->status,
                 // Ordered by the configured session list, not insert order:
-                // the chip order must match the attendance form. A session
-                // the setting no longer lists (narrowed after old rows were
-                // written) sorts last instead of tying with index 0 —
-                // `array_search` false must not masquerade as "first"
-                // (ship review #53). `unique()` only drops stray duplicates
-                // defensively: `wfh_attendance_unique (user_id, date,
-                // session)` already forbids them per report.
+                // the chip order must match the attendance form. Two drift
+                // cases are filtered to the configured universe, never
+                // rendered on their own (the settings guard allows an EMPTY
+                // list = no active sessions):
+                // - a session the setting no longer lists (narrowed after
+                //   old rows were written) would tie with index 0 —
+                //   `array_search` false must not masquerade as "first"
+                //   (ship review #53);
+                // - with an empty configured list NO chip may surface, not
+                //   even a legacy row written before the setting was
+                //   emptied.
+                // `unique()` only drops stray duplicates defensively:
+                // `wfh_attendance_unique (user_id, date, session)` already
+                // forbids them per report.
                 'sessions' => $pair['report']
-                    ? $pair['report']->attendances->pluck('session')->unique()
-                        ->sortBy(function (string $session) use ($sessionOrder): int {
-                            $index = array_search($session, $sessionOrder, true);
-
-                            return $index === false ? count($sessionOrder) : $index;
-                        })
+                    ? $pair['report']->attendances->pluck('session')
+                        ->unique()
+                        ->filter(fn (string $session): bool => in_array($session, $sessionOrder, true))
+                        ->sortBy(fn (string $session): int => (int) array_search($session, $sessionOrder, true))
                         ->values()->all()
                     : [],
                 'activity_count' => $pair['report']?->activities->count() ?? 0,

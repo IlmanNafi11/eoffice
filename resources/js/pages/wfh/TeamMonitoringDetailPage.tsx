@@ -111,10 +111,15 @@ export function TeamMonitoringDetailPage() {
   );
 
   if (!Number.isFinite(id)) {
+    // Same escape hatch as the fetch-error branch: an invalid segment
+    // (manual URL edit) still gets a way back to the board.
     return (
-      <p className="text-sm text-destructive" role="alert">
-        ID tim tidak valid.
-      </p>
+      <div className="flex flex-col gap-3">
+        <p className="text-sm text-destructive" role="alert">
+          ID tim tidak valid.
+        </p>
+        {backButton}
+      </div>
     );
   }
 

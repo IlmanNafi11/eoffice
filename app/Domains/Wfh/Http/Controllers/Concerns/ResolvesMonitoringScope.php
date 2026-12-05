@@ -82,9 +82,9 @@ trait ResolvesMonitoringScope
                 // closed: any other actor holding wfh.monitoring.view gets
                 // 403 for EVERY explicit id, own team included — the
                 // own-team board is the no-filter branch below.
-                [$_, $resp] = $this->monitoringTeamAccess($request, $teamId);
-                if ($resp !== null) {
-                    return $resp;
+                $access = $this->monitoringTeamAccess($request, $teamId);
+                if ($access->denied !== null) {
+                    return $access->denied;
                 }
             } elseif (FieldLeadership::isHeadOf($user, $actorFieldId)) {
                 // Field head without explicit team_id → entire field
@@ -123,9 +123,8 @@ trait ResolvesMonitoringScope
      * binding, so the endpoint is not a team-existence oracle (ship review
      * #36). Validation stays with the caller.
      *
-     * @return array{0: Team, 1: null}|array{0: null, 1: JsonResponse}
      */
-    private function monitoringTeamAccess(Request $request, int $teamId): array
+    private function monitoringTeamAccess(Request $request, int $teamId): MonitoringAccess
     {
         $user = $request->user();
 
@@ -137,11 +136,11 @@ trait ResolvesMonitoringScope
         // is still not a team-existence oracle (ship review #36, #49 B2).
         $team = Team::find($teamId);
         if ($team === null) {
-            return [null, ApiResponse::fail('Tim tidak berada dalam cakupan monitoring Anda.', 403)];
+            return new MonitoringAccess(null, ApiResponse::fail('Tim tidak berada dalam cakupan monitoring Anda.', 403));
         }
 
         if ($user->hasRole(Roles::ADMIN)) {
-            return [$team, null];
+            return new MonitoringAccess($team, null);
         }
 
         // Authorization semantics, not scope resolution: kepala_bidang must
@@ -159,7 +158,7 @@ trait ResolvesMonitoringScope
         };
 
         return $allowed
-            ? [$team, null]
-            : [null, ApiResponse::fail('Tim tidak berada dalam cakupan monitoring Anda.', 403)];
+            ? new MonitoringAccess($team, null)
+            : new MonitoringAccess(null, ApiResponse::fail('Tim tidak berada dalam cakupan monitoring Anda.', 403));
     }
 }

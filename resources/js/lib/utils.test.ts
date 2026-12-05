@@ -26,6 +26,15 @@ describe("resolveUrlDate", () => {
     expect(resolveUrlDate("bukan-tanggal", "fallback")).toBe("fallback");
   });
 
+  it("menolak tahun di luar rentang 1000–9999 (string 4 digit tanpa makna tanggal)", () => {
+    // `0000-01-01` round-trips konsisten di JS, tapi bukan tanggal WFH yang
+    // sah; papan memakai rentang tahun nyata.
+    expect(resolveUrlDate("0000-01-01", "fallback")).toBe("fallback");
+    expect(resolveUrlDate("0100-01-01", "fallback")).toBe("fallback");
+    expect(resolveUrlDate("0999-12-31", "fallback")).toBe("fallback");
+    expect(resolveUrlDate("1000-01-01")).toBe("1000-01-01");
+  });
+
   it("default fallback adalah tanggal hari ini (lokal)", () => {
     expect(resolveUrlDate("2026-02-30")).toBe(formatLocalYmd());
   });

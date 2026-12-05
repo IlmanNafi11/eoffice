@@ -10,6 +10,7 @@ use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Route;
 use Laravel\Sanctum\Sanctum;
 use Spatie\Permission\Models\Role;
 use Spatie\Permission\PermissionRegistrar;
@@ -223,6 +224,48 @@ class WfhMonitoringTeamDetailTest extends TestCase
             ->json('data.members'));
 
         $this->assertSame('rejected', $members->firstWhere('id', $member->id)['report_status']);
+    }
+
+    /**
+     * The partial unique index only constrains LIVE reports
+     * (draft/pending/approved), so a member may carry SEVERAL rejected
+     * rows for the same date. The selection rule breaks that tie by
+     * `updated_at` descending (both rejected → same "not live" bucket);
+     * this pins that branch. Without it, the newest rejection would be
+     * chosen by insert order and an older rejected report could shadow
+     * the one the supervisor just reviewed.
+     */
+    public function test_detail_prefers_the_newest_of_two_rejected_reports(): void
+    {
+        $team = Team::factory()->create();
+        $member = User::factory()->create(['team_id' => $team->id]);
+
+        $older = WfhReport::factory()->status('rejected')->create([
+            'user_id' => $member->id,
+            'report_date' => now()->toDateString(),
+        ]);
+        $older->forceFill(['updated_at' => now()->subDay()])->saveQuietly();
+
+        $newer = WfhReport::factory()->status('rejected')->create([
+            'user_id' => $member->id,
+            'report_date' => now()->toDateString(),
+        ]);
+        $newer->forceFill(['updated_at' => now()])->saveQuietly();
+
+        // Identity is observable through the row: only the newer rejection
+        // carries an attendance marker.
+        $this->addAttendance($newer, 'pagi');
+
+        $admin = User::factory()->create();
+        $admin->assignRole('admin');
+        Sanctum::actingAs($admin);
+
+        $response = $this->getJson("/api/admin/wfh/monitoring/teams/{$team->id}")
+            ->assertOk();
+
+        $row = collect($response->json('data.members'))->firstWhere('id', $member->id);
+        $this->assertSame('rejected', $row['report_status']);
+        $this->assertSame(['pagi'], $row['sessions']);
     }
 
     public function test_detail_excludes_inactive_members(): void
@@ -484,12 +527,15 @@ class WfhMonitoringTeamDetailTest extends TestCase
 
     /**
      * A session value the configured `wfh_sessions` list no longer contains
-     * (rows written before the setting was narrowed — a valid subset) must
-     * sort LAST, not tie with the first configured session: bare
-     * `array_search` returns false, which `sortBy` treats as index 0
-     * (ship review #53). Insert order must still not leak.
+     * (rows written before the setting was narrowed) is a historical row,
+     * not an active session: it must NOT surface as a chip. The earlier
+     * version of this test expected it to sort LAST — rendering a disabled
+     * session contradicts the chip contract (chips = configured universe)
+     * and the empty-list pin: with `wfh_sessions: []` a "sort last" rule
+     * would still render every legacy row. Insert order must still not
+     * leak for the sessions that DO render.
      */
-    public function test_detail_unconfigured_session_sorts_last(): void
+    public function test_detail_unconfigured_session_is_not_rendered(): void
     {
         Setting::set('wfh_sessions', ['pagi', 'siang']);
 
@@ -500,8 +546,7 @@ class WfhMonitoringTeamDetailTest extends TestCase
             'user_id' => $member->id,
             'report_date' => now()->toDateString(),
         ]);
-        // Insert the legacy row FIRST: it must not stay at the front and
-        // must not tie with `pagi`.
+        // Insert the legacy row FIRST: it must not surface at all.
         $this->addAttendance($report, 'sore');
         $this->addAttendance($report, 'siang');
 
@@ -512,7 +557,7 @@ class WfhMonitoringTeamDetailTest extends TestCase
         $response = $this->getJson("/api/admin/wfh/monitoring/teams/{$team->id}?date=".now()->toDateString())
             ->assertOk();
 
-        $this->assertSame(['siang', 'sore'], $response->json('data.members.0.sessions'));
+        $this->assertSame(['siang'], $response->json('data.members.0.sessions'));
     }
 
     /**
@@ -541,6 +586,45 @@ class WfhMonitoringTeamDetailTest extends TestCase
                 || str_contains($entry['query'], 'from `teams`'));
 
         $this->assertCount(1, $teamSelects, 'Exactly one teams SELECT per detail request.');
+    }
+
+    /**
+     * Companion to the single-`teams`-SELECT pin: `activity_count` reads
+     * `activities` for EVERY report row. A removed eager load would turn
+     * that into one lazy SELECT per member (N+1), which the `teams` count
+     * above cannot see. Pinned by query log: the whole detail request may
+     * read `wfh_report_activities` at most once, however many members
+     * carry reports.
+     */
+    public function test_detail_loads_activities_in_one_query(): void
+    {
+        $team = Team::factory()->create();
+        $admin = User::factory()->create();
+        $admin->assignRole('admin');
+        Sanctum::actingAs($admin);
+
+        // Three members with live reports: the N+1 needs more than one row
+        // to show itself.
+        foreach (range(1, 3) as $i) {
+            $member = User::factory()->create(['team_id' => $team->id]);
+            $report = WfhReport::factory()->status('approved')->create([
+                'user_id' => $member->id,
+                'report_date' => now()->toDateString(),
+            ]);
+            $report->activities()->create(['activity' => "Kegiatan {$i}", 'sort_order' => 0]);
+        }
+
+        DB::enableQueryLog();
+        DB::flushQueryLog();
+        $response = $this->getJson("/api/admin/wfh/monitoring/teams/{$team->id}?date=".now()->toDateString())
+            ->assertOk();
+
+        $activitySelects = collect(DB::getQueryLog())
+            ->filter(fn (array $entry) => str_contains($entry['query'], 'from "wfh_report_activities"')
+                || str_contains($entry['query'], 'from `wfh_report_activities`'));
+
+        $this->assertCount(1, $activitySelects, 'Activities must load in one query, not per member.');
+        $this->assertSame([1, 1, 1], array_column($response->json('data.members'), 'activity_count'));
     }
 
     /**
@@ -594,6 +678,94 @@ class WfhMonitoringTeamDetailTest extends TestCase
         $this->getJson('/api/wfh/session-config')
             ->assertOk()
             ->assertJsonPath('data.sessions', ['pagi']);
+    }
+
+    /**
+     * A soft-deleted team is not a real team row any more: the detail
+     * takes the same uniform 403 as an unknown id for EVERY actor,
+     * kepala_bidang included. `Team::createOrRestore` recycles ids, so a
+     * trashed row must never answer 200 on the way to being reused — the
+     * field head would otherwise see whatever the trashed team held.
+     */
+    public function test_soft_deleted_team_answers_the_uniform_403(): void
+    {
+        $field = Field::factory()->create();
+        $team = Team::factory()->create(['field_id' => $field->id]);
+        $member = User::factory()->create(['team_id' => $team->id]);
+
+        $kepalaBidang = User::factory()->create();
+        $kepalaBidang->assignRole('kepala_bidang');
+        $field->update(['head_id' => $kepalaBidang->id]);
+
+        $report = WfhReport::factory()->status('approved')->create([
+            'user_id' => $member->id,
+            'report_date' => now()->toDateString(),
+        ]);
+        $this->addAttendance($report, 'pagi');
+
+        $team->delete();
+
+        Sanctum::actingAs($kepalaBidang);
+        $this->getJson("/api/admin/wfh/monitoring/teams/{$team->id}")
+            ->assertForbidden();
+
+        $admin = User::factory()->create();
+        $admin->assignRole('admin');
+        Sanctum::actingAs($admin);
+        $this->getJson("/api/admin/wfh/monitoring/teams/{$team->id}")
+            ->assertForbidden();
+    }
+
+    /**
+     * The settings guard accepts an EMPTY `wfh_sessions` list (= no active
+     * sessions). Every narrowing test above uses a non-empty subset; this
+     * pins the degenerate case at the detail surface: session ordering
+     * degrades to "everything last" and NO session chip is rendered —
+     * including a legacy attendance row written before the setting was
+     * emptied, which must not surface on its own.
+     */
+    public function test_detail_with_empty_session_setting_renders_no_session_chips(): void
+    {
+        Setting::set('wfh_sessions', []);
+
+        $team = Team::factory()->create();
+        $member = User::factory()->create(['team_id' => $team->id]);
+        $report = WfhReport::factory()->status('approved')->create([
+            'user_id' => $member->id,
+            'report_date' => now()->toDateString(),
+        ]);
+        $this->addAttendance($report, 'pagi');
+
+        $admin = User::factory()->create();
+        $admin->assignRole('admin');
+        Sanctum::actingAs($admin);
+
+        $this->getJson("/api/admin/wfh/monitoring/teams/{$team->id}?date=".now()->toDateString())
+            ->assertOk()
+            ->assertJsonPath('data.members.0.sessions', []);
+    }
+
+    /**
+     * The 403 tests above pin the CONTRACT (middleware, `authorize()` and
+     * the access rule all answer 403 — removing any ONE stays green).
+     * This pins the route-table half of that contract by introspection:
+     * the detail route MUST keep `permission:wfh.monitoring.view`
+     * registered, so a route-table edit cannot silently re-route the
+     * check into the controller alone (RouteControllerGuardParityTest
+     * guards the mutating routes; this is the read-route counterpart for
+     * the detail endpoint).
+     */
+    public function test_detail_route_registers_the_monitoring_permission_middleware(): void
+    {
+        $route = collect(Route::getRoutes()->getRoutes())
+            ->first(fn ($route) => str_contains($route->uri(), 'admin/wfh/monitoring/teams/{team}'));
+
+        $this->assertNotNull($route, 'The team-detail route must stay registered.');
+
+        $names = collect($route->gatherMiddleware())
+            ->map(fn ($middleware) => is_string($middleware) ? $middleware : (string) $middleware);
+
+        $this->assertContains('permission:wfh.monitoring.view', $names->all());
     }
 
     private function addAttendance(WfhReport $report, string $session): void

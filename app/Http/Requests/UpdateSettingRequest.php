@@ -2,7 +2,7 @@
 
 namespace App\Http\Requests;
 
-use App\Support\Constants\WfhSessions;
+use App\Support\Wfh\WfhSessions;
 use Illuminate\Foundation\Http\FormRequest;
 
 class UpdateSettingRequest extends FormRequest

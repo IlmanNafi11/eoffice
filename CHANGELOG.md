@@ -4,6 +4,33 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/en/1.1.0).
 Rilis internal dibatasi oleh modul; lihat `SPEC-*.md` untuk kontrak tiap modul.
 
 ## [Unreleased]
+### Fixed (ship review #54 findings closeout — 2026-12-06)
+- **Keamanan (pin)**: tim yang di-soft-delete tidak lagi bisa dibuka di
+  endpoint detail monitoring — `Team::find` sudah mengecualikan trashed
+  (id daur ulang via restore tidak pernah menjawab 200), kini dipin untuk
+  kepala_bidang DAN admin.
+- **Kinerja (pin)**: `activities` dijamin termuat dalam SATU query untuk
+  seluruh halaman detail — penghapusan eager load (N+1 per anggota) kini
+  merah lewat query log, bukan tak terlihat.
+- **Konsistensi**: chip sesi WFH selalu milik universe yang dikonfigurasi —
+  set `wfh_sessions: []` (valid per guard) kini menonaktifkan SEMUA chip
+  (detail, PDF tanpa kolom), dan baris legacy pra-narrowing tidak lagi
+  dirender sendiri; `array_search === false` tidak lagi menyamar jadi
+  indeks 0.
+- **Kontrak**: route detail kini dipin memuat `permission:wfh.monitoring.view`
+  via introspection (read-route counterpart `RouteControllerGuardParityTest`);
+  seleksi dua laporan `rejected` untuk anggota+tanggal sama dipin ke baris
+  `updated_at` terbaru (unique index hanya mengikat baris live).
+- **Frontend**: `dayGreeting` dipin di setiap batas jam (4/10/15/18);
+  `resolveUrlDate` menolak tahun `0000`–`0999`; tanggal masa depan di
+  `?date=` halaman detail dipin dikirim apa adanya (keputusan eksplisit);
+  branch invalid-id kini menyediakan tombol kembali ke papan; test
+  collapse sidebar diberi judul jujur (pin level class).
+- **Refactor**: `monitoringTeamAccess` mengembalikan result object
+  `MonitoringAccess` (slot bernama `team`/`denied`, bukan tuple
+  posisional); `WfhSessions` pindah ke `App\Support\Wfh` (reader stateful,
+  bukan tabel konstanta) — semua 8 call site dimigrasi.
+
 ### Fixed (ship review #53 delta re-review closeout — 2026-12-06)
 - **Dokumentasi**: dua komentar/komentar test yang overclaim dikoreksi —
   docblock G4 kini menyatakan pin kontrak permission (bukan layer

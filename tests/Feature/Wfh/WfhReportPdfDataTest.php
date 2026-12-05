@@ -216,6 +216,33 @@ class WfhReportPdfDataTest extends TestCase
         $this->assertSame(['pagi'], array_keys($data['sessions']));
     }
 
+    /**
+     * The narrowed-setting guard accepts an EMPTY session list (session
+     * universe off = non-active WFH sessions). The builders must degrade
+     * to zero columns — not fall back to the DEFAULT list, which would
+     * resurrect sessions the admin explicitly disabled.
+     */
+    public function test_report_builder_with_empty_session_setting_renders_no_session_columns(): void
+    {
+        Setting::set('wfh_sessions', []);
+
+        $field = Field::create(['name' => 'Bidang Test']);
+        $team = Team::create(['field_id' => $field->id, 'name' => 'Tim Test']);
+
+        $maker = User::factory()->create(['team_id' => $team->id, 'name' => 'Pembuat Laporan']);
+        $this->setUserSignature($maker);
+
+        $data = app(WfhReportPdfData::class)->forTeam(
+            team: $team,
+            maker: $maker,
+            head: null,
+            date: now()->toDateString(),
+            isApproved: false,
+        );
+
+        $this->assertSame([], array_keys($data['sessions']));
+    }
+
     public function test_report_builder_exposes_the_document_logo(): void
     {
         $field = Field::create(['name' => 'Bidang Test']);

@@ -1,6 +1,6 @@
 <?php
 
-namespace App\Support\Constants;
+namespace App\Support\Wfh;
 
 use App\Models\Setting;
 
@@ -14,6 +14,9 @@ use App\Models\Setting;
  * exactly the class of drift `FieldLeadership` was extracted for (ship
  * review #53). `configured()` is the readers' source; `DEFAULT` is the
  * separate fixed universe the settings guard validates against.
+ *
+ * Lives under `Support\Wfh` (not `Support\Constants`): `configured()` reads
+ * `Setting`, so this is a stateful reader, not a constant table.
  */
 final class WfhSessions
 {

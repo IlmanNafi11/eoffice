@@ -32,6 +32,7 @@ vi.mock("@/api/dashboard", () => ({ getDashboard: vi.fn() }));
 
 import * as dashboardApi from "@/api/dashboard";
 import { DashboardPage } from "@/pages/dashboard/DashboardPage";
+import { dayGreeting } from "@/pages/dashboard/sections/TodayCards";
 import { makeStore } from "@/store";
 import { setUser } from "@/store/authSlice";
 
@@ -438,5 +439,37 @@ describe("Route `/` — cutover ke DashboardPage", () => {
     expect(await screen.findByTestId("today-attendance")).toBeTruthy();
     // The positive assertion above already proves the cutover: only
     // DashboardPage renders this test id.
+  });
+});
+
+/**
+ * Sapaan jam lokal: pagi (04–10), siang (10–15), sore (15–18), malam
+ * (18–04). Exported pure helper — pinned at every boundary hour so an
+ * off-by-one in a comparison cannot ship silently; `dayGreeting` renders
+ * in the hero card and its text is user-visible.
+ */
+describe("dayGreeting — batas jam", () => {
+  const at = (hour: number, minute = 0) => new Date(2026, 11, 6, hour, minute);
+
+  it.each([
+    [0, "Selamat malam"],
+    [3, "Selamat malam"],
+    [3, "Selamat malam"],
+    [4, "Selamat pagi"],
+    [9, "Selamat pagi"],
+    [10, "Selamat siang"],
+    [14, "Selamat siang"],
+    [15, "Selamat sore"],
+    [17, "Selamat sore"],
+    [18, "Selamat malam"],
+    [23, "Selamat malam"],
+  ])("jam %i → %s", (hour, expected) => {
+    expect(dayGreeting(at(hour))).toBe(expected);
+  });
+
+  it("menit tepat sebelum batas masih memakai periode sebelumnya", () => {
+    expect(dayGreeting(at(9, 59))).toBe("Selamat pagi");
+    expect(dayGreeting(at(14, 59))).toBe("Selamat siang");
+    expect(dayGreeting(at(17, 59))).toBe("Selamat sore");
   });
 });

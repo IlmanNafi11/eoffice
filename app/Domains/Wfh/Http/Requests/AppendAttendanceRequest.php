@@ -3,7 +3,7 @@
 namespace App\Domains\Wfh\Http\Requests;
 
 use App\Rules\DecodedImageBudget;
-use App\Support\Constants\WfhSessions;
+use App\Support\Wfh\WfhSessions;
 use Illuminate\Foundation\Http\FormRequest;
 
 class AppendAttendanceRequest extends FormRequest

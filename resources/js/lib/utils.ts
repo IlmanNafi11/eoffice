@@ -18,7 +18,10 @@ export function formatLocalYmd(date: Date = new Date()): string {
  * papan monitoring dan halaman detail tim (ship review #49 B6).
  */
 export function resolveUrlDate(raw: string | null, fallback = formatLocalYmd()): string {
-  if (raw === null || !/^\d{4}-\d{2}-\d{2}$/.test(raw)) return fallback;
+  // Year bound 1000–9999: every 4-digit string otherwise round-trips
+  // (e.g. `0000-01-01`), but WFH dates live in real calendar years — the
+  // board and detail pages never show year 999 or earlier.
+  if (raw === null || !/^[1-9]\d{3}-\d{2}-\d{2}$/.test(raw)) return fallback;
   const [y, m, d] = raw.split("-").map(Number) as [number, number, number];
   const parsed = new Date(y, m - 1, d);
   return parsed.getFullYear() === y && parsed.getMonth() === m - 1 && parsed.getDate() === d

@@ -8,7 +8,7 @@ use App\Domains\Wfh\Models\WfhAttendance;
 use App\Domains\Wfh\Models\WfhReport;
 use App\Domains\Wfh\Models\WfhTeamReport;
 use App\Models\User;
-use App\Support\Constants\WfhSessions;
+use App\Support\Wfh\WfhSessions;
 
 /**
  * "Meja Kerja Hari Ini" — the personal half of the dashboard, available to
