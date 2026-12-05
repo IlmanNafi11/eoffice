@@ -12,6 +12,7 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Laravel\Sanctum\Sanctum;
 use Spatie\Permission\Models\Role;
+use Spatie\Permission\PermissionRegistrar;
 use Tests\TestCase;
 
 class WfhMonitoringTeamDetailTest extends TestCase
@@ -540,6 +541,59 @@ class WfhMonitoringTeamDetailTest extends TestCase
                 || str_contains($entry['query'], 'from `teams`'));
 
         $this->assertCount(1, $teamSelects, 'Exactly one teams SELECT per detail request.');
+    }
+
+    /**
+     * Ship review #53 R1: the FE gate now requires permission AND role, so
+     * a role-holder whose `wfh.monitoring.view` was revoked (a real
+     * scenario — RoleController::updatePermissions) must be denied
+     * server-side too, not only lose the link client-side. A bare `staf`
+     * actor cannot pin this half: the gate under test is the permission,
+     * not the role. The permission is revoked from the ROLE
+     * (RoleController::updatePermissions → syncPermissions) — a
+     * user-level revokePermissionTo is a no-op for role-inherited
+     * permissions.
+     */
+    public function test_role_holder_with_revoked_permission_is_denied(): void
+    {
+        $team = Team::factory()->create();
+        $kepalaTim = User::factory()->create(['team_id' => $team->id]);
+        $kepalaTim->assignRole('kepala_tim');
+        $team->update(['leader_id' => $kepalaTim->id]);
+
+        $role = Role::findByName('kepala_tim');
+        $role->revokePermissionTo('wfh.monitoring.view');
+
+        Sanctum::actingAs($kepalaTim);
+
+        // Their own led team: in scope for the ROLE, denied for the
+        // revoked PERMISSION — the same 403 the FE no longer advertises.
+        $this->getJson("/api/admin/wfh/monitoring/teams/{$team->id}")->assertForbidden();
+        $this->getJson('/api/admin/wfh/monitoring/teams/999999')->assertForbidden();
+
+        // Restore: the Spatie role-permission state outlives
+        // RefreshDatabase (cached tables are shared), so a mutated role
+        // would poison every later test in the suite.
+        $role->givePermissionTo('wfh.monitoring.view');
+        app(PermissionRegistrar::class)->forgetCachedPermissions();
+    }
+
+    /**
+     * Ship review #53 R3: `session-config` must read the configured
+     * setting, not just the default — the attendance form renders from
+     * this response.
+     */
+    public function test_narrowed_session_setting_narrows_session_config(): void
+    {
+        Setting::set('wfh_sessions', ['pagi']);
+
+        $user = User::factory()->create();
+        $user->assignRole('staf');
+        Sanctum::actingAs($user);
+
+        $this->getJson('/api/wfh/session-config')
+            ->assertOk()
+            ->assertJsonPath('data.sessions', ['pagi']);
     }
 
     private function addAttendance(WfhReport $report, string $session): void
