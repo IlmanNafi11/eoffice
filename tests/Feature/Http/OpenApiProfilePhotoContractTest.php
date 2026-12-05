@@ -14,9 +14,9 @@ class OpenApiProfilePhotoContractTest extends TestCase
         return Yaml::parseFile(self::SPEC);
     }
 
-    public function test_spec_version_is_6_18_0(): void
+    public function test_spec_version_is_6_19_0(): void
     {
-        $this->assertSame('6.18.0', $this->spec()['info']['version']);
+        $this->assertSame('6.19.0', $this->spec()['info']['version']);
     }
 
     public function test_update_profile_request_schema_has_no_position(): void

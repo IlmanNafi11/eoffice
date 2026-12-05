@@ -3,6 +3,7 @@
 namespace App\Domains\Wfh\Http\Controllers;
 
 use App\Domains\Wfh\Http\Controllers\Concerns\ResolvesMonitoringScope;
+use App\Domains\Wfh\Http\Resources\MonitoringTeamDetailResource;
 use App\Domains\Wfh\Repositories\WfhRepositoryInterface;
 use App\Support\Http\ApiResponse;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
@@ -51,5 +52,26 @@ class WfhMonitoringController extends Controller
             // Single source of truth: the attention list IS no_report.
             'attention_total' => count($noReport),
         ]);
+    }
+
+    public function showTeam(Request $request, int $team): JsonResponse
+    {
+        $this->authorize('wfh.monitoring.view');
+
+        // One visibility rule for board filter and detail endpoint: the
+        // extracted trait helper answers 403 for unknown and out-of-scope
+        // ids alike (no team-existence oracle, ship review #36).
+        if (($denied = $this->monitoringTeamAccess($request, $team)) !== null) {
+            return $denied;
+        }
+
+        $date = $request->validate(['date' => ['nullable', 'date_format:Y-m-d']])['date']
+            ?? now()->toDateString();
+
+        return ApiResponse::ok(
+            new MonitoringTeamDetailResource(
+                $this->wfhRepository->getTeamMonitoringDetail($team, $date),
+            ),
+        );
     }
 }

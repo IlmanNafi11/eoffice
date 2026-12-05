@@ -222,6 +222,47 @@ class EloquentWfhRepository extends EloquentRepository implements WfhRepositoryI
             ->all();
     }
 
+    /**
+     * Glance-level roster for the per-team monitoring detail page: every
+     * active member of the team, name-ordered, with the ONE report the
+     * team-report PDF would also pick (same `teamMembersWithSelectedReport`
+     * rule — live wins over rejected, drafts never selected), reduced to
+     * a session list and an activity count. No photos, no URLs.
+     *
+     * Access is the caller's job (trait `monitoringTeamAccess`); this runs
+     * only after that check, so the team lookup cannot become an oracle.
+     */
+    public function getTeamMonitoringDetail(int $teamId, string $date): array
+    {
+        $members = collect($this->teamMembersWithSelectedReport($teamId, $date))
+            ->map(fn (array $pair) => [
+                'id' => $pair['member']->id,
+                'name' => $pair['member']->name,
+                'nip' => $pair['member']->nip,
+                'report_status' => $pair['report']?->status,
+                'sessions' => $pair['report']
+                    ? $pair['report']->attendances->pluck('session')->filter()->values()->all()
+                    : [],
+                'activity_count' => $pair['report']?->activities->count() ?? 0,
+            ])
+            ->values()
+            ->all();
+
+        $team = Team::find($teamId);
+
+        return [
+            'team' => [
+                'id' => $team?->id,
+                'name' => $team?->name,
+                // Members ARE the team's active roster (same query), so the
+                // header count can never disagree with the listed rows.
+                'member_count' => count($members),
+            ],
+            'date' => $date,
+            'members' => $members,
+        ];
+    }
+
     public function createReportWithRelations(array $reportData, array $activities, array $attendances = []): WfhReport
     {
         return DB::transaction(function () use ($reportData, $activities, $attendances) {

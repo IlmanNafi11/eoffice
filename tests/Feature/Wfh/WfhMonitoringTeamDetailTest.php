@@ -1,0 +1,199 @@
+<?php
+
+namespace Tests\Feature\Wfh;
+
+use App\Domains\Wfh\Models\WfhReport;
+use App\Models\Field;
+use App\Models\Team;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
+use Laravel\Sanctum\Sanctum;
+use Tests\TestCase;
+
+class WfhMonitoringTeamDetailTest extends TestCase
+{
+    use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->artisan('db:seed', ['--class' => 'RolePermissionSeeder']);
+    }
+
+    protected function tearDown(): void
+    {
+        Carbon::setTestNow();
+        parent::tearDown();
+    }
+
+    public function test_admin_gets_team_member_detail(): void
+    {
+        $team = Team::factory()->create(['name' => 'Tim Aplikasi']);
+        $member = User::factory()->create(['team_id' => $team->id, 'nip' => '198805012020011003']);
+        $other = User::factory()->create(['team_id' => $team->id, 'name' => 'Budi Santoso']);
+
+        $report = WfhReport::factory()->status('approved')->create([
+            'user_id' => $member->id,
+            'report_date' => now()->toDateString(),
+        ]);
+        $this->addAttendance($report, 'pagi');
+        $this->addAttendance($report, 'siang');
+        $report->activities()->create(['activity' => 'Kerja lapangan', 'sort_order' => 0]);
+
+        $admin = User::factory()->create();
+        $admin->assignRole('admin');
+        Sanctum::actingAs($admin);
+
+        $response = $this->getJson("/api/admin/wfh/monitoring/teams/{$team->id}?date=".now()->toDateString())
+            ->assertOk()
+            ->assertJsonPath('success', true);
+
+        $this->assertSame($team->id, $response->json('data.team.id'));
+        $this->assertSame('Tim Aplikasi', $response->json('data.team.name'));
+        $this->assertSame(2, $response->json('data.team.member_count'));
+        $this->assertSame(now()->toDateString(), $response->json('data.date'));
+
+        // Name-ordered: "Budi Santoso" before the factory default name.
+        $members = $response->json('data.members');
+        $this->assertCount(2, $members);
+        $names = array_column($members, 'name');
+        $this->assertSame($names, collect($names)->sort()->values()->all());
+
+        $reportRow = collect($members)->firstWhere('id', $member->id);
+        $this->assertNotNull($reportRow);
+        $this->assertSame($member->nip, $reportRow['nip']);
+        $this->assertSame('approved', $reportRow['report_status']);
+        $this->assertSame(['pagi', 'siang'], $reportRow['sessions']);
+        $this->assertSame(1, $reportRow['activity_count']);
+
+        $emptyRow = collect($members)->firstWhere('id', $other->id);
+        $this->assertSame(null, $emptyRow['report_status']);
+        $this->assertSame([], $emptyRow['sessions']);
+        $this->assertSame(0, $emptyRow['activity_count']);
+    }
+
+    public function test_detail_uses_same_visibility_matrix_as_board(): void
+    {
+        // The detail endpoint must answer exactly like the board (Task 1
+        // matrix in WfhMonitoringTest): same first-led-team rule for kepala
+        // tim, same cross-field 403, same fail-closed answer for a plain
+        // permission holder, and the same uniform 403 for an unknown id.
+        $fieldA = Field::factory()->create(['name' => 'Bidang A']);
+        $teamA1 = Team::factory()->create(['field_id' => $fieldA->id, 'name' => 'Tim A1']);
+        $teamA2 = Team::factory()->create(['field_id' => $fieldA->id, 'name' => 'Tim A2']);
+        $fieldB = Field::factory()->create(['name' => 'Bidang B']);
+        $teamB1 = Team::factory()->create(['field_id' => $fieldB->id, 'name' => 'Tim B1']);
+
+        $kepalaBidang = User::factory()->create(['team_id' => $teamA1->id]);
+        $kepalaBidang->assignRole('kepala_bidang');
+        $fieldA->update(['head_id' => $kepalaBidang->id]);
+
+        $kepalaTim = User::factory()->create(['team_id' => $teamA1->id]);
+        $kepalaTim->assignRole('kepala_tim');
+        $teamA1->update(['leader_id' => $kepalaTim->id]);
+        $teamA2->update(['leader_id' => $kepalaTim->id]);
+
+        $staf = User::factory()->create(['team_id' => $teamA1->id]);
+        $staf->assignRole('staf');
+        $staf->givePermissionTo('wfh.monitoring.view');
+
+        Sanctum::actingAs($kepalaBidang);
+        $this->getJson("/api/admin/wfh/monitoring/teams/{$teamA1->id}")->assertOk();
+        $this->getJson("/api/admin/wfh/monitoring/teams/{$teamB1->id}")->assertForbidden();
+        $this->getJson('/api/admin/wfh/monitoring/teams/999999')->assertForbidden();
+
+        Sanctum::actingAs($kepalaTim);
+        $this->getJson("/api/admin/wfh/monitoring/teams/{$teamA1->id}")->assertOk();
+        $this->getJson("/api/admin/wfh/monitoring/teams/{$teamA2->id}")->assertForbidden();
+        $this->getJson('/api/admin/wfh/monitoring/teams/999999')->assertForbidden();
+
+        Sanctum::actingAs($staf);
+        $this->getJson("/api/admin/wfh/monitoring/teams/{$teamA1->id}")->assertForbidden();
+        $this->getJson('/api/admin/wfh/monitoring/teams/999999')->assertForbidden();
+    }
+
+    public function test_detail_lists_members_of_team_without_any_report(): void
+    {
+        // The "belum lapor" heartland must not dead-end: a team with zero
+        // reports still lists every active member with null report_status.
+        $team = Team::factory()->create();
+        $member = User::factory()->create(['team_id' => $team->id]);
+
+        $admin = User::factory()->create();
+        $admin->assignRole('admin');
+        Sanctum::actingAs($admin);
+
+        $response = $this->getJson("/api/admin/wfh/monitoring/teams/{$team->id}")->assertOk();
+
+        $members = $response->json('data.members');
+        $this->assertCount(1, $members);
+        $this->assertSame($member->id, $members[0]['id']);
+        $this->assertSame($member->name, $members[0]['name']);
+        $this->assertSame(null, $members[0]['report_status']);
+        $this->assertSame([], $members[0]['sessions']);
+        $this->assertSame(0, $members[0]['activity_count']);
+    }
+
+    public function test_detail_ignores_draft_and_prefers_live_over_rejected(): void
+    {
+        $team = Team::factory()->create(['name' => 'Tim Seleksi']);
+        $draftOnly = User::factory()->create(['team_id' => $team->id, 'name' => 'Cici Draft']);
+        $liveWinner = User::factory()->create(['team_id' => $team->id, 'name' => 'Andi Live']);
+
+        // Draft only → not selected (author-private, never surfaces).
+        WfhReport::factory()->status('draft')->create([
+            'user_id' => $draftOnly->id,
+            'report_date' => now()->toDateString(),
+        ]);
+
+        // Rejected first, live later → the live one wins the selection.
+        WfhReport::factory()->status('rejected')->create([
+            'user_id' => $liveWinner->id,
+            'report_date' => now()->toDateString(),
+        ]);
+        WfhReport::factory()->status('pending')->create([
+            'user_id' => $liveWinner->id,
+            'report_date' => now()->toDateString(),
+        ]);
+
+        $admin = User::factory()->create();
+        $admin->assignRole('admin');
+        Sanctum::actingAs($admin);
+
+        $members = collect($this->getJson("/api/admin/wfh/monitoring/teams/{$team->id}")
+            ->assertOk()
+            ->json('data.members'));
+
+        $this->assertSame(null, $members->firstWhere('id', $draftOnly->id)['report_status']);
+        $this->assertSame('pending', $members->firstWhere('id', $liveWinner->id)['report_status']);
+    }
+
+    public function test_detail_rejects_invalid_date(): void
+    {
+        $team = Team::factory()->create();
+        $admin = User::factory()->create();
+        $admin->assignRole('admin');
+        Sanctum::actingAs($admin);
+
+        $this->getJson("/api/admin/wfh/monitoring/teams/{$team->id}?date=not-a-date")
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('date');
+    }
+
+    public function test_unauthenticated_401(): void
+    {
+        $this->getJson('/api/admin/wfh/monitoring/teams/1')->assertStatus(401);
+    }
+
+    private function addAttendance(WfhReport $report, string $session): void
+    {
+        $report->attendances()->create([
+            'user_id' => $report->user_id,
+            'date' => $report->report_date->format('Y-m-d'),
+            'session' => $session,
+            'photo_path' => 'attendances/fake/test.jpg',
+            'check_in_at' => now(),
+        ]);
+    }
+}

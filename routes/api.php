@@ -155,6 +155,11 @@ Route::middleware(['auth:sanctum', 'password.changed'])->group(function () {
 
     Route::get('/admin/wfh/monitoring', [WfhMonitoringController::class, 'index'])
         ->middleware('permission:wfh.monitoring.view');
+    // No route-model binding: the controller takes the raw id and resolves
+    // it through the shared team-access helper so an unknown id answers the
+    // same 403 as an out-of-scope one (no team-existence oracle).
+    Route::get('/admin/wfh/monitoring/teams/{team}', [WfhMonitoringController::class, 'showTeam'])
+        ->middleware('permission:wfh.monitoring.view');
     Route::post('/admin/wfh/remind', [WfhReminderController::class, 'store'])
         ->middleware(['permission:wfh.monitoring.view', 'throttle:wfh-remind']);
 

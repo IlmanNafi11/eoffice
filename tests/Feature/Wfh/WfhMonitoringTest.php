@@ -817,4 +817,59 @@ class WfhMonitoringTest extends TestCase
         $this->assertSame(['Tim A', 'Tim B'], $names);
         $this->assertSame(3, $response->json('data.stats.total_members'), 'Admin + both Tim B members; Tim bidang lain excluded.');
     }
+
+    public function test_explicit_team_visibility_matrix(): void
+    {
+        // Pin the board's explicit-team answers before the scope helper is
+        // extracted (Wfh Monitoring UX plan Task 1): the detail endpoint
+        // must reuse this exact rule, so the matrix is documented here
+        // first and stays green through the refactor.
+        $fieldA = Field::factory()->create(['name' => 'Bidang A']);
+        $teamA1 = Team::factory()->create(['field_id' => $fieldA->id, 'name' => 'Tim A1']);
+        $teamA2 = Team::factory()->create(['field_id' => $fieldA->id, 'name' => 'Tim A2']);
+        $fieldB = Field::factory()->create(['name' => 'Bidang B']);
+        $teamB1 = Team::factory()->create(['field_id' => $fieldB->id, 'name' => 'Tim B1']);
+
+        $admin = User::factory()->create(['team_id' => $teamA1->id]);
+        $admin->assignRole('admin');
+
+        $kepalaBidang = User::factory()->create(['team_id' => $teamA1->id]);
+        $kepalaBidang->assignRole('kepala_bidang');
+        $fieldA->update(['head_id' => $kepalaBidang->id]);
+
+        // Kepala tim leading TWO teams: only the FIRST led team (lowest id)
+        // is in scope; the second answers the same 403 as a cross-field one.
+        $kepalaTim = User::factory()->create(['team_id' => $teamA1->id]);
+        $kepalaTim->assignRole('kepala_tim');
+        $teamA1->update(['leader_id' => $kepalaTim->id]);
+        $teamA2->update(['leader_id' => $kepalaTim->id]);
+
+        // Plain staf holding the permission via direct grant: 403 for every
+        // explicit id (own team included — the no-filter board is theirs).
+        $staf = User::factory()->create(['team_id' => $teamA1->id]);
+        $staf->assignRole('staf');
+        $staf->givePermissionTo('wfh.monitoring.view');
+
+        Sanctum::actingAs($admin);
+        foreach ([$teamA1->id, $teamA2->id, $teamB1->id] as $teamId) {
+            $this->getJson("/api/admin/wfh/monitoring?team_id={$teamId}")->assertOk();
+        }
+        $this->getJson('/api/admin/wfh/monitoring?team_id=999999')->assertOk();
+
+        Sanctum::actingAs($kepalaBidang);
+        $this->getJson("/api/admin/wfh/monitoring?team_id={$teamA1->id}")->assertOk();
+        $this->getJson("/api/admin/wfh/monitoring?team_id={$teamA2->id}")->assertOk();
+        $this->getJson("/api/admin/wfh/monitoring?team_id={$teamB1->id}")->assertForbidden();
+        $this->getJson('/api/admin/wfh/monitoring?team_id=999999')->assertForbidden();
+
+        Sanctum::actingAs($kepalaTim);
+        $this->getJson("/api/admin/wfh/monitoring?team_id={$teamA1->id}")->assertOk();
+        $this->getJson("/api/admin/wfh/monitoring?team_id={$teamA2->id}")->assertForbidden();
+        $this->getJson("/api/admin/wfh/monitoring?team_id={$teamB1->id}")->assertForbidden();
+        $this->getJson('/api/admin/wfh/monitoring?team_id=999999')->assertForbidden();
+
+        Sanctum::actingAs($staf);
+        $this->getJson("/api/admin/wfh/monitoring?team_id={$teamA1->id}")->assertForbidden();
+        $this->getJson('/api/admin/wfh/monitoring?team_id=999999')->assertForbidden();
+    }
 }

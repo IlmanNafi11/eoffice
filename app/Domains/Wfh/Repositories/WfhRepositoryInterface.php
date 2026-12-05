@@ -114,6 +114,23 @@ interface WfhRepositoryInterface extends RepositoryInterface
      */
     public function getMonitoringOverview(string $date, ?int $teamId = null, ?int $fieldId = null): array;
 
+    /**
+     * Glance-level per-team monitoring detail for the detail page: every
+     * active member of the team, name-ordered, with the one non-draft
+     * report the team-report PDF would also pick (live wins over
+     * rejected, newest first), reduced to `report_status`, filled
+     * `sessions` and an `activity_count`. No photos, no URLs. The team
+     * access rule lives with the controller (`ResolvesMonitoringScope::
+     * monitoringTeamAccess`); this runs only after that check passes.
+     *
+     * @return array{
+     *     team: array{id:int|null,name:string|null,member_count:int},
+     *     date: string,
+     *     members: list<array{id:int,name:string,nip:string|null,report_status:string|null,sessions:list<string>,activity_count:int}>
+     * }
+     */
+    public function getTeamMonitoringDetail(int $teamId, string $date): array;
+
     // Per-row helpers
     public function addActivityToReport(WfhReport $report, array $data): WfhReportActivity;
 

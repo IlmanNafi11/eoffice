@@ -188,6 +188,11 @@ class UniqueViolatingWfhRepository implements RepositoryInterface, WfhRepository
         return $this->real->getMonitoringOverview($date, $teamId, $fieldId);
     }
 
+    public function getTeamMonitoringDetail(int $teamId, string $date): array
+    {
+        return $this->real->getTeamMonitoringDetail($teamId, $date);
+    }
+
     public function insertOrIgnoreReminderSends(array $rows): array
     {
         $this->raiseIfConfigured(__FUNCTION__);

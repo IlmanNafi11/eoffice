@@ -1,8 +1,23 @@
 openapi: 3.0.3
 info:
   title: Intern Kominfo API
-  version: 6.18.0
+  version: 6.19.0
   description: |
+    **v6.19.0 — WFH team monitoring detail:**
+    - Added `GET /api/admin/wfh/monitoring/teams/{team}` (operationId
+      `getMonitoringTeamDetail`, permission `wfh.monitoring.view`). Lists
+      every active member of one team for a date with the single report the
+      team-report PDF would also select (live wins over rejected, drafts are
+      never selected), reduced to `report_status`, filled `sessions` and
+      `activity_count` — no photos, no URLs. `date` defaults to today and
+      must be `Y-m-d`.
+    - The team-visibility decision is the board's own rule, extracted into
+      one helper: admin → any id; kepala_bidang → a team inside the field
+      they head; kepala_tim → their first led team only; any other holder of
+      `wfh.monitoring.view` → 403 for every explicit id. An unknown team id
+      answers the same 403 as an out-of-scope one (no existence oracle).
+    - New schemas `MonitoringTeamDetail` and `MonitoringTeamMember`.
+
     **v6.18.0 — profile jabatan admin-only + signature delete (ship review #40 closeout):**
     - `PUT /api/profile` no longer accepts `position` (jabatan). The field is
       now admin-only (`PUT /api/admin/users/{user}`); a request that carries
@@ -1931,6 +1946,129 @@ components:
               count: 2
           trend_delta: 25.0
           attention_total: 1
+    MonitoringTeamMember:
+      type: object
+      description: Glance-level row for one active team member on the detail page.
+      required: [id, name, nip, report_status, sessions, activity_count]
+      properties:
+        id:
+          type: integer
+          example: 7
+        name:
+          type: string
+          example: Ahmad Wijaya
+        nip:
+          type: string
+          nullable: true
+          description: Null when the member has no NIP on file.
+          example: "199207102022011005"
+        report_status:
+          type: string
+          nullable: true
+          description: |
+            Status of the single non-draft report the team-report PDF would
+            also select for the date (live wins over rejected). Null means
+            the member has no report for the date — the "belum lapor" state.
+          enum: [pending, approved, rejected, null]
+          example: approved
+        sessions:
+          type: array
+          description: Filled session names from that report's attendances; empty when there is no report.
+          items:
+            type: string
+          example: [pagi, siang]
+        activity_count:
+          type: integer
+          description: Number of activities on that report; 0 when there is no report.
+          example: 1
+      example:
+        id: 7
+        name: Ahmad Wijaya
+        nip: "199207102022011005"
+        report_status: approved
+        sessions: [pagi, siang]
+        activity_count: 1
+    MonitoringTeamDetail:
+      type: object
+      required: [team, date, members]
+      properties:
+        team:
+          type: object
+          required: [id, name, member_count]
+          properties:
+            id:
+              type: integer
+              example: 3
+            name:
+              type: string
+              example: Tim Aplikasi
+            member_count:
+              type: integer
+              description: Active members of the team — always equal to the length of `members`.
+              example: 2
+        date:
+          type: string
+          format: date
+          example: "2026-12-05"
+        members:
+          type: array
+          description: Active members, name-ordered.
+          items:
+            $ref: "#/components/schemas/MonitoringTeamMember"
+      example:
+        team:
+          id: 3
+          name: Tim Aplikasi
+          member_count: 2
+        date: "2026-12-05"
+        members:
+          - id: 7
+            name: Ahmad Wijaya
+            nip: "199207102022011005"
+            report_status: approved
+            sessions: [pagi, siang]
+            activity_count: 1
+          - id: 8
+            name: Budi Santoso
+            nip: null
+            report_status: null
+            sessions: []
+            activity_count: 0
+    MonitoringTeamDetailResponse:
+      type: object
+      required: [success, data]
+      properties:
+        success:
+          type: boolean
+          example: true
+        data:
+          $ref: "#/components/schemas/MonitoringTeamDetail"
+        message:
+          type: string
+          nullable: true
+          example: null
+      example:
+        success: true
+        data:
+          team:
+            id: 3
+            name: Tim Aplikasi
+            member_count: 2
+          date: "2026-12-05"
+          members:
+            - id: 7
+              name: Ahmad Wijaya
+              nip: "199207102022011005"
+              report_status: approved
+              sessions: [pagi, siang]
+              activity_count: 1
+            - id: 8
+              name: Budi Santoso
+              nip: null
+              report_status: null
+              sessions: []
+              activity_count: 0
+        message: null
     # ── Change Package ─────────────────────────────────────────────
     # ── Change Types (reference data) ──────────────────────────────
     ChangeType:
@@ -6531,6 +6669,74 @@ paths:
               example:
                 success: false
                 message: This action is unauthorized.
+  /api/admin/wfh/monitoring/teams/{team}:
+    get:
+      tags: [WFH Monitoring]
+      summary: Per-team WFH monitoring detail for one date (since v6.19.0)
+      operationId: getMonitoringTeamDetail
+      security:
+        - bearerAuth: []
+      description: |
+        Lists every active member of the given team with the ONE report the
+        team-report PDF would also select for that date (live wins over
+        rejected; drafts are author-private and never selected), reduced to
+        `report_status`, the filled session names and an activity count.
+        No photos, no URLs. Requires `wfh.monitoring.view`.
+
+        Team visibility is the same rule the board's explicit `team_id`
+        filter uses: admin → any team; kepala_bidang → any team inside the
+        field they head; kepala_tim → their first led team only; any other
+        actor → 403. An unknown team id answers the same 403 as an
+        out-of-scope one (no team-existence oracle).
+      parameters:
+        - name: team
+          in: path
+          required: true
+          schema:
+            type: integer
+            example: 3
+        - name: date
+          in: query
+          required: false
+          description: Defaults to today when omitted.
+          schema:
+            type: string
+            format: date
+            example: "2026-12-05"
+      responses:
+        "200":
+          description: Team detail for the date
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MonitoringTeamDetailResponse"
+        "401":
+          description: Unauthenticated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                message: Unauthenticated.
+        "403":
+          description: Missing permission wfh.monitoring.view, or the team is outside the actor's scope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                message: Tim tidak berada dalam cakupan monitoring Anda.
+        "422":
+          description: Malformed date
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                message: Data yang diberikan tidak valid.
   /api/admin/wfh/remind:
     post:
       tags: [WFH Monitoring]

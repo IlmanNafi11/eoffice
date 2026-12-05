@@ -82,18 +82,8 @@ trait ResolvesMonitoringScope
                 // closed: any other actor holding wfh.monitoring.view gets
                 // 403 for EVERY explicit id, own team included — the
                 // own-team board is the no-filter branch below.
-                $team = Team::find($teamId);
-                $allowed = $team !== null
-                    && $actorFieldId !== null
-                    && $team->field_id === $actorFieldId
-                    && match (true) {
-                        $user->hasRole(Roles::KEPALA_BIDANG) => true,
-                        $user->hasRole(Roles::KEPALA_TIM) => (int) $user->ledTeams()->orderBy('id')->value('id') === $teamId,
-                        default => false,
-                    };
-
-                if (! $allowed) {
-                    return ApiResponse::fail('Tim tidak berada dalam cakupan monitoring Anda.', 403);
+                if (($resp = $this->monitoringTeamAccess($request, $teamId)) !== null) {
+                    return $resp;
                 }
             } elseif (FieldLeadership::isHeadOf($user, $actorFieldId)) {
                 // Field head without explicit team_id → entire field
@@ -107,5 +97,42 @@ trait ResolvesMonitoringScope
         }
 
         return [$date, $teamId, $fieldId];
+    }
+
+    /**
+     * May the actor behind $request open $teamId explicitly?
+     *
+     * One rule for the board's `team_id` filter and the per-team detail
+     * endpoint: admin → any id; kepala_bidang → a team inside the field
+     * they head; kepala_tim → their first led team only
+     * (`orderBy('id')`, the same resolution DashboardScope/remind use);
+     * every other `wfh.monitoring.view` holder → 403 for every explicit id,
+     * own team included (the own-team board is the no-filter branch).
+     *
+     * Returns null when allowed, the 403 response otherwise. An unknown
+     * team id answers this same 403 — deliberately no `exists` rule and no
+     * route-model binding, so the endpoint is not a team-existence oracle
+     * (ship review #36). Validation stays with the caller.
+     */
+    private function monitoringTeamAccess(Request $request, int $teamId): ?JsonResponse
+    {
+        $user = $request->user();
+
+        if ($user->hasRole(Roles::ADMIN)) {
+            return null;
+        }
+
+        $actorFieldId = FieldLeadership::ledFieldId($user);
+        $team = Team::find($teamId);
+        $allowed = $team !== null
+            && $actorFieldId !== null
+            && $team->field_id === $actorFieldId
+            && match (true) {
+                $user->hasRole(Roles::KEPALA_BIDANG) => true,
+                $user->hasRole(Roles::KEPALA_TIM) => (int) $user->ledTeams()->orderBy('id')->value('id') === $teamId,
+                default => false,
+            };
+
+        return $allowed ? null : ApiResponse::fail('Tim tidak berada dalam cakupan monitoring Anda.', 403);
     }
 }
