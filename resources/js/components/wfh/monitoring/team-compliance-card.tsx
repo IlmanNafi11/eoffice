@@ -2,10 +2,15 @@
  * Kartu kepatuhan per tim papan monitoring WFH (Task 8, plan
  * wfh-monitoring-dashboard): header nama tim + "N anggota" + tombol
  * "Unduh PDF" (gated `wfh.report.export_pdf`), progress bar 2 segmen
- * (Sudah lapor / Belum lapor, warna `--chart-*`), footer dua stat saja.
+ * (Sudah lapor / Belum lapor, warna `--chart-*`), lalu footer satu baris:
+ * grup dua stat di kiri dan link "Lihat detail" ke halaman detail tim
+ * untuk tanggal board (Task 5, plan wfh-monitoring-ux).
  * Kepatuhan = laporan tersubmit; absensi informasional sehingga segmen atau
  * label "Tidak absen" tidak pernah muncul di sini.
  */
+import { Link } from "react-router-dom";
+import { ChevronRight } from "lucide-react";
+
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { PdfDownloadButton } from "@/components/wfh/pdf-download";
 import { pdfErrorMessage } from "@/lib/pdf-error-message";
@@ -60,9 +65,37 @@ function TeamComplianceCard({ team, date, canExportPdf }: TeamComplianceCardProp
             }}
           />
         </div>
-        <div className="flex items-center justify-between text-sm">
-          <span className="text-muted-foreground">{team.submitted} Sudah lapor</span>
-          <span className="text-muted-foreground">{team.not_submitted} Belum lapor</span>
+        <div className="flex items-center justify-between gap-2 text-sm">
+          <div className="flex items-center gap-4">
+            <span data-testid="team-stat-submitted" className="text-muted-foreground">
+              <span
+                data-testid="team-stat-submitted-count"
+                className="font-semibold"
+                style={{ color: "var(--chart-1)" }}
+              >
+                {team.submitted}
+              </span>{" "}
+              Sudah lapor
+            </span>
+            <span data-testid="team-stat-not-submitted" className="text-muted-foreground">
+              <span
+                data-testid="team-stat-not-submitted-count"
+                className="font-semibold"
+                style={{ color: "var(--chart-2)" }}
+              >
+                {team.not_submitted}
+              </span>{" "}
+              Belum lapor
+            </span>
+          </div>
+          <Link
+            data-testid={`team-detail-${team.id}`}
+            to={`/monitoring/teams/${team.id}?date=${date}`}
+            className="flex shrink-0 items-center gap-0.5 text-sm font-medium text-primary hover:underline"
+          >
+            Lihat detail
+            <ChevronRight aria-hidden="true" className="size-4" />
+          </Link>
         </div>
       </CardContent>
     </Card>

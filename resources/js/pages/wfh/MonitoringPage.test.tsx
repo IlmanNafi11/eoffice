@@ -306,8 +306,8 @@ describe("MonitoringPage — tab & papan harian", () => {
     const card = await screen.findByTestId("team-compliance-3");
     expect(within(card).getByText("Tim Aplikasi")).toBeTruthy();
     expect(within(card).getByText("2 anggota")).toBeTruthy();
-    expect(within(card).getByText("1 Sudah lapor")).toBeTruthy();
-    expect(within(card).getByText("1 Belum lapor")).toBeTruthy();
+    expect(within(card).getByTestId("team-stat-submitted").textContent).toBe("1 Sudah lapor");
+    expect(within(card).getByTestId("team-stat-not-submitted").textContent).toBe("1 Belum lapor");
 
     // User tanpa tim tidak mendapat kartu sintetis (baris "Tanpa Tim" di
     // kartu Perlu Perhatian boleh ada).
