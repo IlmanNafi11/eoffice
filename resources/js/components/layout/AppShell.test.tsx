@@ -446,3 +446,26 @@ describe("AppShell — Header logout spinner (T7b)", () => {
     });
   });
 });
+
+describe("AppShell — header pinned, hanya konten yang scroll", () => {
+  it("scroll container tunggal: SidebarInset ber-tinggi viewport, header di luar konten yang scroll", () => {
+    renderShell(userWith(["staf"], STAF_PERMISSIONS));
+
+    // SidebarInset sendiri me-render <main>; konten halaman adalah <main> kedua.
+    const inset = document.querySelector<HTMLElement>('[data-slot="sidebar-inset"]');
+    const header = screen.getByRole("banner");
+    const content = screen.getByText("halaman outlet").closest("main");
+
+    expect(inset).toBeTruthy();
+    expect(content).toBeTruthy();
+    expect(content).not.toBe(inset);
+    expect(content!.parentElement).toBe(inset);
+    expect(inset!.className).toContain("h-svh");
+    expect(inset!.className).toContain("overflow-hidden");
+    expect(content!.className).toContain("flex-1");
+    expect(content!.className).toContain("overflow-y-auto");
+    // Header tidak berada di dalam scroll container — ia sibling konten.
+    expect(content!.contains(header)).toBe(false);
+    expect(header.parentElement?.className).toContain("shrink-0");
+  });
+});

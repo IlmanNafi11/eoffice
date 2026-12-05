@@ -14,9 +14,11 @@ export function AppShell() {
   return (
     <SidebarProvider>
       <Sidebar />
-      <SidebarInset>
-        <Header />
-        <main className="flex-1 p-4 md:p-6">
+      <SidebarInset className="flex h-svh flex-col overflow-hidden">
+        <div className="shrink-0">
+          <Header />
+        </div>
+        <main className="flex-1 overflow-y-auto p-4 md:p-6">
           <Suspense fallback={null}>
             <Outlet />
           </Suspense>
