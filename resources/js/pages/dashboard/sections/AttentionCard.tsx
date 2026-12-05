@@ -9,10 +9,10 @@
  *   kalimat (bukan daftar kosong menyesatkan).
  * - Tiap baris dua baris: nama · tim di atas, "x/y hari" sebagai meta di
  *   bawah — mengikuti frame Pencil, dan tetap terbaca saat kolom sempit.
- * - Karakter Raka adalah item flex in-flow (118px) yang duduk di dasar
- *   konten kartu (`items-end` + `-mb-7`): bagian bawahnya terpotong rapi
- *   oleh padding/border kartu, tanpa keluar dari sisi kanan. Bukan
- *   absolute — tidak ada overflow ke luar kartu.
+ * - Karakter Raka adalah item flex in-flow setinggi 118px (`self-end`)
+ *   yang duduk di dasar konten kartu: bagian bawahnya sejajar dengan
+ *   padding kartu, bukan digeser negatif. Bukan absolute — tidak ada
+ *   overflow ke luar kartu.
  *   Murni dekoratif (`aria-hidden`), disembunyikan di layar sempit.
  */
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";

@@ -18,6 +18,11 @@
  *   pembilang + penyebut ("3 dari 12 belum absen"), bukan persen telanjang.
  * - Badge status laporan memakai `WfhStatusBadge` — satu peta label + warna
  *   (draft=muted, pending=warning, approved=success, rejected=error).
+ * - Geometri karakter hero: gambar `h-[224px]` (aset nadia 254×340 → lebar
+ *   ter-render ±167px) melayang absolut di kanan-bawah; konten kartu
+ *   menyisihkan `sm:max-w-[calc(100%-180px)]` — 13px slack. Naikkan tinggi
+ *   karakter dan sesuaikan reservasi ini bersamaan, agar teks tidak pernah
+ *   berada di bawah gambar (ship review #50, cek geometri).
  */
 import { CalendarCheck2, FileText, Users } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";

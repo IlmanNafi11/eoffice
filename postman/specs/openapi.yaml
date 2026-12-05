@@ -6688,9 +6688,10 @@ paths:
         field they head; kepala_tim → their first led team only; any other
         actor → 403. An unknown team id answers the same 403 as an
         out-of-scope one (no team-existence oracle). The route constrains
-        `{team}` to digits (global `Route::pattern('team', '[0-9]+')`),
-        so a non-numeric id answers the framework's 404 and never reaches
-        the controller's `int` parameter.
+        `{team}` to 1-10 digits (global
+        `Route::pattern('team', '[0-9]{1,10}')`), so a non-numeric id or an
+        id too long for the controller's `int` parameter answers the
+        framework's 404 and never reaches the controller.
       parameters:
         - name: team
           in: path
@@ -6740,6 +6741,15 @@ paths:
               example:
                 success: false
                 message: Data yang diberikan tidak valid.
+        "404":
+          description: The {team} path segment is not numeric (route pattern)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                message: Not Found.
   /api/admin/wfh/remind:
     post:
       tags: [WFH Monitoring]

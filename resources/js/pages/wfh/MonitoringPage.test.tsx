@@ -24,7 +24,7 @@
  * pdf-download.test.tsx (dipakai jalur unduh PDF tim).
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import { ApiError } from "@/api/client";
 import { userEvent, pickDate, pickSelect } from "@/test/portal";
 import type { Mock } from "vitest";
@@ -140,6 +140,24 @@ const userViewOnly = {
   id: 9,
   name: "Pengamat Only",
   roles: ["kepala_bidang"],
+  permissions: ["wfh.monitoring.view"],
+};
+
+/** Kepala tim sintetik: pemegang monitoring.view TANPA export_pdf. */
+const userKepalaTim = {
+  ...userAdmin,
+  id: 10,
+  name: "Kepala Tim Utama",
+  roles: ["kepala_tim"],
+  permissions: ["wfh.monitoring.view"],
+};
+
+/** Staf pemegang monitoring.view — backend menolak detail tim untuk SEMUA id eksplisit. */
+const userStafViewer = {
+  ...userAdmin,
+  id: 11,
+  name: "Staf Pengamat",
+  roles: ["staf"],
   permissions: ["wfh.monitoring.view"],
 };
 
@@ -490,6 +508,42 @@ describe("MonitoringPage — ekspor PDF tim", () => {
     await userEvent.click(within(card).getByRole("button", { name: /unduh pdf/i }));
 
     expect(await within(card).findByText(/penandatangan belum atur tanda tangan/i)).toBeTruthy();
+  });
+});
+
+describe("MonitoringPage — tautan detail tim (gate per role)", () => {
+  /**
+   * Ship review #50 B1: gate lama hanya kepala bidang/kepala tim, sehingga
+   * admin — yang backend izinkan membuka SETIAP tim — kehilangan tautan.
+   * Wiring halaman→kartu juga belum pernah diuji: regresi di predikat
+   * halaman lolos hijau meski test kartu tetap lulus.
+   */
+  it("admin melihat tautan detail tim untuk SETIAP kartu", async () => {
+    renderPageAs(userAdmin);
+    await screen.findByTestId("team-compliance-3");
+
+    expect(screen.getByTestId("team-detail-3").getAttribute("href")).toBe(
+      `/monitoring/teams/3?date=${todayLocal()}`,
+    );
+  });
+
+  it("kepala bidang dan kepala tim melihat tautan detail tim", async () => {
+    renderPageAs(userViewOnly);
+    await screen.findByTestId("team-compliance-3");
+    expect(screen.getByTestId("team-detail-3")).toBeTruthy();
+
+    cleanup();
+    renderPageAs(userKepalaTim);
+    await screen.findByTestId("team-compliance-3");
+    expect(screen.getByTestId("team-detail-3")).toBeTruthy();
+  });
+
+  it("staf pemegang monitoring.view tidak melihat tautan yang selalu 403", async () => {
+    renderPageAs(userStafViewer);
+    const card = await screen.findByTestId("team-compliance-3");
+
+    expect(screen.queryByTestId("team-detail-3")).toBeNull();
+    expect(within(card).queryByText("Lihat detail")).toBeNull();
   });
 });
 

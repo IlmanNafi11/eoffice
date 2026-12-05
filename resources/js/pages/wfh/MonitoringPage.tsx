@@ -83,7 +83,7 @@ import type {
   WfhReport,
   WfhSession,
 } from "@/api/types";
-import { can, hasRole } from "@/lib/permissions";
+import { can, canViewTeamDetail } from "@/lib/permissions";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import { selectUser } from "@/store/authSlice";
 import { WFH_REPORT_STATUSES } from "@/lib/wfh-report-statuses";
@@ -128,9 +128,11 @@ export function MonitoringPage() {
 
   // ── Papan Harian ──────────────────────────────────────────────────
   const canExportPdf = can(user, "wfh.report.export_pdf");
-  // Detail tim dibatasi kepala bidang/kepala tim (ship review #49 B5);
-  // backend menegakkan 403 untuk aktor lain pada endpoint detail.
-  const canViewTeamDetail = hasRole(user, "kepala_bidang") || hasRole(user, "kepala_tim");
+  // Detail tim: satu predikat bersama dengan helper kapabilitas (admin,
+  // kepala bidang, kepala tim) — cermin `monitoringTeamAccess` backend yang
+  // menegakkan 403 untuk aktor lain. Gate lokal hanya menyembunyikan tautan
+  // yang pasti 403 (ship review #49 B5; admin sempat ikut terblokir #50 B1).
+  const showTeamDetailLink = canViewTeamDetail(user);
   const [attentionOpen, setAttentionOpen] = useState(false);
 
   // ── Laporan Terbaru (state lokal, terpisah dari slice list tab laporan) ──
@@ -569,7 +571,7 @@ export function MonitoringPage() {
                       team={team}
                       date={boardDate}
                       canExportPdf={canExportPdf}
-                      canViewDetail={canViewTeamDetail}
+                      canViewDetail={showTeamDetailLink}
                     />
                   ))}
                 </div>

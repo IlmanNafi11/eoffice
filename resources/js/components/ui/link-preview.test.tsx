@@ -12,7 +12,7 @@
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, render, screen } from "@testing-library/react";
-import { LinkPreview } from "./link-preview";
+import { isPreviewableUrl, LinkPreview } from "./link-preview";
 
 afterEach(cleanup);
 

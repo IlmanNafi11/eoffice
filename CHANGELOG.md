@@ -61,6 +61,42 @@ Rilis internal dibatasi oleh modul; lihat `SPEC-*.md` untuk kontrak tiap modul.
 - Gate: `tsc --noEmit` bersih, Vitest 1116/1116 lulus, `vite build` sukses;
   verifikasi browser: dashboard staf/kepala bidang dan popup pratinjau link.
 
+### Fixed (full-stack, 2026-12-05 — closeout ship review #50)
+- Route `{team}` kini dibatasi 1-10 digit
+  (`Route::pattern('team', '[0-9]{1,10}')`): segmen 20 digit yang tadinya
+  lolos router lalu meledak sebagai TypeError 500 di parameter `int $team`
+  kini menjawab 404 sebagai id malform. OpenAPI dan contract test
+  (`OpenApiMonitoringTeamDetailContractTest`) menyebarkan kontraknya:
+  404 malform vs 403 out-of-scope, plus precedence 403 > 422 dipin test
+  (`test_403_precedes_date_validation`) dan penolakan tanggal kalender
+  mustahil (`2026-02-30` → 422) dipin agar refactor validasi tak
+  menghidupkan kembali rollover.
+- `LinkPreview` hanya mengirim http(s) ke Microlink: skema lain
+  (`javascript:`, `data:`, `mailto:`, `ftp:`) dirender anchor polos tanpa
+  kartu pratinjau, sehingga URL bukti berbahaya tidak pernah diteruskan ke
+  layanan pihak ketiga saat hover (SecAudit50). React sendiri memblok
+  eksekusi `javascript:` dari atribut `href`, tapi guard ini mencegah
+  kebocoran URL ke Microlink.
+- `TeamMonitoringDetailPage` memakai `resolveUrlDate()` langsung tanpa
+  wrapper `resolveDate` sekali-lulus; test baru pin cabang `teamId`
+  non-numerik ("ID tim tidak valid." tanpa fetch) dan label sesi tak
+  dikenal yang dilewatkan apa adanya.
+- Docblock `AttentionCard` diselaraskan dengan implementasi (`self-end`,
+  bukan `-mb-7`); kontrak geometri karakter hero `TodayCards`
+  (karakter 224px ≈ 167px lebar, reservasi konten 180px) didokumentasikan
+  agar perubahan tinggi karakter dan reservasi tetap berpasangan.
+- Keputusan triage Microlink (diterima): URL bukti dikirim ke
+  `api.microlink.io` hanya setelah interaksi hover/fokus — bukan saat
+  mount — dan kini hanya untuk http(s); host dipin CSP
+  (`test_csp_allows_the_microlink_preview_image_host`). Risiko tersisa:
+  pratinjau membebankan render pihak ketiga; diterima karena hanya
+  terjadi atas niat pengguna.
+- Triage advisory `ws` GHSA-37g9-w4hg-h9qr (DoS memori, high): paket
+  hanya dependensi dev (jsdom → ws 8.22.0, `dev: true`), tidak ada di
+  tree produksi. Upgrade lock ke ≥8.22.2 tertahan karena registry npm
+  tidak terjangkau dari workstation saat closeout ini; dijalankan saat
+  jaringan pulih (`npm update ws` cukup — jsdom menerima `^8.18.0`).
+
 ### Fixed (full-stack, 2026-12-05 — closeout ship review #49)
 - Detail tim WFH tidak lagi merender baris tim/tanggal lama saat fetch
   query baru GAGAL: guard basi di `TeamMonitoringDetailPage` kini

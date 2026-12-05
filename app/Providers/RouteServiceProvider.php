@@ -59,11 +59,16 @@ class RouteServiceProvider extends ServiceProvider
         // Bound route params are numeric keys. Constrain them at the router so a
         // non-numeric segment misses the route (404) instead of reaching the
         // database and raising a QueryException (500).
+        //
+        // `{team}` is bounded to 10 digits (ship review #50): `[0-9]+` admitted a
+        // 20-digit segment, which overflowed the controller's `int $team`
+        // parameter and answered 500. No team id approaches 10 digits, so
+        // anything longer is a malformed id and belongs with the 404s.
         Route::pattern('user', '[0-9]+');
         Route::pattern('report', '[0-9]+');
         Route::pattern('role', '[0-9]+');
         Route::pattern('id', '[0-9]+');
-        Route::pattern('team', '[0-9]+');
+        Route::pattern('team', '[0-9]{1,10}');
         Route::pattern('activity', '[0-9]+');
         Route::pattern('attendance', '[0-9]+');
         Route::pattern('attachment', '[0-9]+');

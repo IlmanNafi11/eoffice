@@ -259,6 +259,59 @@ class WfhMonitoringTeamDetailTest extends TestCase
         $this->getJson('/api/admin/wfh/monitoring/teams/not-a-number')->assertNotFound();
     }
 
+    /**
+     * Ship review #50 B7 (overflow): the route pattern `[0-9]+` is
+     * unbounded, so a 20-digit segment passes the router but overflows the
+     * controller's `int $team` parameter → 500 TypeError. Bound the pattern
+     * at 10 digits (64-bit int range) and pin the 404 for anything longer.
+     */
+    public function test_overflowing_team_id_answers_404_not_500(): void
+    {
+        $admin = User::factory()->create();
+        $admin->assignRole('admin');
+        Sanctum::actingAs($admin);
+
+        $this->getJson('/api/admin/wfh/monitoring/teams/99999999999999999999')
+            ->assertNotFound();
+    }
+
+    /**
+     * The calendar validation contract (verified empirically, ship #50):
+     * Laravel's `date_format:Y-m-d` already rejects impossible calendar
+     * dates — `2026-02-30` is invalid because strtotime() normalizes it to
+     * a March date that does not match the requested format. Pin it so a
+     * future refactor to `date` or regex cannot silently reintroduce the
+     * rollover acceptance.
+     */
+    public function test_detail_rejects_calendar_impossible_date(): void
+    {
+        $team = Team::factory()->create();
+        $admin = User::factory()->create();
+        $admin->assignRole('admin');
+        Sanctum::actingAs($admin);
+
+        $this->getJson("/api/admin/wfh/monitoring/teams/{$team->id}?date=2026-02-30")
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('date');
+    }
+
+    /**
+     * Error-contract precedence: access (403) must win over validation
+     * (422) — an out-of-scope caller probing with a malformed date learns
+     * only "unauthorized", not that the request reached the validator.
+     * `monitoringTeamAccess()` runs before `validate()` in showTeam(); pin
+     * the ordering so a refactor cannot swap them.
+     */
+    public function test_403_precedes_date_validation(): void
+    {
+        $staff = User::factory()->create();
+        $staff->assignRole('staf');
+        Sanctum::actingAs($staff);
+
+        $this->getJson('/api/admin/wfh/monitoring/teams/1?date=not-a-date')
+            ->assertStatus(403);
+    }
+
     private function addAttendance(WfhReport $report, string $session): void
     {
         $report->attendances()->create([

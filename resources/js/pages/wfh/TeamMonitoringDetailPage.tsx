@@ -38,11 +38,6 @@ import {
   selectWfhMonitoringTeamDetail,
 } from "@/store/wfhMonitoringSlice";
 
-/** `?date=` valid kalender dipakai apa adanya; selain itu hari ini. */
-function resolveDate(raw: string | null): string {
-  return resolveUrlDate(raw);
-}
-
 /** Tanda pisah untuk nilai yang tidak ada (NIP sesi kosong). */
 const DASH = "–";
 
@@ -91,7 +86,7 @@ export function TeamMonitoringDetailPage() {
   const [searchParams] = useSearchParams();
   // Tanggal efektif: URL bila valid, selain itu hari ini. Dibaca sekali —
   // halaman tidak punya navigasi tanggal sendiri (design §7).
-  const date = resolveDate(searchParams.get("date"));
+  const date = resolveUrlDate(searchParams.get("date"));
 
   const detail = useAppSelector(selectWfhMonitoringTeamDetail);
 

@@ -301,3 +301,32 @@ describe("TeamMonitoringDetailPage — stale data lintas tim/tanggal", () => {
   });
 });
 
+describe("TeamMonitoringDetailPage — route & label contracts", () => {
+  /**
+   * Ship review #50: route `:teamId` tidak dibatasi digit di FE (SPA path),
+   * jadi segmen non-numerik harus ditangkap komponen — tanpa fetch, tanpa
+   * crash, sebagai pesan domain di role="alert".
+   */
+  it("teamId non-numerik → 'ID tim tidak valid.' tanpa fetch", async () => {
+    renderPage("/monitoring/teams/abc?date=2026-12-01");
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toBe("ID tim tidak valid.");
+    expect(mockedDetail).not.toHaveBeenCalled();
+    expect(screen.queryByTestId("team-detail-table")).toBeNull();
+  });
+
+  /** Ship review #50: label sesi tak dikenal dilewatkan apa adanya. */
+  it("sesi tak dikenal dirender apa adanya, bukan kosong", async () => {
+    mockedDetail.mockResolvedValueOnce({
+      ...detail,
+      members: [
+        { id: 13, name: "Citra Dewi", nip: "123", report_status: "pending", sessions: ["malam" as never], activity_count: 1 },
+      ],
+    });
+    renderPage();
+
+    expect(await screen.findByText("malam")).toBeTruthy();
+  });
+});
+

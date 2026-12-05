@@ -33,6 +33,15 @@ const PREVIEW_WIDTH = 240;
 const PREVIEW_HEIGHT = 135;
 
 /**
+ * Hanya http(s) yang boleh dipantau Microlink. Skema lain (`javascript:`,
+ * `data:`, mailto:, …) bukan bukti kegiatan yang sah dan tidak boleh
+ * dikirim ke layanan pihak ketiga (ship review #50 SecAudit50).
+ */
+export function isPreviewableUrl(href: string): boolean {
+  return /^https?:\/\//i.test(href);
+}
+
+/**
  * URL screenshot Microlink. Parameter sama dengan `buildPreviewSrc` animate-ui
  * (3x viewport untuk layar retina) supaya hasil visual tetap identik.
  */
@@ -54,6 +63,20 @@ function buildPreviewSrc(href: string): string {
 
 export function LinkPreview({ href, label, className }: LinkPreviewProps) {
   const triggerRef = useRef<HTMLAnchorElement>(null);
+  const linkClassName = cn(
+    "inline-block max-w-full truncate text-xs text-primary underline underline-offset-4 hover:text-primary/80",
+    className,
+  );
+
+  // Skema non-HTTP tetap tautan yang bisa diklik, tapi tanpa kartu
+  // pratinjau: hanya http(s) yang boleh dikirim ke Microlink.
+  if (!isPreviewableUrl(href)) {
+    return (
+      <a href={href} target="_blank" rel="noopener noreferrer" className={linkClassName}>
+        {label ?? href}
+      </a>
+    );
+  }
 
   return (
     <PreviewCard.Root>
@@ -62,10 +85,7 @@ export function LinkPreview({ href, label, className }: LinkPreviewProps) {
         href={href}
         target="_blank"
         rel="noopener noreferrer"
-        className={cn(
-          "inline-block max-w-full truncate text-xs text-primary underline underline-offset-4 hover:text-primary/80",
-          className,
-        )}
+        className={linkClassName}
       >
         {label ?? href}
       </PreviewCard.Trigger>
