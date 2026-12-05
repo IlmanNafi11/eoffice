@@ -156,16 +156,30 @@ function todayLocal(): string {
 /** Probe lokasi: merekam location.state rute detail untuk asersi. */
 let detailLocationState: unknown = null;
 
+/** Probe query string halaman monitoring (kontrak `?date=`): dirender ke DOM
+ *  agar asersi memakai lokasi router sungguhan, bukan `window.location`. */
+function SearchProbe(): React.JSX.Element {
+  return <span data-testid="location-search">{useLocation().search}</span>;
+}
+
 /** renderPage dengan user khusus (default: admin pemegang 2 permission). */
-function renderPageAs(user: typeof userAdmin = userAdmin) {
+function renderPageAs(user: typeof userAdmin = userAdmin, entry = "/monitoring") {
   const store = makeStore();
   store.dispatch(setUser(user));
 
   render(
     <Provider store={store}>
-      <MemoryRouter initialEntries={["/monitoring"]}>
+      <MemoryRouter initialEntries={[entry]}>
         <Routes>
-          <Route path="/monitoring" element={<MonitoringPage />} />
+          <Route
+            path="/monitoring"
+            element={
+              <>
+                <MonitoringPage />
+                <SearchProbe />
+              </>
+            }
+          />
           <Route path="/wfh/:reportId" element={<DetailStateProbe />} />
         </Routes>
       </MemoryRouter>
@@ -174,6 +188,7 @@ function renderPageAs(user: typeof userAdmin = userAdmin) {
 
   return store;
 }
+
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -387,6 +402,49 @@ describe("MonitoringPage — tab & papan harian", () => {
         page: 1,
       });
     });
+  });
+});
+
+/** `?date=` pada URL: mount menghidrasi papan dari query, ganti tanggal
+ *  menulis ulang query (replace) — keputusan owner di design doc 2026-12-05. */
+describe("MonitoringPage — tanggal papan di URL", () => {
+  it("mount dengan ?date= valid → fetch board memakai tanggal itu", async () => {
+    renderPageAs(userAdmin, "/monitoring?date=2026-12-01");
+
+    await waitFor(() => {
+      expect(mockedBoard).toHaveBeenCalledTimes(1);
+    });
+    expect(mockedBoard).toHaveBeenCalledWith({ date: "2026-12-01" });
+    // Sumber kebenaran tetap Redux: "Laporan Terbaru" ikut tanggal URL.
+    expect(mockedList).toHaveBeenCalledWith(
+      expect.objectContaining({ date: "2026-12-01" }),
+    );
+  });
+
+  it("mount dengan ?date= tidak valid → jatuh ke hari ini", async () => {
+    renderPageAs(userAdmin, "/monitoring?date=bukan-tanggal");
+
+    await waitFor(() => {
+      expect(mockedBoard).toHaveBeenCalledTimes(1);
+    });
+    expect(mockedBoard).toHaveBeenCalledWith({ date: todayLocal() });
+  });
+
+  it("pindah tanggal lewat navigasi → URL ditulis ulang dengan tanggal baru", async () => {
+    renderPageAs(userAdmin, "/monitoring?date=2026-07-10");
+    await waitFor(() => {
+      expect(mockedBoard).toHaveBeenLastCalledWith({ date: "2026-07-10" });
+    });
+    await screen.findByTestId("trend-chart");
+
+    // Tanggal di masa depan ditolak tombol next (maxDate) — mundur dulu satu
+    // hari agar tombol aktif.
+    await userEvent.click(screen.getByRole("button", { name: "Hari sebelumnya" }));
+
+    await waitFor(() => {
+      expect(mockedBoard).toHaveBeenLastCalledWith({ date: "2026-07-09" });
+    });
+    expect(screen.getByTestId("location-search").textContent).toBe("?date=2026-07-09");
   });
 });
 

@@ -35,7 +35,7 @@ import { useEffect, useState } from "react";
 import { nextSortDirection } from "@/lib/sort-direction";
 import { formatLocalYmd, formatLongDate } from "@/lib/utils";
 import type { FormEvent } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { ListFilter, Monitor } from "lucide-react";
 import { SortableTh } from "@/components/ui/sortable-th";
 import { AttentionCard } from "@/components/wfh/monitoring/attention-card";
@@ -44,6 +44,7 @@ import { ComplianceDonut } from "@/components/wfh/monitoring/compliance-donut";
 import { DateNavigation } from "@/components/wfh/monitoring/date-navigation";
 import { TeamComplianceCard } from "@/components/wfh/monitoring/team-compliance-card";
 import { TrendChart } from "@/components/wfh/monitoring/trend-chart";
+import { Tabs } from "@animate-ui/react/primitives/base-ui/tabs";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -115,6 +116,7 @@ type TabId = "board" | "reports";
 export function MonitoringPage() {
   const dispatch = useAppDispatch();
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
 
   const user = useAppSelector(selectUser);
   const board = useAppSelector(selectWfhMonitoringBoard);
@@ -135,15 +137,38 @@ export function MonitoringPage() {
     status: "idle",
   });
 
+  /**
+   * Mount: `?date=` (valid `YYYY-MM-DD`) menyemai fetch papan pertama sehingga
+   * deep-link dari halaman detail tim kembali ke tanggal yang sama; query
+   * invalid/absen jatuh ke hari ini. Hanya mount yang membaca URL — perubahan
+   * tanggal sesudahnya mengalir lewat `changeBoardDate` (satu sumber kebenaran
+   * tetap Redux, design doc 2026-12-05 §3).
+   */
   useEffect(() => {
-    dispatch(fetchWfhBoard({ date: formatLocalYmd() }));
+    const fromUrl = searchParams.get("date");
+    const date =
+      fromUrl !== null && /^\d{4}-\d{2}-\d{2}$/.test(fromUrl) ? fromUrl : formatLocalYmd();
+    dispatch(fetchWfhBoard({ date }));
+    // Intentionally mount-only: `searchParams` yang berubah di tengah sesi
+    // adalah hasil tulisan `changeBoardDate` sendiri, bukan sumber baru.
   }, [dispatch]);
 
   function changeBoardDate(value: string) {
     // Clearing the picker must send today's date, not an empty arg: the board
     // pending reducer MERGES args, so `{}` left the stale `board.query.date`
     // in place while the server answered for today (ship review #33 B2).
-    dispatch(fetchWfhBoard({ date: value || formatLocalYmd() }));
+    const date = value || formatLocalYmd();
+    dispatch(fetchWfhBoard({ date }));
+    // `replace`: paging tanggal tidak membanjiri riwayat browser, dan back
+    // link detail tim mengandalkan `?date=` ini.
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        next.set("date", date);
+        return next;
+      },
+      { replace: true },
+    );
   }
 
   // Laporan Terbaru mengikuti tanggal terpilih di papan; fetch ulang saat
@@ -449,37 +474,40 @@ export function MonitoringPage() {
         <Monitor aria-hidden="true" className="size-5 text-muted-foreground" />
       </div>
 
-      {/* Tab sederhana: dua tombol role="tab" — tanpa primitif tabs baru. */}
-      <div role="tablist" className="flex gap-2 border-b border-border">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === "board"}
-          data-testid="monitoring-tab-board"
-          className={`-mb-px border-b-2 px-3 py-2 text-sm font-medium transition-colors ${
-            tab === "board"
-              ? "border-primary text-foreground"
-              : "border-transparent text-muted-foreground hover:text-foreground"
-          }`}
-          onClick={openBoardTab}
+      {/* Tab strip: primitif animate-ui base-ui Tabs — indikator underline
+          bergeser; kontrak testid + `aria-selected` dipertahankan, section
+          tetap dirender bersyarat (design doc 2026-12-05 §2). */}
+      <Tabs.Root
+        value={tab}
+        onValueChange={(value) => {
+          if (value === "board") openBoardTab();
+          else openReportsTab();
+        }}
+      >
+        <Tabs.List
+          aria-label="Tampilan monitoring"
+          className="relative flex gap-2 border-b border-border"
         >
-          Papan Harian
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === "reports"}
-          data-testid="monitoring-tab-reports"
-          className={`-mb-px border-b-2 px-3 py-2 text-sm font-medium transition-colors ${
-            tab === "reports"
-              ? "border-primary text-foreground"
-              : "border-transparent text-muted-foreground hover:text-foreground"
-          }`}
-          onClick={openReportsTab}
-        >
-          Semua Laporan
-        </button>
-      </div>
+          <Tabs.Tab
+            value="board"
+            data-testid="monitoring-tab-board"
+            className="px-3 py-2 text-sm font-medium text-muted-foreground transition-colors outline-none hover:text-foreground data-[active]:text-foreground focus-visible:text-foreground"
+          >
+            Papan Harian
+          </Tabs.Tab>
+          <Tabs.Tab
+            value="reports"
+            data-testid="monitoring-tab-reports"
+            className="px-3 py-2 text-sm font-medium text-muted-foreground transition-colors outline-none hover:text-foreground data-[active]:text-foreground focus-visible:text-foreground"
+          >
+            Semua Laporan
+          </Tabs.Tab>
+          <Tabs.Indicator
+            className="absolute bottom-0 h-0.5 bg-primary transition-[left,width] duration-200 ease-out motion-reduce:transition-none"
+            style={{ left: "var(--active-tab-left)", width: "var(--active-tab-width)" }}
+          />
+        </Tabs.List>
+      </Tabs.Root>
 
       {tab === "board" && (
         <section aria-label="Papan Harian" className="flex flex-col gap-4">
