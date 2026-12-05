@@ -4,6 +4,47 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/en/1.1.0).
 Rilis internal dibatasi oleh modul; lihat `SPEC-*.md` untuk kontrak tiap modul.
 
 ## [Unreleased]
+### Added (full-stack, 2026-12-05 — WFH monitoring UX: sticky header, tabs, detail tim, CTA sidebar)
+- `GET /api/admin/wfh/monitoring/teams/{team}?date=YYYY-MM-DD` (OpenAPI
+  **v6.19.0**, `wfh.monitoring.view`) — detail per anggota satu tim untuk
+  satu tanggal: `report_status`, sesi WFH terisi, jumlah kegiatan. Laporan
+  yang dipilih aturannya sama dengan PDF laporan tim (`live` menang atas
+  `rejected`, draft tidak pernah terpilih), sehingga halaman detail dan PDF
+  tidak mungkin berbeda jawaban. Tim tanpa laporan tetap terisi — itu kasus
+  "belum lapor" yang memang dicari papan. Tanpa route-model binding dan
+  tanpa `exists:teams,id`: id tim tak dikenal menjawab 403 yang sama dengan
+  tim di luar cakupan (oracle keberadaan tim tidak dibuka kembali).
+- Aturan visibilitas tim diekstrak ke satu helper —
+  `ResolvesMonitoringScope::monitoringTeamAccess()` — dan dipakai board
+  maupun endpoint detail, sehingga dua permukaan tidak bisa menyimpang.
+  Matriks 403/200 board dipin test regresi SEBELUM ekstraksi.
+- Halaman `/monitoring/teams/:teamId` (guard `wfh.monitoring.view` yang
+  sama dengan `/monitoring`): tabel Nama/NIP/Sesi WFH/Kegiatan/Status
+  Laporan, `report_status: null` tampil "Belum lapor", back link membawa
+  `?date=` kembali ke papan. Slice `teamDetail` memakai guard
+  `latestRequestId` supaya respons lambat tanggal lama tidak menimpa
+  tanggal baru.
+- Tanggal board pindah ke URL (`?date=`): papan menulisnya saat ganti
+  tanggal (`replace: true`) dan membacanya saat mount, sehingga deep-link
+  dan alur kartu → detail → kembali bertahan pada tanggal yang dilihat
+  supervisor. `?date=` tidak valid jatuh ke hari ini; tab tetap state
+  komponen (tanpa `?tab=`, non-goal).
+- Footer kartu kepatuhan tim: "N Sudah lapor | N Belum lapor" (angka warna
+  `--chart-1`/`--chart-2`) di kiri, `Lihat detail ›` di kanan.
+- Tab Papan Harian/Semua Laporan memakai primitif animate-ui base-ui Tabs
+  dengan indikator beranimasi; kontrak `data-testid` dan `aria-selected`
+  lama tetap.
+- Sidebar mendapat kartu CTA "Laporkan WFH sebelum terlewat" (frame Pencil
+  `PSiLv`) ber-background `cta-bg.webp` dan tombol "Laporkan sekarang" ke
+  `/wfh`, digate `wfh.report.create`; disembunyikan saat sidebar collapse.
+- Gate: PHPUnit 1438 tests / 4802 assertions — 4 error `NumberFormatter`
+  yang memang baseline lingkungan (ekstensi `intl` tidak terpasang), bukan
+  regresi; Pint bersih; Vitest 1144/1144 + `tsc --noEmit` + `vite build`
+  hijau. Smoke browser: header tetap di atas saat konten scroll, tab
+  beranimasi, `?date=` tertulis/terbaca, kartu → detail (tanggal sama) →
+  kembali ke papan tanggal sama, CTA tampil dan menuju `/wfh`, konsol
+  bersih.
+
 ### Added (frontend, 2026-12-05 — dashboard Pencil + preview link card)
 - Beranda kini mengikuti konsep frame "Dashboard Page" di Pencil: judul
   Beranda, satu kartu sambutan berisi sapaan + blok status hari ini
