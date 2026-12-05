@@ -1,5 +1,5 @@
 /**
- * AttentionCard — user dengan kepatuhan di bawah threshold (modul dashboard, T7).
+ * AttentionCard — user dengan kepatuhan di bawah threshold (modul dashboard).
  *
  * Kontrak:
  * - Hanya dirender bila backend mengirim `attention` (pemegang
@@ -7,9 +7,12 @@
  *   merender apa yang ada, tidak mengurut ulang.
  * - `threshold_note` ditampilkan apa adanya; `users: []` → empty state satu
  *   kalimat (bukan daftar kosong menyesatkan).
+ * - Karakter di kanan kartu mengikuti konsep frame Pencil "Perlu Perhatian";
+ *   murni dekoratif (`aria-hidden`), tersembunyi di layar sempit.
  */
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import type { DashboardAttention } from "@/api/types";
+import karakterRaka from "@/pages/dashboard/assets/karakter-raka.webp";
 
 export function AttentionCard({ attention }: { attention: DashboardAttention | undefined }) {
   if (!attention) return null;
@@ -20,7 +23,7 @@ export function AttentionCard({ attention }: { attention: DashboardAttention | u
         <CardTitle>Perlu Perhatian</CardTitle>
         <CardDescription>{attention.threshold_note}</CardDescription>
       </CardHeader>
-      <CardContent>
+      <CardContent className="flex items-center justify-between gap-4">
         {attention.users.length === 0 ? (
           <p className="text-sm text-muted-foreground" data-testid="attention-empty">
             Semua user memenuhi target kepatuhan.
@@ -44,6 +47,13 @@ export function AttentionCard({ attention }: { attention: DashboardAttention | u
             ))}
           </ul>
         )}
+        <img
+          src={karakterRaka}
+          alt=""
+          aria-hidden="true"
+          className="hidden h-[104px] w-auto shrink-0 self-end sm:block"
+          data-testid="attention-character"
+        />
       </CardContent>
     </Card>
   );

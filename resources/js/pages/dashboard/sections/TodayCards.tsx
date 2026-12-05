@@ -2,7 +2,9 @@
  * TodayCards — kartu sambutan + status hari ini (modul dashboard).
  *
  * Konsep mengikuti hero "Dashboard Page" di Pencil: satu kartu berisi sapaan
- * dan ringkasan hari ini, bukan tiga kartu terpisah.
+ * dan ringkasan hari ini, bukan tiga kartu terpisah — lengkap dengan asset
+ * background samar dan karakter di sisi kanan kartu (versi proyek, bukan
+ * mascot Pencil yang dipakai mentah).
  *
  * Kontrak:
  * - Selama `status === "loading"` TANPA data lama, kartu diganti Skeleton.
@@ -23,6 +25,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { WfhStatusBadge } from "@/components/wfh/status-badge";
 import type { DashboardFetchStatus } from "@/store/dashboardSlice";
 import type { AuthUser, DashboardScopeRecap, DashboardToday } from "@/api/types";
+import karakterNadia from "@/pages/dashboard/assets/karakter-nadia.webp";
+import heroBg from "@/pages/dashboard/assets/hero-bg.webp";
 
 interface TodayCardsProps {
   section: DashboardToday | undefined;
@@ -141,11 +145,21 @@ export function TodayCards({ section, status, user }: TodayCardsProps) {
 
   if (!section.is_workday) {
     return (
-      <Card data-testid="today-non-workday">
-        <CardHeader>
+      <Card
+        data-testid="today-non-workday"
+        className="flex-row items-center justify-between gap-4 [--card-spacing:--spacing(6)]"
+      >
+        <CardHeader className="min-w-0 flex-1">
           <CardTitle>Hari ini bukan hari WFH</CardTitle>
           <CardDescription>Tidak ada absensi atau laporan yang diharapkan hari ini.</CardDescription>
         </CardHeader>
+        <img
+          src={karakterNadia}
+          alt=""
+          aria-hidden="true"
+          className="hidden h-[168px] w-auto self-end sm:block"
+          data-testid="today-hero-character"
+        />
       </Card>
     );
   }
@@ -155,23 +169,37 @@ export function TodayCards({ section, status, user }: TodayCardsProps) {
   const gridCols = blocks >= 3 ? "sm:grid-cols-3" : blocks === 2 ? "sm:grid-cols-2" : "sm:grid-cols-1";
 
   return (
-    <Card data-testid="today-hero">
-      <CardHeader>
-        <CardTitle>
-          {dayGreeting(new Date())}
-          {user ? `, ${user.name}` : ""}!
-        </CardTitle>
-        <CardDescription>
-          Hari ini Anda bekerja dari rumah — lengkapi absensi dan laporan kegiatan sebelum hari berakhir.
-        </CardDescription>
-      </CardHeader>
-      {me || section.scope ? (
-        <CardContent className={`grid gap-3 ${gridCols}`}>
-          {me && <AttendanceBlock attendance={me.attendance} />}
-          {me && <ReportBlock report={me.report} />}
-          {section.scope && <ScopeBlock scope={section.scope} />}
-        </CardContent>
-      ) : null}
+    <Card
+      data-testid="today-hero"
+      className="relative overflow-hidden bg-cover bg-center"
+      style={{ backgroundImage: `url(${heroBg})` }}
+    >
+      <div className="absolute inset-0 bg-card/85" aria-hidden="true" />
+      <div className="relative">
+        <CardHeader>
+          <CardTitle>
+            {dayGreeting(new Date())}
+            {user ? `, ${user.name}` : ""}!
+          </CardTitle>
+          <CardDescription>
+            Hari ini Anda bekerja dari rumah — lengkapi absensi dan laporan kegiatan sebelum hari berakhir.
+          </CardDescription>
+        </CardHeader>
+        {me || section.scope ? (
+          <CardContent className={`grid gap-3 ${gridCols} sm:max-w-[calc(100%-180px)]`}>
+            {me && <AttendanceBlock attendance={me.attendance} />}
+            {me && <ReportBlock report={me.report} />}
+            {section.scope && <ScopeBlock scope={section.scope} />}
+          </CardContent>
+        ) : null}
+      </div>
+      <img
+        src={karakterNadia}
+        alt=""
+        aria-hidden="true"
+        className="absolute right-6 bottom-0 hidden h-[176px] w-auto sm:block"
+        data-testid="today-hero-character"
+      />
     </Card>
   );
 }
