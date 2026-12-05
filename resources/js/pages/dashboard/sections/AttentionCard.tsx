@@ -7,8 +7,11 @@
  *   merender apa yang ada, tidak mengurut ulang.
  * - `threshold_note` ditampilkan apa adanya; `users: []` → empty state satu
  *   kalimat (bukan daftar kosong menyesatkan).
- * - Karakter di kanan kartu mengikuti konsep frame Pencil "Perlu Perhatian";
- *   murni dekoratif (`aria-hidden`), tersembunyi di layar sempit.
+ * - Tiap baris dua baris: nama · tim di atas, "x/y hari" sebagai meta di
+ *   bawah — mengikuti frame Pencil, dan tetap terbaca saat kolom sempit.
+ * - Karakter Raka menempel di tepi bawah kanan kartu (bagian bawah terpotong
+ *   oleh `overflow-hidden`), bukan mengambang di tengah baris.
+ *   Murni dekoratif (`aria-hidden`), disembunyikan di layar sempit.
  */
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import type { DashboardAttention } from "@/api/types";
@@ -18,12 +21,12 @@ export function AttentionCard({ attention }: { attention: DashboardAttention | u
   if (!attention) return null;
 
   return (
-    <Card data-testid="attention-card">
+    <Card data-testid="attention-card" className="relative overflow-hidden">
       <CardHeader>
         <CardTitle>Perlu Perhatian</CardTitle>
         <CardDescription>{attention.threshold_note}</CardDescription>
       </CardHeader>
-      <CardContent className="flex items-center justify-between gap-4">
+      <CardContent className="relative sm:pr-[132px]">
         {attention.users.length === 0 ? (
           <p className="text-sm text-muted-foreground" data-testid="attention-empty">
             Semua user memenuhi target kepatuhan.
@@ -31,16 +34,12 @@ export function AttentionCard({ attention }: { attention: DashboardAttention | u
         ) : (
           <ul className="space-y-2">
             {attention.users.map((user) => (
-              <li
-                key={user.user_id}
-                data-testid="attention-row"
-                className="flex items-center justify-between gap-3 text-sm"
-              >
-                <span>
+              <li key={user.user_id} data-testid="attention-row" className="min-w-0 text-sm">
+                <span className="block truncate">
                   {user.name}
                   {user.team ? <span className="text-muted-foreground"> · {user.team}</span> : null}
                 </span>
-                <span className="tabular-nums">
+                <span className="block text-xs text-muted-foreground tabular-nums">
                   {user.compliant}/{user.total} hari
                 </span>
               </li>
@@ -51,7 +50,7 @@ export function AttentionCard({ attention }: { attention: DashboardAttention | u
           src={karakterRaka}
           alt=""
           aria-hidden="true"
-          className="hidden h-[104px] w-auto shrink-0 self-end sm:block"
+          className="pointer-events-none absolute -right-2 -bottom-6 hidden h-[150px] w-auto sm:block"
           data-testid="attention-character"
         />
       </CardContent>

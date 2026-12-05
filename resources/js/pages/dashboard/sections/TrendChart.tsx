@@ -2,13 +2,13 @@
  * TrendChart — grafik kepatuhan 14 hari kerja terakhir (modul dashboard, T7).
  *
  * Kontrak:
- * - Menerima `days: DashboardTrendDay[]` + `summary`; bar `compliant` per
+ * - Menerima `days: DashboardTrendDay[]` + `summary`; garis `compliant` per
  *   tanggal (label sumbu `dd/MM`); ringkasan pembilang + penyebut agregat
  *   ("118 dari 140"), bukan persen telanjang.
- * - Chart memakai `ChartContainer` shadcn (generated, style radix-nova);
- *   warna via token tema (`--chart-*`), bukan hardcode.
+ * - Line chart (permintaan pemilik: garis, bukan bar) memakai `ChartContainer`
+   shadcn; warna via token tema (`--chart-*`), bukan hardcode.
  */
-import { Bar, BarChart, CartesianGrid, XAxis } from "recharts";
+import { CartesianGrid, Line, LineChart, XAxis, YAxis } from "recharts";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   ChartContainer,
@@ -43,12 +43,19 @@ export function TrendChart({ trend }: { trend: DashboardTrend | undefined }) {
       </CardHeader>
       <CardContent>
         <ChartContainer config={chartConfig} className="h-48 w-full">
-          <BarChart data={data}>
+          <LineChart data={data} margin={{ left: -20, right: 8 }}>
             <CartesianGrid vertical={false} />
-            <XAxis dataKey="label" tickLine={false} axisLine={false} />
+            <XAxis dataKey="label" tickLine={false} axisLine={false} tickMargin={8} />
+            <YAxis tickLine={false} axisLine={false} domain={[0, "dataMax"]} allowDecimals={false} />
             <ChartTooltip content={<ChartTooltipContent hideLabel />} />
-            <Bar dataKey="compliant" fill="var(--color-compliant)" radius={4} />
-          </BarChart>
+            <Line
+              dataKey="compliant"
+              type="monotone"
+              stroke="var(--color-compliant)"
+              strokeWidth={2}
+              dot={false}
+            />
+          </LineChart>
         </ChartContainer>
       </CardContent>
     </Card>

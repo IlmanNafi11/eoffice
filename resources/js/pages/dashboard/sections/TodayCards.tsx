@@ -147,17 +147,19 @@ export function TodayCards({ section, status, user }: TodayCardsProps) {
     return (
       <Card
         data-testid="today-non-workday"
-        className="flex-row items-center justify-between gap-4 [--card-spacing:--spacing(6)]"
+        className="relative flex-row items-center justify-between gap-4 overflow-hidden bg-cover bg-center pr-0 [--card-spacing:--spacing(6)]"
+        style={{ backgroundImage: `url(${heroBg})` }}
       >
-        <CardHeader className="min-w-0 flex-1">
+        <CardHeader className="relative z-10 min-w-0 flex-1">
           <CardTitle>Hari ini bukan hari WFH</CardTitle>
           <CardDescription>Tidak ada absensi atau laporan yang diharapkan hari ini.</CardDescription>
         </CardHeader>
+        <div className="absolute inset-0 z-0 bg-card/85" aria-hidden="true" />
         <img
           src={karakterNadia}
           alt=""
           aria-hidden="true"
-          className="hidden h-[168px] w-auto self-end sm:block"
+          className="relative z-10 hidden h-[200px] w-auto self-end -mb-7 sm:block"
           data-testid="today-hero-character"
         />
       </Card>
@@ -197,7 +199,7 @@ export function TodayCards({ section, status, user }: TodayCardsProps) {
         src={karakterNadia}
         alt=""
         aria-hidden="true"
-        className="absolute right-6 bottom-0 hidden h-[176px] w-auto sm:block"
+        className="absolute -right-1 bottom-0 hidden h-[224px] w-auto sm:block"
         data-testid="today-hero-character"
       />
     </Card>
