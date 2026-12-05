@@ -7,6 +7,7 @@ use App\Domains\Wfh\Models\WfhReportActivity;
 use App\Domains\Wfh\Models\WfhReportLink;
 use App\Domains\Wfh\Services\WfhReportPdfData;
 use App\Models\Field;
+use App\Models\Setting;
 use App\Models\Team;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -187,6 +188,32 @@ class WfhReportPdfDataTest extends TestCase
         $this->assertSame('PEMBUAT LAPORAN', $data['makerName']);
         $this->assertNull($data['signatureSupervisorPath']);
         $this->assertSame(['pagi', 'siang', 'sore'], array_keys($data['sessions']));
+    }
+
+    /**
+     * Ship review #53 R3: the PDF session columns must follow the
+     * configured `wfh_sessions` setting, not the default list — a narrowed
+     * setting must not leave a phantom column in the exported document.
+     */
+    public function test_report_builder_sessions_follow_narrowed_setting(): void
+    {
+        Setting::set('wfh_sessions', ['pagi']);
+
+        $field = Field::create(['name' => 'Bidang Test']);
+        $team = Team::create(['field_id' => $field->id, 'name' => 'Tim Test']);
+
+        $maker = User::factory()->create(['team_id' => $team->id, 'name' => 'Pembuat Laporan']);
+        $this->setUserSignature($maker);
+
+        $data = app(WfhReportPdfData::class)->forTeam(
+            team: $team,
+            maker: $maker,
+            head: null,
+            date: now()->toDateString(),
+            isApproved: false,
+        );
+
+        $this->assertSame(['pagi'], array_keys($data['sessions']));
     }
 
     public function test_report_builder_exposes_the_document_logo(): void

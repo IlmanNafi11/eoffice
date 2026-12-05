@@ -332,9 +332,11 @@ describe("TeamMonitoringDetailPage — stale data lintas tim/tanggal", () => {
 
   /**
    * Ship review #53 G3: the D1→D2 in-flight window was only pinned for a
-   * DATE change. A TEAM change takes the same slice path (pending
-   * overwrites the query), so the same guard disjunct must keep the D1
-   * table hidden while team B's fetch is in flight.
+   * DATE change. A TEAM change must behave identically: while team B's
+   * fetch is in flight the loading branch keeps the D1 table hidden
+   * (mutation-verified). The slice's `pending` handler overwrites
+   * `query`, so the guard's query disjuncts stay slice-level
+   * defense-in-depth, pinned at `wfhMonitoringSlice.test.ts`.
    */
   it("sukses tim A → navigasi tim B in-flight → skeleton, bukan baris tim A", async () => {
     const router = renderWithNavigation("/monitoring/teams/7?date=2026-12-01");
@@ -350,9 +352,9 @@ describe("TeamMonitoringDetailPage — stale data lintas tim/tanggal", () => {
   });
 
   /**
-   * The in-flight REJECTION path shares the same disjunct: a failed refetch
-   * must land on the error branch, never flash the old rows back as if
-   * nothing happened.
+   * The in-flight REJECTION path: a failed refetch must land on the
+   * error branch, never flash the old rows back as if nothing happened
+   * (mutation-verified on the error condition).
    */
   it("sukses tim A → refetch D2 gagal in-flight → error, bukan baris D1", async () => {
     const router = renderWithNavigation("/monitoring/teams/7?date=2026-12-01");

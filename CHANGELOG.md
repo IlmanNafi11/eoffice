@@ -4,6 +4,25 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/en/1.1.0).
 Rilis internal dibatasi oleh modul; lihat `SPEC-*.md` untuk kontrak tiap modul.
 
 ## [Unreleased]
+### Fixed (ship review #53 delta re-review closeout — 2026-12-06)
+- **Dokumentasi**: dua komentar/komentar test yang overclaim dikoreksi —
+  docblock G4 kini menyatakan pin kontrak permission (bukan layer
+  middleware spesifik; middleware, `authorize()`, dan aturan akses semua
+  menjawab 403 yang sama), dan docstring in-flight FE kini menyatakan
+  yang dipin adalah branch loading/error (disjunct `query` pada slice
+  tetap defense-in-depth, dipin di level slice).
+- **Dokumentasi**: komentar "(int) cast → 0 === 0" dikoreksi: segmen
+  `"0"` sudah ditolak `Team::find(0)` → null → 403 sebelum branch role;
+  pembuangan cast tetap benar sebagai defense-in-depth semantik.
+- **Keamanan (pin)**: kepala_tim/kepala_bidang yang permissionnya
+  dicabut dari role kini dipin 403 server-side (R1) — kasus yang
+  sebelumnya hanya dipin di sisi FE.
+- **Konsistensi**: dua literal `['pagi','siang','sore']` tersisa di
+  jalur pembuatan laporan (`ReportController::store` dan
+  `StoreReportRequest`) ikut disatukan — semua call site kini membaca
+  `WfhSessions`; pin narrowing ditambah untuk `session-config`, PDF,
+  dan dashboard `sessions_total` (R3).
+
 ### Fixed (ship review #53 findings closeout — 2026-12-06)
 - **Keamanan (Low)**: cabang kepala_bidang di `monitoringTeamAccess`
   kini memakai semantik otorisasi strict (`FieldLeadership::isHeadOf`,

@@ -7,11 +7,13 @@ use App\Models\Setting;
 /**
  * The WFH attendance session list (`Setting wfh_sessions`).
  *
- * Five call sites inlined the same `['pagi', 'siang', 'sore']` default
- * (attendance form, request rule, dashboard card, PDF data, monitoring
- * detail). They must never disagree on which sessions exist — a narrowed
- * setting read by four call sites and stale in the fifth was exactly the
- * class of drift `FieldLeadership` was extracted for (ship review #53).
+ * Every reader of the default used to inline the same list (attendance
+ * form, request rules, dashboard card, PDF data, monitoring detail,
+ * report creation). They must never disagree on which sessions exist — a
+ * narrowed setting read by some call sites and stale in another was
+ * exactly the class of drift `FieldLeadership` was extracted for (ship
+ * review #53). `configured()` is the readers' source; `DEFAULT` is the
+ * separate fixed universe the settings guard validates against.
  */
 final class WfhSessions
 {

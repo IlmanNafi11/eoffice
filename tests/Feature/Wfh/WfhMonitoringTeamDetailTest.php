@@ -11,6 +11,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Laravel\Sanctum\Sanctum;
+use Spatie\Permission\Models\Role;
 use Tests\TestCase;
 
 class WfhMonitoringTeamDetailTest extends TestCase
@@ -295,12 +296,14 @@ class WfhMonitoringTeamDetailTest extends TestCase
     }
 
     /**
-     * Ship review #53 G4: the middleware layer was only pinned by the
-     * unauthenticated case. An authenticated actor WITHOUT
-     * `wfh.monitoring.view` must be answered by the route middleware
-     * (403) before the controller — even for their own team's id, and the
-     * answer must not depend on the id being real (no existence probing
-     * through a permission error).
+     * Ship review #53 G4: an authenticated actor WITHOUT
+     * `wfh.monitoring.view` must get the same uniform 403 for every
+     * explicit id — own team's id and a nonexistent one alike (no
+     * existence probing through a permission error). Note: this pins the
+     * permission CONTRACT, not the middleware layer specifically — route
+     * middleware, the controller's `authorize()`, and the access rule all
+     * answer the same 403 (defense-in-depth, as the sibling test below
+     * documents).
      */
     public function test_actor_without_permission_answers_403_before_controller(): void
     {

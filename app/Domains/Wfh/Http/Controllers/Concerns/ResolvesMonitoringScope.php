@@ -146,10 +146,12 @@ trait ResolvesMonitoringScope
 
         // Authorization semantics, not scope resolution: kepala_bidang must
         // HEAD the target team's field (strict `head_id`, no "my own team's
-        // field" fallback); kepala_tim must lead the team itself. Null-safe
-        // against a leaderless team — the int cast of a null id would
-        // otherwise answer 0 === 0 for a route segment "0" (ship review #53
-        // INFO).
+        // field" fallback); kepala_tim must lead the team itself. The
+        // comparison is null-safe by construction: `value('id')` is null
+        // for a leaderless actor and `null !== $teamId` fails closed. A
+        // route segment "0" never reaches this branch (`Team::find(0)` is
+        // already null → 403 above); the removed `(int)` cast was
+        // defense-in-depth, not a live bypass (ship review #53 INFO).
         $allowed = match (true) {
             $user->hasRole(Roles::KEPALA_BIDANG) => FieldLeadership::isHeadOf($user, $team->field_id),
             $user->hasRole(Roles::KEPALA_TIM) => $user->ledTeams()->orderBy('id')->value('id') === $teamId,

@@ -10,6 +10,7 @@ use App\Domains\Wfh\Repositories\WfhRepositoryInterface;
 use App\Domains\Wfh\Services\WfhReportStateMachine;
 use App\Support\Constants\Roles;
 use App\Support\Constants\WfhReportStatus;
+use App\Support\Constants\WfhSessions;
 use App\Support\Dates\DateRangeHelper;
 use App\Support\Http\ApiResponse;
 use App\Support\Http\Concerns\ClampsPerPage;
@@ -141,7 +142,7 @@ class ReportController extends Controller
 
         // Process attendance photos
         $attendances = [];
-        foreach (['pagi', 'siang', 'sore'] as $session) {
+        foreach (WfhSessions::configured() as $session) {
             if ($photo = $request->file("attendances.{$session}.photo")) {
                 // Private disk: attendance photos are evidence, never web-served.
                 $path = AttendancePhotoResize::store(

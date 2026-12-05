@@ -163,6 +163,23 @@ class DashboardTodayTest extends TestCase
         $this->assertNull($data['today']['me']);
     }
 
+    /**
+     * Ship review #53 R3: `WfhSessions::configured()` must respect a
+     * narrowed `wfh_sessions` on every call site, dashboard included —
+     * `sessions_total` drives the FE progress card.
+     */
+    public function test_narrowed_session_setting_narrows_sessions_total(): void
+    {
+        Setting::set('wfh_sessions', ['pagi']);
+
+        $this->staf();
+
+        $data = $this->getJson('/api/dashboard')->assertOk()->json('data');
+
+        $this->assertTrue($data['today']['is_workday']);
+        $this->assertSame(1, $data['today']['me']['attendance']['sessions_total']);
+    }
+
     public function test_dashboard_requires_authentication(): void
     {
         $this->getJson('/api/dashboard')->assertUnauthorized();
