@@ -1,0 +1,236 @@
+/**
+ * Unit test TeamMonitoringDetailPage (modul wfh-monitoring — Task 6, plan
+ * wfh-monitoring-ux). Kontrak yang dijaga:
+ * - mount memuat detail lewat `(teamId dari route, date dari ?date= URL)`;
+ * - header: nama tim + "N anggota" + tanggal panjang id-ID; back link
+ *   `team-detail-back` kembali ke `/monitoring?date=<sama>` (supervisor
+ *   tidak kehilangan tanggal yang sedang diperiksa);
+ * - tabel: Nama (uppercase), NIP ("–" saat null), Sesi WFH chips (join,
+ *   "–" saat kosong), Kegiatan (jumlah), Status Laporan badge — `null`
+ *   dirender "Belum lapor";
+ * - tim tanpa anggota → pesan kosong bahasa Indonesia;
+ * - fetch gagal (403) → pesan `toUiError` di `team-detail-error`
+ *   (`role="alert"`), tanpa tabel.
+ * Tanggal di URL invalid/absen jatuh ke hari ini (kontrak sama dengan board).
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Mock } from "vitest";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { Provider } from "react-redux";
+import type { MonitoringTeamDetail } from "@/api/types";
+import { ApiError } from "@/api/client";
+
+vi.mock("@/api/wfh-monitoring", () => ({
+  getMonitoringTeamDetail: vi.fn(),
+}));
+
+import * as wfhMonitoringApi from "@/api/wfh-monitoring";
+import { TeamMonitoringDetailPage } from "@/pages/wfh/TeamMonitoringDetailPage";
+import { makeStore } from "@/store";
+import { setUser } from "@/store/authSlice";
+
+const mockedDetail = wfhMonitoringApi.getMonitoringTeamDetail as unknown as Mock;
+
+const user = {
+  id: 1,
+  name: "Admin Utama",
+  nip: "197001012000031001",
+  email: "admin@kominfo.go.id",
+  phone: null,
+  position: "Administrator",
+  rank: "Pembina Utama Muda",
+  signature_url: null,
+  must_change_password: false,
+  is_active: true,
+  roles: ["admin"],
+  permissions: ["wfh.monitoring.view"],
+};
+
+const detail: MonitoringTeamDetail = {
+  team: { id: 7, name: "Tim Aplikasi", member_count: 2 },
+  date: "2026-12-01",
+  members: [
+    {
+      id: 11,
+      name: "Andi Prasetyo",
+      nip: "199001012023011001",
+      report_status: "approved",
+      sessions: ["pagi", "siang"],
+      activity_count: 3,
+    },
+    {
+      id: 12,
+      name: "Budi Santoso",
+      nip: null,
+      report_status: null,
+      sessions: [],
+      activity_count: 0,
+    },
+  ],
+};
+
+/** Render halaman pada rute detail tim; default `/monitoring/teams/7?date=…`. */
+function renderPage(path = "/monitoring/teams/7?date=2026-12-01") {
+  const store = makeStore();
+  store.dispatch(setUser(user));
+
+  render(
+    <Provider store={store}>
+      <MemoryRouter initialEntries={[path]}>
+        <Routes>
+          <Route
+            path="/monitoring/teams/:teamId"
+            element={<TeamMonitoringDetailPage />}
+          />
+          <Route path="/monitoring" element={<p>papan-stub</p>} />
+        </Routes>
+      </MemoryRouter>
+    </Provider>,
+  );
+
+  return store;
+}
+
+/** Hari ini (zona lokal) — sama seperti helper komponen. */
+function todayLocal(): string {
+  const d = new Date();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${d.getFullYear()}-${m}-${day}`;
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  mockedDetail.mockResolvedValue(detail);
+});
+
+afterEach(() => {
+  cleanup();
+});
+
+describe("TeamMonitoringDetailPage — muat & header", () => {
+  it("memuat detail dengan teamId route + date dari URL", async () => {
+    renderPage();
+
+    await waitFor(() => {
+      expect(mockedDetail).toHaveBeenCalledWith(7, { date: "2026-12-01" });
+    });
+
+    expect(await screen.findByText("Tim Aplikasi")).toBeTruthy();
+    expect(screen.getByText("2 anggota")).toBeTruthy();
+    // Tanggal panjang id-ID, bukan string mentah ISO.
+    expect(screen.getByText("1 Desember 2026")).toBeTruthy();
+  });
+
+  it("back link kembali ke papan pada tanggal yang sama", async () => {
+    renderPage();
+    await screen.findByTestId("team-detail-table");
+
+    const back = screen.getByTestId("team-detail-back");
+    expect(back.getAttribute("href")).toBe("/monitoring?date=2026-12-01");
+  });
+
+  it("tanpa ?date= memakai hari ini", async () => {
+    renderPage("/monitoring/teams/7");
+
+    await waitFor(() => {
+      expect(mockedDetail).toHaveBeenCalledWith(7, { date: todayLocal() });
+    });
+    expect(screen.getByTestId("team-detail-back").getAttribute("href")).toBe(
+      `/monitoring?date=${todayLocal()}`,
+    );
+  });
+
+  it("?date= invalid jatuh ke hari ini, bukan dikirim apa adanya", async () => {
+    renderPage("/monitoring/teams/7?date=bukan-tanggal");
+
+    await waitFor(() => {
+      expect(mockedDetail).toHaveBeenCalledWith(7, { date: todayLocal() });
+    });
+  });
+});
+
+describe("TeamMonitoringDetailPage — tabel anggota", () => {
+  it("merender kolom Nama/NIP/Sesi WFH/Kegiatan/Status Laporan", async () => {
+    renderPage();
+    await screen.findByTestId("team-detail-table");
+
+    const row = screen.getByTestId("team-detail-member-11");
+    expect(within(row).getByText("Andi Prasetyo")).toBeTruthy();
+    expect(within(row).getByText("199001012023011001")).toBeTruthy();
+    // Sesi dirender sebagai chip per sesi, bukan satu string gabungan.
+    expect(within(row).getByText("Pagi")).toBeTruthy();
+    expect(within(row).getByText("Siang")).toBeTruthy();
+    expect(within(row).getByText("3")).toBeTruthy();
+    expect(within(row).getByTestId("wfh-status-badge").textContent).toBe("Disetujui");
+  });
+
+  it("nama dirender uppercase sesuai frame Pencil", async () => {
+    renderPage();
+    await screen.findByTestId("team-detail-table");
+
+    const nameCell = screen.getByTestId("team-detail-member-11").querySelector("td");
+    expect(nameCell?.className).toContain("uppercase");
+  });
+
+  it("anggota tanpa laporan: NIP & sesi '–', status 'Belum lapor'", async () => {
+    renderPage();
+    await screen.findByTestId("team-detail-table");
+
+    const row = screen.getByTestId("team-detail-member-12");
+    expect(within(row).getByText("Budi Santoso")).toBeTruthy();
+    expect(within(row).getByText("Belum lapor")).toBeTruthy();
+    // Tanpa laporan: NIP kosong dan sesi kosong sama-sama tanda pisah.
+    expect(within(row).getAllByText("–")).toHaveLength(2);
+    expect(within(row).queryByTestId("wfh-status-badge")).toBeNull();
+  });
+
+  it("tim tanpa anggota → pesan kosong bahasa Indonesia, bukan tabel kosong", async () => {
+    mockedDetail.mockResolvedValueOnce({
+      team: { id: 7, name: "Tim Aplikasi", member_count: 0 },
+      date: "2026-12-01",
+      members: [],
+    });
+    renderPage();
+
+    expect(await screen.findByText(/belum memiliki anggota/i)).toBeTruthy();
+    expect(screen.queryByTestId("team-detail-table")).toBeNull();
+  });
+});
+
+describe("TeamMonitoringDetailPage — status & error", () => {
+  it("memuat → skeleton loading", async () => {
+    let resolve!: (value: MonitoringTeamDetail) => void;
+    mockedDetail.mockReturnValueOnce(new Promise<MonitoringTeamDetail>((res) => {
+      resolve = res;
+    }));
+    renderPage();
+
+    expect(await screen.findByTestId("team-detail-loading")).toBeTruthy();
+    resolve(detail);
+    expect(await screen.findByTestId("team-detail-table")).toBeTruthy();
+  });
+
+  it("403 menampilkan pesan domain di alert tanpa tabel", async () => {
+    mockedDetail.mockRejectedValueOnce(
+      new ApiError("http", "Tim tidak berada dalam cakupan monitoring Anda.", { status: 403 }),
+    );
+    renderPage();
+
+    const alert = await screen.findByTestId("team-detail-error");
+    expect(alert.getAttribute("role")).toBe("alert");
+    expect(alert.textContent).toBe("Tim tidak berada dalam cakupan monitoring Anda.");
+    expect(screen.queryByTestId("team-detail-table")).toBeNull();
+  });
+
+  it("error teknis 500 → copy aman lewat toUiError", async () => {
+    mockedDetail.mockRejectedValueOnce(
+      new ApiError("http", "Request failed with status code 500", { status: 500 }),
+    );
+    renderPage();
+
+    const alert = await screen.findByTestId("team-detail-error");
+    expect(alert.textContent).toBe("Terjadi kesalahan pada server.");
+  });
+});

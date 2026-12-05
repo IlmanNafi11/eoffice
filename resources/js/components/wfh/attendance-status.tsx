@@ -8,13 +8,7 @@
 import { Check } from "lucide-react";
 import type { WfhAttendance, WfhSession } from "@/api/types";
 import { cn } from "cn";
-
-/** Label bahasa Indonesia per sesi (sama seperti `attendance-upload`). */
-const SESSION_LABEL: Record<WfhSession, string> = {
-  pagi: "Pagi",
-  siang: "Siang",
-  sore: "Sore",
-};
+import { WFH_SESSION_LABELS } from "@/lib/wfh-session-labels";
 
 /** Foto/status terpasang per sesi untuk mempermudah lookup. */
 function bySession(
@@ -59,12 +53,12 @@ export function WfhAttendanceStatus({
                 ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300"
                 : "bg-muted text-muted-foreground",
             )}
-            aria-label={`${SESSION_LABEL[session]} ${checked ? "sudah absen" : "belum absen"}`}
+            aria-label={`${WFH_SESSION_LABELS[session]} ${checked ? "sudah absen" : "belum absen"}`}
           >
             {checked ? (
               <Check aria-hidden="true" className="size-3" />
             ) : null}
-            {SESSION_LABEL[session]}
+            {WFH_SESSION_LABELS[session]}
           </span>
         );
       })}

@@ -18,6 +18,7 @@ import { httpClient } from "@/api/client";
 import { Button } from "@/components/ui/button";
 import { FileInput } from "@/components/ui/file-input";
 import type { WfhAttendance, WfhSession } from "@/api/types";
+import { WFH_SESSION_LABELS } from "@/lib/wfh-session-labels";
 
 /** Ambil bytes masker absensi lewat client ber-otorisasi → object URL. */
 export async function fetchAttendanceObjectUrl(url: string): Promise<string> {
@@ -41,12 +42,6 @@ function bySession(attendances: WfhAttendance[]): Partial<Record<WfhSession, Wfh
   return map;
 }
 
-const SESSION_LABEL: Record<WfhSession, string> = {
-  pagi: "Pagi",
-  siang: "Siang",
-  sore: "Sore",
-};
-
 export function AttendanceUploadList({
   sessions,
   attendances,
@@ -66,7 +61,7 @@ export function AttendanceUploadList({
           <AttendanceRow
             key={session}
             session={session}
-            label={SESSION_LABEL[session]}
+            label={WFH_SESSION_LABELS[session]}
             attendance={att}
             canEdit={canEdit}
             uploading={uploading === session}

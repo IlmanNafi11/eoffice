@@ -57,13 +57,7 @@ import {
 } from "@/store/wfhTeamSlice";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import { selectUser } from "@/store/authSlice";
-
-/** Label sesi absensi — read-only di sini (editor milik `attendance-upload`). */
-const SESSION_LABEL: Record<WfhSession, string> = {
-  pagi: "Pagi",
-  siang: "Siang",
-  sore: "Sore",
-};
+import { WFH_SESSION_LABELS } from "@/lib/wfh-session-labels";
 
 /** Foto absensi ber-otorisasi: object URL di-load per `photo_url`, revoke saat unmount. */
 function MemberAttendancePhoto({ url, session }: { url: string; session: WfhSession }) {
@@ -110,7 +104,7 @@ function MemberAttendancePhoto({ url, session }: { url: string; session: WfhSess
       <span
         data-testid="attendance-photo-loading"
         className="block h-8 w-24 animate-pulse rounded-md border border-border bg-muted"
-        aria-label={`Memuat foto absensi sesi ${SESSION_LABEL[session]}`}
+        aria-label={`Memuat foto absensi sesi ${WFH_SESSION_LABELS[session]}`}
       />
     );
   }
@@ -123,7 +117,7 @@ function MemberAttendancePhoto({ url, session }: { url: string; session: WfhSess
   return (
     <img
       src={objectUrl}
-      alt={`Foto absensi sesi ${SESSION_LABEL[session]}`}
+      alt={`Foto absensi sesi ${WFH_SESSION_LABELS[session]}`}
       className="max-h-32 rounded-md border border-border"
     />
   );
@@ -157,7 +151,7 @@ function MemberCard({ member }: { member: WfhTeamReportMember }) {
             <ul className="flex flex-col gap-2">
               {member.attendances.map((att) => (
                 <li key={att.id} className="flex items-center gap-3 text-sm">
-                  <span className="w-14 font-medium">{SESSION_LABEL[att.session]}</span>
+                  <span className="w-14 font-medium">{WFH_SESSION_LABELS[att.session]}</span>
                   {att.photo_url ? (
                     <MemberAttendancePhoto url={att.photo_url} session={att.session} />
                   ) : (

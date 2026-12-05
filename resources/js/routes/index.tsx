@@ -36,6 +36,7 @@ const WfhReportDetailPage = lazy(() => import("@/pages/wfh/WfhReportDetailPage")
 const TeamReportDetailPage = lazy(() => import("@/pages/wfh/TeamReportDetailPage").then((m) => ({ default: m.TeamReportDetailPage })));
 const TeamReportsPage = lazy(() => import("@/pages/wfh/TeamReportsPage").then((m) => ({ default: m.TeamReportsPage })));
 const MonitoringPage = lazy(() => import("@/pages/wfh/MonitoringPage").then((m) => ({ default: m.MonitoringPage })));
+const TeamMonitoringDetailPage = lazy(() => import("@/pages/wfh/TeamMonitoringDetailPage").then((m) => ({ default: m.TeamMonitoringDetailPage })));
 const ChangesPage = lazy(() => import("@/pages/changes/ChangesPage").then((m) => ({ default: m.ChangesPage })));
 const ChangePackageFormPage = lazy(() => import("@/pages/changes/ChangePackageFormPage").then((m) => ({ default: m.ChangePackageFormPage })));
 const ChangePackageDetailPage = lazy(() => import("@/pages/changes/ChangePackageDetailPage").then((m) => ({ default: m.ChangePackageDetailPage })));
@@ -74,6 +75,7 @@ export const router = createBrowserRouter([
           { path: "/wfh", element: <WfhReportsPage /> },
           { path: "/wfh/:reportId", element: <WfhReportDetailPage /> },
           { path: "/monitoring", element: <MonitoringPage /> },
+          { path: "/monitoring/teams/:teamId", element: <TeamMonitoringDetailPage /> },
           { path: "/team-reports", element: <TeamReportsPage /> },
           { path: "/team-reports/:reportId", element: <TeamReportDetailPage /> },
           { path: "/changes", element: <ChangesPage /> },

@@ -13,6 +13,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import type { Mock } from "vitest";
 import type {
+  MonitoringTeamDetail,
   MonitoringUser,
   PaginationMeta,
   WfhMonitoringData,
@@ -21,6 +22,7 @@ import type {
 
 vi.mock("@/api/wfh-monitoring", () => ({
   getWfhMonitoring: vi.fn(),
+  getMonitoringTeamDetail: vi.fn(),
   adminListWfhReports: vi.fn(),
   remindWfhUsers: vi.fn(),
 }));
@@ -29,6 +31,7 @@ import { ApiError } from "@/api/client";
 import {
   wfhMonitoringReducer,
   fetchWfhBoard,
+  fetchWfhTeamDetail,
   fetchAdminReports,
   remindWfhUsers,
   setListQuery,
@@ -39,10 +42,12 @@ import {
   selectWfhMonitoringListItems,
   selectWfhMonitoringListMeta,
   selectWfhMonitoringListQuery,
+  selectWfhMonitoringTeamDetail,
 } from "@/store/wfhMonitoringSlice";
 import { makeStore } from "@/store";
 
 const mockedBoard = wfhMonitoringApi.getWfhMonitoring as unknown as Mock;
+const mockedTeamDetail = wfhMonitoringApi.getMonitoringTeamDetail as unknown as Mock;
 const mockedList = wfhMonitoringApi.adminListWfhReports as unknown as Mock;
 const mockedRemind = wfhMonitoringApi.remindWfhUsers as unknown as Mock;
 
@@ -351,5 +356,94 @@ describe("wfhMonitoringSlice — remindWfhUsers", () => {
 
     expect(remindWfhUsers.rejected.match(result)).toBe(true);
     expect(result.payload).toBe("User sudah mengirim laporan.");
+  });
+});
+
+const teamDetail: MonitoringTeamDetail = {
+  team: { id: 3, name: "Tim Aplikasi", member_count: 2 },
+  date: "2026-12-01",
+  members: [
+    {
+      id: 7,
+      name: "Andi Prasetyo",
+      nip: "199001012023011001",
+      report_status: "approved",
+      sessions: ["pagi", "siang"],
+      activity_count: 2,
+    },
+    {
+      id: 8,
+      name: "Budi Santoso",
+      nip: null,
+      report_status: null,
+      sessions: [],
+      activity_count: 0,
+    },
+  ],
+};
+
+describe("wfhMonitoringSlice — fetchWfhTeamDetail", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("pending menyimpan { teamId, date } ke teamDetail.query", () => {
+    const state = wfhMonitoringReducer(
+      seeded(),
+      fetchWfhTeamDetail.pending("req-1", { teamId: 3, date: "2026-12-01" }),
+    );
+
+    expect(state.teamDetail.status).toBe("loading");
+    expect(state.teamDetail.query).toEqual({ teamId: 3, date: "2026-12-01" });
+  });
+
+  it("sukses mengisi teamDetail.data dari client (tanggal ikut request)", async () => {
+    mockedTeamDetail.mockResolvedValueOnce(teamDetail);
+    const store = makeStore();
+
+    await store.dispatch(fetchWfhTeamDetail({ teamId: 3, date: "2026-12-01" }));
+
+    expect(mockedTeamDetail).toHaveBeenCalledWith(3, { date: "2026-12-01" });
+    const detail = selectWfhMonitoringTeamDetail(store.getState());
+    expect(detail.status).toBe("succeeded");
+    expect(detail.error).toBeNull();
+    expect(detail.data).toEqual(teamDetail);
+    expect(detail.query).toEqual({ teamId: 3, date: "2026-12-01" });
+    // Thunk detail tidak menyentuh state board / list.
+    expect(selectWfhMonitoringBoard(store.getState()).status).toBe("idle");
+  });
+
+  it("403 dari server tersimpan sebagai pesan domain siap tampil", async () => {
+    mockedTeamDetail.mockRejectedValueOnce(
+      new ApiError("http", "Tim tidak berada dalam cakupan monitoring Anda.", { status: 403 }),
+    );
+    const store = makeStore();
+
+    await store.dispatch(fetchWfhTeamDetail({ teamId: 99, date: "2026-12-01" }));
+
+    const detail = selectWfhMonitoringTeamDetail(store.getState());
+    expect(detail.status).toBe("failed");
+    expect(detail.error).toBe("Tim tidak berada dalam cakupan monitoring Anda.");
+    expect(detail.data).toBeNull();
+  });
+
+  it("respons basi (out-of-order) tidak menimpa tim terbaru", async () => {
+    let resolveSlow!: (value: MonitoringTeamDetail) => void;
+    const slow = new Promise<MonitoringTeamDetail>((res) => {
+      resolveSlow = res;
+    });
+    mockedTeamDetail.mockReturnValueOnce(slow);
+    mockedTeamDetail.mockResolvedValueOnce(teamDetail);
+    const store = makeStore();
+
+    const first = store.dispatch(fetchWfhTeamDetail({ teamId: 4, date: "2026-12-01" }));
+    const second = store.dispatch(fetchWfhTeamDetail({ teamId: 3, date: "2026-12-01" }));
+    await second;
+    resolveSlow({ ...teamDetail, team: { id: 4, name: "Tim Jaringan", member_count: 1 } });
+    await first;
+
+    const detail = selectWfhMonitoringTeamDetail(store.getState());
+    expect(detail.data?.team.id).toBe(3);
+    expect(detail.status).toBe("succeeded");
   });
 });

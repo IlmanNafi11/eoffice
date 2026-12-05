@@ -3,9 +3,10 @@
  *
  * Kontrak (lihat `tasks/plan.md` Task 3):
  * - state `board { data, query, status, error }` (papan harian per tanggal
- *   + filter tim) dan `list { items, meta, query, status, error }` (list
- *   admin paginated + filter) — bentuk berbeda dari `wfhSlice` (personal) /
- *   `wfhTeamSlice` (team report), jadi domainnya terpisah;
+ *   + filter tim), `list { items, meta, query, status, error }` (list admin
+ *   paginated + filter) dan `teamDetail { data, query, status, error }`
+ *   (detail satu tim per tanggal) — bentuk berbeda dari `wfhSlice` (personal)
+ *   / `wfhTeamSlice` (team report), jadi domainnya terpisah;
  * - thunks memanggil modul `@/api/wfh-monitoring` (satu-satunya tempat yang
  *   tahu bentuk request), bukan axios langsung;
  * - reducer menyimpan query aktif (untuk refetch pasca-aksi) dan `page`
@@ -19,6 +20,7 @@ import { toUiError } from "@/lib/ui-errors";
 import * as wfhMonitoringApi from "@/api/wfh-monitoring";
 import type {
   ListAdminReportsQuery,
+  MonitoringTeamDetail,
   PaginationMeta,
   RemindWfhQuery,
   WfhMonitoringData,
@@ -52,9 +54,25 @@ export interface WfhMonitoringListState {
   latestRequestId: string | null;
 }
 
+/** Argumen `GET /admin/wfh/monitoring/teams/{team}` — tim + tanggal board. */
+export interface WfhTeamDetailQuery {
+  teamId: number;
+  date: string;
+}
+
+export interface WfhMonitoringTeamDetailState {
+  data: MonitoringTeamDetail | null;
+  query: WfhTeamDetailQuery | null;
+  status: WfhMonitoringFetchStatus;
+  error: string | null;
+  /** requestId dispatch detail terakhir — untuk membuang respons basi (race). */
+  latestRequestId: string | null;
+}
+
 export interface WfhMonitoringState {
   board: WfhBoardState;
   list: WfhMonitoringListState;
+  teamDetail: WfhMonitoringTeamDetailState;
 }
 
 export function initialWfhMonitoringState(): WfhMonitoringState {
@@ -70,6 +88,13 @@ export function initialWfhMonitoringState(): WfhMonitoringState {
       items: [],
       meta: null,
       query: {},
+      status: "idle",
+      error: null,
+      latestRequestId: null,
+    },
+    teamDetail: {
+      data: null,
+      query: null,
       status: "idle",
       error: null,
       latestRequestId: null,
@@ -101,6 +126,25 @@ export const fetchWfhBoard = createAsyncThunk<
   async (query, { rejectWithValue }) => {
     try {
       return await wfhMonitoringApi.getWfhMonitoring(query ?? {});
+    } catch (error) {
+      return rejectWithValue(messageOf(error));
+    }
+  },
+);
+
+/**
+ * GET /admin/wfh/monitoring/teams/{team} — detail anggota satu tim untuk
+ * tanggal board. Argumen `{ teamId, date }` disimpan di `teamDetail.query`
+ * (back link halaman detail membawa tanggal yang sama kembali ke papan).
+ */
+export const fetchWfhTeamDetail = createAsyncThunk<
+  MonitoringTeamDetail,
+  WfhTeamDetailQuery
+>(
+  "wfhMonitoring/fetchTeamDetail",
+  async ({ teamId, date }, { rejectWithValue }) => {
+    try {
+      return await wfhMonitoringApi.getMonitoringTeamDetail(teamId, { date });
     } catch (error) {
       return rejectWithValue(messageOf(error));
     }
@@ -205,6 +249,25 @@ const slice = createSlice({
         state.list.status = "failed";
         state.list.error =
           (action.payload as string | undefined) ?? action.error.message ?? "Gagal memuat daftar.";
+      })
+      // ── Detail tim ────────────────────────────────────────────
+      .addCase(fetchWfhTeamDetail.pending, (state, action) => {
+        state.teamDetail.status = "loading";
+        state.teamDetail.error = null;
+        state.teamDetail.query = { ...action.meta.arg };
+        state.teamDetail.latestRequestId = action.meta.requestId;
+      })
+      .addCase(fetchWfhTeamDetail.fulfilled, (state, action) => {
+        if (state.teamDetail.latestRequestId !== action.meta.requestId) return;
+        state.teamDetail.status = "succeeded";
+        state.teamDetail.data = action.payload;
+        state.teamDetail.error = null;
+      })
+      .addCase(fetchWfhTeamDetail.rejected, (state, action) => {
+        if (state.teamDetail.latestRequestId !== action.meta.requestId) return;
+        state.teamDetail.status = "failed";
+        state.teamDetail.error =
+          (action.payload as string | undefined) ?? action.error.message ?? "Gagal memuat tim.";
       });
   },
 });
@@ -227,3 +290,6 @@ export const selectWfhMonitoringListMeta = (state: WithWfhMonitoring): Paginatio
   state.wfhMonitoring.list.meta;
 export const selectWfhMonitoringListQuery = (state: WithWfhMonitoring): ListAdminReportsQuery =>
   state.wfhMonitoring.list.query;
+export const selectWfhMonitoringTeamDetail = (
+  state: WithWfhMonitoring,
+): WfhMonitoringTeamDetailState => state.wfhMonitoring.teamDetail;
