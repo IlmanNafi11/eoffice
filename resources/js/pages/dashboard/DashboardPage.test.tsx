@@ -219,7 +219,7 @@ describe("DashboardPage — kegagalan fetch", () => {
 });
 
 describe("DashboardPage — seksi lanjutan (T7)", () => {
-  it("TrendChart merender 10 titik garis + ringkasan '118 dari 140'", async () => {
+  it("TrendChart merender area 10 titik + ringkasan '118 dari 140'", async () => {
     // jsdom: 0×0 membuat recharts tidak merender; stub geometri agar titik
     // garis benar-benar muncul (pola disimpan dalam kontrak test seksi chart).
     vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue({
@@ -241,9 +241,9 @@ describe("DashboardPage — seksi lanjutan (T7)", () => {
 
     await screen.findByTestId("trend-chart");
     expect(screen.getByTestId("trend-summary").textContent).toContain("118 dari 140");
-    // recharts v3 merender garis monotone sebagai satu path: 10 titik data
+    // recharts v3 merender area monotone sebagai satu path: 10 titik data
     // = 1 "M" (pindah) + 9 "C" (segmen), tanpa dot.
-    const d = document.querySelector("path.recharts-line-curve")?.getAttribute("d") ?? "";
+    const d = document.querySelector("path.recharts-area-curve")?.getAttribute("d") ?? "";
     expect(d.startsWith("M")).toBe(true);
     expect(d.match(/C/g)?.length).toBe(9);
   });

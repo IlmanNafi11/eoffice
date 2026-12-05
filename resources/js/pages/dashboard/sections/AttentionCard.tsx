@@ -7,10 +7,9 @@
  *   merender apa yang ada, tidak mengurut ulang.
  * - `threshold_note` ditampilkan apa adanya; `users: []` → empty state satu
  *   kalimat (bukan daftar kosong menyesatkan).
- * - Tiap baris dua baris: nama · tim di atas, "x/y hari" sebagai meta di
- *   bawah — mengikuti frame Pencil, dan tetap terbaca saat kolom sempit.
- * - Karakter Raka menempel di tepi bawah kanan kartu (bagian bawah terpotong
- *   oleh `overflow-hidden`), bukan mengambang di tengah baris.
+ * - Karakter Raka duduk di pojok kanan bawah KONTEN kartu (bukan menembus
+ *   tepi kartu seperti hero): bagian bawahnya dipotong rapi oleh
+ *   `overflow-hidden`, sisi kanan tetap di dalam border.
  *   Murni dekoratif (`aria-hidden`), disembunyikan di layar sempit.
  */
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -49,9 +48,8 @@ export function AttentionCard({ attention }: { attention: DashboardAttention | u
         <img
           src={karakterRaka}
           alt=""
-          aria-hidden="true"
-          className="pointer-events-none absolute -right-2 -bottom-6 hidden h-[150px] w-auto sm:block"
           data-testid="attention-character"
+          className="pointer-events-none absolute right-4 -bottom-5 hidden h-[150px] w-auto sm:block"
         />
       </CardContent>
     </Card>
