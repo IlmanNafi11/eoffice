@@ -63,7 +63,7 @@ class WfhMonitoringController extends Controller
         // ids alike (no team-existence oracle, ship review #36) and hands
         // back the resolved team, which the repository reuses instead of
         // re-querying the same id (ship review #52 B4).
-        [$team, $denied] = $this->monitoringTeamAccess($request, $team);
+        [$resolvedTeam, $denied] = $this->monitoringTeamAccess($request, $team);
         if ($denied !== null) {
             return $denied;
         }
@@ -73,7 +73,7 @@ class WfhMonitoringController extends Controller
 
         return ApiResponse::ok(
             new MonitoringTeamDetailResource(
-                $this->wfhRepository->getTeamMonitoringDetail($team, $date),
+                $this->wfhRepository->getTeamMonitoringDetail($resolvedTeam, $date),
             ),
         );
     }

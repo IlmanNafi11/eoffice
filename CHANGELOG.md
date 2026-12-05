@@ -4,6 +4,22 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/en/1.1.0).
 Rilis internal dibatasi oleh modul; lihat `SPEC-*.md` untuk kontrak tiap modul.
 
 ## [Unreleased]
+### Fixed (ship review #53 closeout — 2026-12-06)
+- Pin default-date endpoint detail kini menggigit seam WIB/UTC:
+  `setTestNow` 23:30 (16:30 UTC) menjawab tanggal kalender yang sama di
+  kedua zona sehingga mutasi `now()->utc()` tetap hijau — instant
+  diganti ke 00:30 WIB (= 17:30 UTC hari sebelumnya) dan mutan UTC kini
+  MERAH (ship review #53 F1).
+- Sesi yang tidak ada lagi di `wfh_sessions` (baris lama setelah setting
+  disempitkan — subset valid) diurutkan PALING AKHIR, bukan seri di
+  posisi pertama: `array_search` yang mengembalikan `false` tidak lagi
+  diperlakukan sebagai indeks 0 oleh `sortBy`. Dipin test baris legacy
+  yang disisipkan lebih dulu (ship review #53 F2).
+- Komentar kontrak dikoreksi: unique constraint presensi adalah
+  `(user_id, date, session)` (`wfh_attendance_unique`), bukan
+  `(report_id, session)`; parameter `int $team` di `showTeam` tidak
+  lagi ditimpa hasil destrukturisasi `Team` (kini `$resolvedTeam`).
+
 ### Fixed (ship review #52 closeout — 2026-12-06)
 - Pin precedence 403-vs-422 di endpoint detail tim kini benar-benar
   menguji urutan di dalam `showTeam()`: aktornya memegang

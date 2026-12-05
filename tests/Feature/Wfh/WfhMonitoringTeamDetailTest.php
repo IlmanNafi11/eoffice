@@ -4,6 +4,7 @@ namespace Tests\Feature\Wfh;
 
 use App\Domains\Wfh\Models\WfhReport;
 use App\Models\Field;
+use App\Models\Setting;
 use App\Models\Team;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -355,10 +356,14 @@ class WfhMonitoringTeamDetailTest extends TestCase
      * `setTestNow` so a future default change (e.g. a UTC seam) cannot
      * silently shift which day the endpoint answers (ship review #52
      * recommended).
+     *
+     * The instant is 00:30 WIB, i.e. 17:30 UTC on the PREVIOUS day: with
+     * `23:30` (16:30 UTC) both timezones report the same calendar date, so
+     * the pin stayed green under `now()->utc()` (ship review #53 F1).
      */
     public function test_detail_defaults_date_to_now_in_app_timezone(): void
     {
-        Carbon::setTestNow('2026-12-06 23:30:00');
+        Carbon::setTestNow('2026-12-06 00:30:00');
         $team = Team::factory()->create();
         $member = User::factory()->create(['team_id' => $team->id]);
 
@@ -404,6 +409,39 @@ class WfhMonitoringTeamDetailTest extends TestCase
 
         $members = $response->json('data.members');
         $this->assertSame(['pagi', 'siang', 'sore'], $members[0]['sessions']);
+    }
+
+    /**
+     * A session value the configured `wfh_sessions` list no longer contains
+     * (rows written before the setting was narrowed — a valid subset) must
+     * sort LAST, not tie with the first configured session: bare
+     * `array_search` returns false, which `sortBy` treats as index 0
+     * (ship review #53). Insert order must still not leak.
+     */
+    public function test_detail_unconfigured_session_sorts_last(): void
+    {
+        Setting::set('wfh_sessions', ['pagi', 'siang']);
+
+        $team = Team::factory()->create();
+        $member = User::factory()->create(['team_id' => $team->id]);
+
+        $report = WfhReport::factory()->status('approved')->create([
+            'user_id' => $member->id,
+            'report_date' => now()->toDateString(),
+        ]);
+        // Insert the legacy row FIRST: it must not stay at the front and
+        // must not tie with `pagi`.
+        $this->addAttendance($report, 'sore');
+        $this->addAttendance($report, 'siang');
+
+        $admin = User::factory()->create();
+        $admin->assignRole('admin');
+        Sanctum::actingAs($admin);
+
+        $response = $this->getJson("/api/admin/wfh/monitoring/teams/{$team->id}?date=".now()->toDateString())
+            ->assertOk();
+
+        $this->assertSame(['siang', 'sore'], $response->json('data.members.0.sessions'));
     }
 
     private function addAttendance(WfhReport $report, string $session): void

@@ -248,13 +248,21 @@ class EloquentWfhRepository extends EloquentRepository implements WfhRepositoryI
                 'name' => $pair['member']->name,
                 'nip' => $pair['member']->nip,
                 'report_status' => $pair['report']?->status,
-                // Ordered pagi→siang→sore (the configured list), not insert
-                // order: the chip order must match the attendance form, and
-                // `(report_id, session)` is unique so `unique()` only drops
-                // stray duplicates defensively.
+                // Ordered by the configured session list, not insert order:
+                // the chip order must match the attendance form. A session
+                // the setting no longer lists (narrowed after old rows were
+                // written) sorts last instead of tying with index 0 —
+                // `array_search` false must not masquerade as "first"
+                // (ship review #53). `unique()` only drops stray duplicates
+                // defensively: `wfh_attendance_unique (user_id, date,
+                // session)` already forbids them per report.
                 'sessions' => $pair['report']
                     ? $pair['report']->attendances->pluck('session')->unique()
-                        ->sortBy(fn (string $session) => array_search($session, $sessionOrder, true))
+                        ->sortBy(function (string $session) use ($sessionOrder): int {
+                            $index = array_search($session, $sessionOrder, true);
+
+                            return $index === false ? count($sessionOrder) : $index;
+                        })
                         ->values()->all()
                     : [],
                 'activity_count' => $pair['report']?->activities->count() ?? 0,
