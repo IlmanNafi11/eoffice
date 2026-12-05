@@ -12,8 +12,8 @@
  */
 
 import { useState } from "react";
-import { NavLink } from "react-router-dom";
-import { ChevronRight } from "lucide-react";
+import { Link, NavLink } from "react-router-dom";
+import { ArrowRight, ChevronRight } from "lucide-react";
 import {
   Sidebar as SidebarRoot,
   SidebarContent,
@@ -27,11 +27,49 @@ import {
   SidebarMenuSub,
   SidebarMenuSubButton,
   SidebarMenuSubItem,
+  SidebarFooter,
 } from "@/components/ui/sidebar";
+import { Button } from "@/components/ui/button";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import ctaBg from "@/pages/dashboard/assets/cta-bg.webp";
 import { visibleNav, type NavItem } from "@/lib/nav-registry";
+import { can } from "@/lib/permissions";
 import { useAppSelector } from "@/store/hooks";
 import { selectUser } from "@/store/authSlice";
+
+/**
+ * Kartu CTA laporan WFH di footer sidebar (Task 7, plan wfh-monitoring-ux).
+ * Statis — tanpa state "sudah lapor hari ini" (design doc 2026-12-05):
+ * sidebar render di semua route, status harian per user butuh request
+ * tambahan per halaman. Gambar latar `cta-bg.webp` dari frame Pencil
+ * `PSiLv`; overlay `bg-card/85` menjaga kontras tema gelap. Disembunyikan
+ * saat sidebar diciutkan ke mode ikon karena kartu ini padat teks.
+ */
+function WfhReportCta() {
+  return (
+    <div
+      data-testid="sidebar-wfh-cta"
+      className="relative space-y-2 overflow-hidden rounded-xl border border-border bg-cover bg-center p-2.5 group-data-[collapsible=icon]:hidden"
+      style={{ backgroundImage: `url(${ctaBg})` }}
+    >
+      <div className="absolute inset-0 bg-card/85" aria-hidden="true" />
+      <div className="relative space-y-2">
+        <p className="text-[13px] font-semibold leading-[1.4]">
+          Laporkan WFH sebelum terlewat
+        </p>
+        <p className="text-xs leading-[1.45] text-muted-foreground">
+          Laporan hari ini belum terkirim.
+        </p>
+        <Button asChild variant="outline" size="sm" className="w-full justify-center">
+          <Link data-testid="sidebar-wfh-cta-button" to="/wfh">
+            Laporkan sekarang
+            <ArrowRight aria-hidden="true" className="size-3.5" />
+          </Link>
+        </Button>
+      </div>
+    </div>
+  );
+}
 
 /**
  * Entri dengan `children` = super menu: parent jadi tombol expand (bukan
@@ -118,6 +156,11 @@ export function Sidebar() {
             </SidebarGroupContent>
           </SidebarGroup>
         </SidebarContent>
+        {can(user, "wfh.report.create") ? (
+          <SidebarFooter>
+            <WfhReportCta />
+          </SidebarFooter>
+        ) : null}
       </SidebarRoot>
     </TooltipProvider>
   );
