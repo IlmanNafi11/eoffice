@@ -33,7 +33,7 @@
  */
 import { useEffect, useState } from "react";
 import { nextSortDirection } from "@/lib/sort-direction";
-import { formatLocalYmd, formatLongDate } from "@/lib/utils";
+import { formatLocalYmd, formatLongDate, resolveUrlDate } from "@/lib/utils";
 import type { FormEvent } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { ListFilter, Monitor } from "lucide-react";
@@ -83,7 +83,7 @@ import type {
   WfhReport,
   WfhSession,
 } from "@/api/types";
-import { can } from "@/lib/permissions";
+import { can, hasRole } from "@/lib/permissions";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import { selectUser } from "@/store/authSlice";
 import { WFH_REPORT_STATUSES } from "@/lib/wfh-report-statuses";
@@ -128,6 +128,9 @@ export function MonitoringPage() {
 
   // ── Papan Harian ──────────────────────────────────────────────────
   const canExportPdf = can(user, "wfh.report.export_pdf");
+  // Detail tim dibatasi kepala bidang/kepala tim (ship review #49 B5);
+  // backend menegakkan 403 untuk aktor lain pada endpoint detail.
+  const canViewTeamDetail = hasRole(user, "kepala_bidang") || hasRole(user, "kepala_tim");
   const [attentionOpen, setAttentionOpen] = useState(false);
 
   // ── Laporan Terbaru (state lokal, terpisah dari slice list tab laporan) ──
@@ -145,9 +148,7 @@ export function MonitoringPage() {
    * tetap Redux, design doc 2026-12-05 §3).
    */
   useEffect(() => {
-    const fromUrl = searchParams.get("date");
-    const date =
-      fromUrl !== null && /^\d{4}-\d{2}-\d{2}$/.test(fromUrl) ? fromUrl : formatLocalYmd();
+    const date = resolveUrlDate(searchParams.get("date"));
     dispatch(fetchWfhBoard({ date }));
     // Intentionally mount-only: `searchParams` yang berubah di tengah sesi
     // adalah hasil tulisan `changeBoardDate` sendiri, bukan sumber baru.
@@ -568,6 +569,7 @@ export function MonitoringPage() {
                       team={team}
                       date={boardDate}
                       canExportPdf={canExportPdf}
+                      canViewDetail={canViewTeamDetail}
                     />
                   ))}
                 </div>

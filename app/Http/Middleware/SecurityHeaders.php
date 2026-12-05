@@ -81,11 +81,14 @@ class SecurityHeaders
             // - style-src 'unsafe-inline': dibutuhkan oleh `motion` (framer
             //   motion) yang menyuntik <style> runtime; Vite build sendiri
             //   mengekstrak CSS ke berkas eksternal.
-            // - img-src blob: preview tanda tangan memakai object URL.
+            // - img-src blob: preview tanda tangan memakai object URL;
+            //   https://api.microlink.io: kartu pratinjau bukti WFH
+            //   (LinkPreview) memuat screenshot halaman tujuan dari Microlink,
+            //   hanya saat kartu dibuka (ship review #49 B3).
             // - frame-ancestors 'none': padanan modern X-Frame-Options: DENY.
             $response->headers->set(
                 'Content-Security-Policy',
-                "default-src 'self'; script-src 'self' 'sha256-TJz+Yu1g1SzfB0OY76Uzoqdyz+RPq/OiSkaXOPTauaY='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'",
+                "default-src 'self'; script-src 'self' 'sha256-TJz+Yu1g1SzfB0OY76Uzoqdyz+RPq/OiSkaXOPTauaY='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://api.microlink.io; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'",
             );
             $response->headers->set('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
         }

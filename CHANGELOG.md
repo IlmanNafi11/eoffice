@@ -61,6 +61,39 @@ Rilis internal dibatasi oleh modul; lihat `SPEC-*.md` untuk kontrak tiap modul.
 - Gate: `tsc --noEmit` bersih, Vitest 1116/1116 lulus, `vite build` sukses;
   verifikasi browser: dashboard staf/kepala bidang dan popup pratinjau link.
 
+### Fixed (full-stack, 2026-12-05 — closeout ship review #49)
+- Detail tim WFH tidak lagi merender baris tim/tanggal lama saat fetch
+  query baru GAGAL: guard basi di `TeamMonitoringDetailPage` kini
+  membandingkan `query.teamId` DAN `query.date`, dan branch error tidak lagi
+  mensyaratkan `!detail.data`. Sebelumnya back/forward ke tim atau tanggal
+  lain yang menjawab 403/500 menampilkan tabel tim sebelumnya tanpa satu pun
+  indikator error. Cabang skeleton untuk pending pertama dipulihkan
+  (`firstLoad`) supaya muat awal tetap ber-skeleton, bukan `null`.
+- `monitoringTeamAccess()` memeriksa keberadaan tim SEBELUM cabang role,
+  termasuk admin: id tim tak dikenal dulu menjawab 200 dengan `team.id:
+  null` (melanggar skema OpenAPI `MonitoringTeamDetail` yang required dan
+  non-nullable) dan header halaman kosong. Kini 403 seragam untuk semua
+  aktor — oracle keberadaan tim tetap tertutup. Deskripsi OpenAPI mencatat
+  bahwa `{team}` dibatasi digit (`Route::pattern('team', '[0-9]+')`), jadi
+  id non-numerik menjawab 404 framework dan tidak pernah sampai ke parameter
+  `int` controller.
+- URL bukti karyawan tidak lagi dikirim ke Microlink saat mount:
+  `components/ui/link-preview` memakai primitive `PreviewCard` langsung dan
+  `<img loading="lazy">` DI DALAM popup, sehingga request pihak ketiga hanya
+  terjadi setelah hover/fokus. `PreviewLinkCard` animate-ui memanggil
+  `usePreloadImage` di mount (bocor sebelum interaksi apa pun).
+- CSP `img-src` kini mengizinkan `https://api.microlink.io` — tanpa itu
+  screenshot pratinjau diblokir di semua environment non-local; test kontrak
+  `test_csp_allows_the_microlink_preview_image_host` menjaga host tetap
+  sejalan dengan komponen.
+- Link "Lihat detail" di kartu kepatuhan tim hanya dirender untuk kepala
+  bidang/kepala tim (`canViewDetail`), bukan untuk staf yang selalu
+  mendapat 403 dari endpoint detail.
+- `?date=` divalidasi ke kalender sungguhan lewat helper bersama
+  `resolveUrlDate()` (`lib/utils`): `2026-02-30` lolos regex format lama dan
+  ikut dikirim ke API; papan monitoring dan halaman detail tim sekarang
+  jatuh ke hari ini untuk tanggal mustahil.
+
 ### Fixed (full-stack, 2026-12-04 — closeout ship review #48)
 - Docblock kelas `LOCK_TTL_SECONDS` kini menjelaskan DUA rezim lock: tanda
   tangan pointer-only dengan decode di luar, foto dengan kuota + store +

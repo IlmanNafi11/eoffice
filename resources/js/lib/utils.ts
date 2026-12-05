@@ -11,6 +11,21 @@ export function formatLocalYmd(date: Date = new Date()): string {
   return `${date.getFullYear()}-${m}-${day}`;
 }
 
+/**
+ * Nilai `?date=` yang dipercaya: format `YYYY-MM-DD` DAN tanggal kalender
+ * yang sungguhan ada (`2026-02-30` ditolak — regex saja menerimanya). Nilai
+ * tidak valid jatuh ke `fallback` (default: hari ini) — kontrak sama untuk
+ * papan monitoring dan halaman detail tim (ship review #49 B6).
+ */
+export function resolveUrlDate(raw: string | null, fallback = formatLocalYmd()): string {
+  if (raw === null || !/^\d{4}-\d{2}-\d{2}$/.test(raw)) return fallback;
+  const [y, m, d] = raw.split("-").map(Number) as [number, number, number];
+  const parsed = new Date(y, m - 1, d);
+  return parsed.getFullYear() === y && parsed.getMonth() === m - 1 && parsed.getDate() === d
+    ? raw
+    : fallback;
+}
+
 /** Inisial nama untuk avatar fallback ("Budi Santoso" → "BS"). */
 export function initials(name: string): string {
   return name

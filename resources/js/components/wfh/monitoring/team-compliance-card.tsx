@@ -4,7 +4,10 @@
  * "Unduh PDF" (gated `wfh.report.export_pdf`), progress bar 2 segmen
  * (Sudah lapor / Belum lapor, warna `--chart-*`), lalu footer satu baris:
  * grup dua stat di kiri dan link "Lihat detail" ke halaman detail tim
- * untuk tanggal board (Task 5, plan wfh-monitoring-ux).
+ * untuk tanggal board (Task 5, plan wfh-monitoring-ux). Link detail hanya
+ * untuk kepala bidang/kepala tim (ship review #49 B5): backend menegakkan
+ * 403 untuk aktor lain, jadi staf tidak boleh melihat link yang selalu
+ * berujung 403.
  * Kepatuhan = laporan tersubmit; absensi informasional sehingga segmen atau
  * label "Tidak absen" tidak pernah muncul di sini.
  */
@@ -26,9 +29,11 @@ interface TeamComplianceCardProps {
   team: MonitoringTeam;
   date: string;
   canExportPdf: boolean;
+  /** Hanya kepala bidang/kepala tim punya cakupan detail tim di backend. */
+  canViewDetail: boolean;
 }
 
-function TeamComplianceCard({ team, date, canExportPdf }: TeamComplianceCardProps) {
+function TeamComplianceCard({ team, date, canExportPdf, canViewDetail }: TeamComplianceCardProps) {
   return (
     <Card data-testid={`team-compliance-${team.id}`}>
       <CardHeader className="flex flex-row items-start justify-between gap-2">
@@ -88,14 +93,16 @@ function TeamComplianceCard({ team, date, canExportPdf }: TeamComplianceCardProp
               Belum lapor
             </span>
           </div>
-          <Link
-            data-testid={`team-detail-${team.id}`}
-            to={`/monitoring/teams/${team.id}?date=${date}`}
-            className="flex shrink-0 items-center gap-0.5 text-sm font-medium text-primary hover:underline"
-          >
-            Lihat detail
-            <ChevronRight aria-hidden="true" className="size-4" />
-          </Link>
+          {canViewDetail ? (
+            <Link
+              data-testid={`team-detail-${team.id}`}
+              to={`/monitoring/teams/${team.id}?date=${date}`}
+              className="flex shrink-0 items-center gap-0.5 text-sm font-medium text-primary hover:underline"
+            >
+              Lihat detail
+              <ChevronRight aria-hidden="true" className="size-4" />
+            </Link>
+          ) : null}
         </div>
       </CardContent>
     </Card>

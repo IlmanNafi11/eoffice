@@ -5,7 +5,31 @@
  * hanya memakai maksimal dua kata pertama.
  */
 import { describe, it, expect } from "vitest";
-import { formatLocalYmd, formatLongDate, initials } from "@/lib/utils";
+import { formatLocalYmd, formatLongDate, initials, resolveUrlDate } from "@/lib/utils";
+
+describe("resolveUrlDate", () => {
+  it("memakai tanggal format valid dan kalender nyata apa adanya", () => {
+    expect(resolveUrlDate("2026-12-01")).toBe("2026-12-01");
+    expect(resolveUrlDate("2024-02-29")).toBe("2024-02-29"); // tahun kabisat
+  });
+
+  it("menolak tanggal kalender mustahil yang lolos regex format", () => {
+    // Ship review #49 B6 — `2026-02-30` berformat benar tapi tidak pernah ada.
+    expect(resolveUrlDate("2026-02-30", "fallback")).toBe("fallback");
+    expect(resolveUrlDate("2026-13-01", "fallback")).toBe("fallback");
+    expect(resolveUrlDate("2025-02-29", "fallback")).toBe("fallback");
+  });
+
+  it("menolak format lain dan nilai kosong", () => {
+    expect(resolveUrlDate(null, "fallback")).toBe("fallback");
+    expect(resolveUrlDate("2026-2-3", "fallback")).toBe("fallback");
+    expect(resolveUrlDate("bukan-tanggal", "fallback")).toBe("fallback");
+  });
+
+  it("default fallback adalah tanggal hari ini (lokal)", () => {
+    expect(resolveUrlDate("2026-02-30")).toBe(formatLocalYmd());
+  });
+});
 
 describe("formatLongDate", () => {
   it("memformat yyyy-MM-dd menjadi tanggal panjang id-ID", () => {

@@ -118,14 +118,23 @@ trait ResolvesMonitoringScope
     {
         $user = $request->user();
 
+        // Existence comes BEFORE the role branches, admin included: an
+        // unknown id used to answer 200 with a null team to an admin, which
+        // broke the OpenAPI contract (`MonitoringTeamDetail.team.id/name`
+        // are required and non-nullable) and rendered an empty header. The
+        // answer stays the same uniform 403 for every actor, so the endpoint
+        // is still not a team-existence oracle (ship review #36, #49 B2).
+        $team = Team::find($teamId);
+        if ($team === null) {
+            return ApiResponse::fail('Tim tidak berada dalam cakupan monitoring Anda.', 403);
+        }
+
         if ($user->hasRole(Roles::ADMIN)) {
             return null;
         }
 
         $actorFieldId = FieldLeadership::ledFieldId($user);
-        $team = Team::find($teamId);
-        $allowed = $team !== null
-            && $actorFieldId !== null
+        $allowed = $actorFieldId !== null
             && $team->field_id === $actorFieldId
             && match (true) {
                 $user->hasRole(Roles::KEPALA_BIDANG) => true,

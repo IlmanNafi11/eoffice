@@ -38,10 +38,20 @@ function team(overrides: Partial<MonitoringTeam> = {}): MonitoringTeam {
   return { id: 3, name: "Tim Aplikasi", member_count: 9, submitted: 7, not_submitted: 2, ...overrides };
 }
 
-function renderCard(teamValue: MonitoringTeam, date = "2026-11-30", canExportPdf = false) {
+function renderCard(
+  teamValue: MonitoringTeam,
+  date = "2026-11-30",
+  canExportPdf = false,
+  canViewDetail = false,
+) {
   render(
     <MemoryRouter>
-      <TeamComplianceCard team={teamValue} date={date} canExportPdf={canExportPdf} />
+      <TeamComplianceCard
+        team={teamValue}
+        date={date}
+        canExportPdf={canExportPdf}
+        canViewDetail={canViewDetail}
+      />
     </MemoryRouter>,
   );
 }
@@ -66,12 +76,22 @@ describe("TeamComplianceCard", () => {
   });
 
   it("links the footer detail affordance to the team page for the board date", () => {
-    renderCard(team(), "2026-12-01");
+    renderCard(team(), "2026-12-01", false, true);
 
     const link = screen.getByTestId("team-detail-3");
     expect(link.getAttribute("href")).toBe("/monitoring/teams/3?date=2026-12-01");
     expect(link.textContent).toBe("Lihat detail");
     expect(link.tagName).toBe("A");
+  });
+
+  it("hides the detail link for users outside kepala bidang/tim", () => {
+    // Ship review #49 B5: hanya kepala bidang/kepala tim yang punya cakupan
+    // detail tim (backend menegakkan 403 untuk staf); staf tidak boleh
+    // melihat link yang selalu berujung 403.
+    renderCard(team());
+
+    expect(screen.queryByTestId("team-detail-3")).toBeNull();
+    expect(screen.queryByText("Lihat detail")).toBeNull();
   });
 
   it("progress bar segment widths follow proportions", () => {

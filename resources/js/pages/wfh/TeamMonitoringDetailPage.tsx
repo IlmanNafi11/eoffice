@@ -30,7 +30,7 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { WfhStatusBadge } from "@/components/wfh/status-badge";
 import { WFH_SESSION_LABELS } from "@/lib/wfh-session-labels";
-import { formatLocalYmd, formatLongDate } from "@/lib/utils";
+import { formatLongDate, resolveUrlDate } from "@/lib/utils";
 import type { MonitoringTeamMember, WfhSession } from "@/api/types";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import {
@@ -38,9 +38,9 @@ import {
   selectWfhMonitoringTeamDetail,
 } from "@/store/wfhMonitoringSlice";
 
-/** `?date=` valid `YYYY-MM-DD` dipakai apa adanya; selain itu hari ini. */
+/** `?date=` valid kalender dipakai apa adanya; selain itu hari ini. */
 function resolveDate(raw: string | null): string {
-  return raw !== null && /^\d{4}-\d{2}-\d{2}$/.test(raw) ? raw : formatLocalYmd();
+  return resolveUrlDate(raw);
 }
 
 /** Tanda pisah untuk nilai yang tidak ada (NIP sesi kosong). */
@@ -116,10 +116,16 @@ export function TeamMonitoringDetailPage() {
     );
   }
 
-  // Stale-data guard: sementara tim LAIN dimuat (navigasi detail→detail),
-  // tampilkan skeleton, bukan isi tim sebelumnya.
-  const stale = detail.data !== null && detail.query?.teamId !== id;
-  if ((detail.status === "loading" && !detail.data) || stale) {
+  // Stale-data guard: query (tim ATAU tanggal) yang tidak cocok dengan URL
+  // adalah data basi — render skeleton, bukan isi sebelumnya. Fetch yang
+  // gagal juga: error query terkini harus tampil meski data lama masih
+  // tersimpan di slice (ship review #49 B1 — sebelumnya guard hanya
+  // membandingkan teamId dan error butuh `!detail.data`, sehingga fetch
+  // tim/tanggal lain yang gagal merender baris data lama tanpa alert).
+  const queryStale =
+    detail.query === null || detail.query.teamId !== id || detail.query.date !== date;
+  const firstLoad = detail.status === "loading" && detail.data === null;
+  if (queryStale || firstLoad) {
     return (
       <div className="space-y-2" data-testid="team-detail-loading">
         <Skeleton className="h-8 w-64" />
@@ -129,7 +135,7 @@ export function TeamMonitoringDetailPage() {
     );
   }
 
-  if (detail.error && !detail.data) {
+  if (detail.error) {
     return (
       <div className="flex flex-col gap-3">
         <p

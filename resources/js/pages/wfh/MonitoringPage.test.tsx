@@ -430,6 +430,17 @@ describe("MonitoringPage — tanggal papan di URL", () => {
     expect(mockedBoard).toHaveBeenCalledWith({ date: todayLocal() });
   });
 
+  it("mount dengan ?date= tanggal kalender mustahil → jatuh ke hari ini", async () => {
+    // Ship review #49 B6: `2026-02-30` lolos regex format tapi bukan tanggal
+    // nyata; board tidak boleh mengirimnya ke API.
+    renderPageAs(userAdmin, "/monitoring?date=2026-02-30");
+
+    await waitFor(() => {
+      expect(mockedBoard).toHaveBeenCalledTimes(1);
+    });
+    expect(mockedBoard).toHaveBeenCalledWith({ date: todayLocal() });
+  });
+
   it("pindah tanggal lewat navigasi → URL ditulis ulang dengan tanggal baru", async () => {
     renderPageAs(userAdmin, "/monitoring?date=2026-07-10");
     await waitFor(() => {

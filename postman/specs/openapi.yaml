@@ -6687,7 +6687,10 @@ paths:
         filter uses: admin → any team; kepala_bidang → any team inside the
         field they head; kepala_tim → their first led team only; any other
         actor → 403. An unknown team id answers the same 403 as an
-        out-of-scope one (no team-existence oracle).
+        out-of-scope one (no team-existence oracle). The route constrains
+        `{team}` to digits (global `Route::pattern('team', '[0-9]+')`),
+        so a non-numeric id answers the framework's 404 and never reaches
+        the controller's `int` parameter.
       parameters:
         - name: team
           in: path

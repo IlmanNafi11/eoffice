@@ -16,7 +16,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Mock } from "vitest";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { createMemoryRouter, MemoryRouter, Route, Routes, RouterProvider } from "react-router-dom";
 import { Provider } from "react-redux";
 import type { MonitoringTeamDetail } from "@/api/types";
 import { ApiError } from "@/api/client";
@@ -149,6 +149,16 @@ describe("TeamMonitoringDetailPage — muat & header", () => {
       expect(mockedDetail).toHaveBeenCalledWith(7, { date: todayLocal() });
     });
   });
+
+  it("?date= berformat benar tapi bukan tanggal kalender (2026-02-30) jatuh ke hari ini", async () => {
+    // Ship review #49 B6: regex `YYYY-MM-DD` saja menerima 2026-02-30 dan
+    // mengirimkannya ke API; validasi harus memeriksa kalender sungguhan.
+    renderPage("/monitoring/teams/7?date=2026-02-30");
+
+    await waitFor(() => {
+      expect(mockedDetail).toHaveBeenCalledWith(7, { date: todayLocal() });
+    });
+  });
 });
 
 describe("TeamMonitoringDetailPage — tabel anggota", () => {
@@ -234,3 +244,60 @@ describe("TeamMonitoringDetailPage — status & error", () => {
     expect(alert.textContent).toBe("Terjadi kesalahan pada server.");
   });
 });
+describe("TeamMonitoringDetailPage — stale data lintas tim/tanggal", () => {
+  /**
+   * Bug yang dipin: guard basi lama hanya membandingkan `teamId` (bukan
+   * `date`) dan branch error mensyaratkan `!detail.data`, sehingga fetch
+   * tim/tanggal lain yang GAGAL merender data tim/tanggal sebelumnya
+   * tanpa indikator error apa pun. Navigasi harus terjadi di SATU store
+   * yang sama (seperti back/forward sungguhan) — remount dengan store
+   * baru tidak akan pernah mereproduksinya.
+   */
+  function renderWithNavigation(initialPath: string) {
+    const store = makeStore();
+    store.dispatch(setUser(user));
+    const router = createMemoryRouter(
+      [
+        { path: "/monitoring/teams/:teamId", element: <TeamMonitoringDetailPage /> },
+        { path: "/monitoring", element: <p>papan-stub</p> },
+      ],
+      { initialEntries: [initialPath] },
+    );
+    render(
+      <Provider store={store}>
+        <RouterProvider router={router} />
+      </Provider>,
+    );
+    return router;
+  }
+
+  it("sukses tim A → navigasi tim B gagal → error, bukan baris tim A", async () => {
+    const router = renderWithNavigation("/monitoring/teams/7?date=2026-12-01");
+    expect(await screen.findByText("Tim Aplikasi")).toBeTruthy();
+
+    mockedDetail.mockRejectedValueOnce(
+      new ApiError("http", "Tim tidak berada dalam cakupan monitoring Anda.", { status: 403 }),
+    );
+    await router.navigate("/monitoring/teams/9?date=2026-12-01");
+
+    const alert = await screen.findByTestId("team-detail-error");
+    expect(alert.getAttribute("role")).toBe("alert");
+    expect(screen.queryByTestId("team-detail-table")).toBeNull();
+    expect(screen.queryByText("Tim Aplikasi")).toBeNull();
+  });
+
+  it("sukses tim A (tanggal D1) → navigasi tanggal D2 gagal → error, bukan baris D1", async () => {
+    const router = renderWithNavigation("/monitoring/teams/7?date=2026-12-01");
+    expect(await screen.findByText("Tim Aplikasi")).toBeTruthy();
+
+    mockedDetail.mockRejectedValueOnce(
+      new ApiError("http", "Request failed with status code 500", { status: 500 }),
+    );
+    await router.navigate("/monitoring/teams/7?date=2026-12-02");
+
+    const alert = await screen.findByTestId("team-detail-error");
+    expect(alert.textContent).toBe("Terjadi kesalahan pada server.");
+    expect(screen.queryByTestId("team-detail-table")).toBeNull();
+  });
+});
+

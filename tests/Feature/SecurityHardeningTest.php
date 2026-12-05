@@ -163,6 +163,29 @@ class SecurityHardeningTest extends TestCase
         );
     }
 
+    /**
+     * Ship review #49 B3: kartu pratinjau bukti WFH memuat screenshot dari
+     * `https://api.microlink.io/...` (hanya saat hover — lihat
+     * LinkPreview). Tanpa `img-src https://api.microlink.io` CSP memblokir
+     * gambarnya di semua env non-local. Test kontrak ini RED bila host
+     * hilang ATAU seseorang mengganti host pratinjau tanpa memperbarui CSP.
+     */
+    public function test_csp_allows_the_microlink_preview_image_host(): void
+    {
+        app()['env'] = 'testing';
+
+        $csp = (string) $this->get('/up')->headers->get('Content-Security-Policy');
+
+        $imgSrc = collect(explode(';', $csp))
+            ->first(fn (string $directive) => str_starts_with(trim($directive), 'img-src'));
+        $this->assertNotNull($imgSrc, 'CSP harus tetap mendeklarasikan img-src.');
+        $this->assertStringContainsString(
+            'https://api.microlink.io',
+            $imgSrc,
+            'img-src harus mengizinkan host screenshot pratinjau (api.microlink.io).',
+        );
+    }
+
     public function test_login_rate_limited_after_five_attempts(): void
     {
         $this->createAdmin();

@@ -135,8 +135,67 @@ class WfhMonitoringTeamDetailTest extends TestCase
         $this->assertSame(0, $members[0]['activity_count']);
     }
 
+    public function test_admin_unknown_team_id_answers_same_uniform_403(): void
+    {
+        // Admin bypasses the scope rules, so an unknown id used to answer 200
+        // with `team.id: null`, breaking the OpenAPI contract (required,
+        // non-nullable) and the detail page's header. Unknown ids answer the
+        // SAME 403 every other actor gets — no existence oracle, no null team.
+        $admin = User::factory()->create();
+        $admin->assignRole('admin');
+        Sanctum::actingAs($admin);
+
+        $this->getJson('/api/admin/wfh/monitoring/teams/999999')
+            ->assertForbidden()
+            ->assertJsonPath('success', false);
+    }
+
+    public function test_detail_keeps_a_rejected_only_member_visible(): void
+    {
+        // Half of the PDF-parity claim: a member whose only non-draft report
+        // is rejected keeps that row and surfaces status `rejected` — the
+        // member is NOT dropped to "belum lapor".
+        $team = Team::factory()->create();
+        $member = User::factory()->create(['team_id' => $team->id]);
+
+        WfhReport::factory()->status('rejected')->create([
+            'user_id' => $member->id,
+            'report_date' => now()->toDateString(),
+        ]);
+
+        $admin = User::factory()->create();
+        $admin->assignRole('admin');
+        Sanctum::actingAs($admin);
+
+        $members = collect($this->getJson("/api/admin/wfh/monitoring/teams/{$team->id}")
+            ->assertOk()
+            ->json('data.members'));
+
+        $this->assertSame('rejected', $members->firstWhere('id', $member->id)['report_status']);
+    }
+
+    public function test_detail_excludes_inactive_members(): void
+    {
+        $team = Team::factory()->create();
+        $active = User::factory()->create(['team_id' => $team->id]);
+        $inactive = User::factory()->create(['team_id' => $team->id, 'is_active' => false]);
+
+        $admin = User::factory()->create();
+        $admin->assignRole('admin');
+        Sanctum::actingAs($admin);
+
+        $response = $this->getJson("/api/admin/wfh/monitoring/teams/{$team->id}")->assertOk();
+
+        $ids = array_column($response->json('data.members'), 'id');
+        $this->assertContains($active->id, $ids);
+        $this->assertNotContains($inactive->id, $ids);
+        $this->assertSame(1, $response->json('data.team.member_count'));
+
+    }
+
     public function test_detail_ignores_draft_and_prefers_live_over_rejected(): void
     {
+
         $team = Team::factory()->create(['name' => 'Tim Seleksi']);
         $draftOnly = User::factory()->create(['team_id' => $team->id, 'name' => 'Cici Draft']);
         $liveWinner = User::factory()->create(['team_id' => $team->id, 'name' => 'Andi Live']);
@@ -184,6 +243,20 @@ class WfhMonitoringTeamDetailTest extends TestCase
     public function test_unauthenticated_401(): void
     {
         $this->getJson('/api/admin/wfh/monitoring/teams/1')->assertStatus(401);
+    }
+
+    /**
+     * Ship review #49 B7: the route constrains `{team}` to digits. A
+     * non-numeric id never reaches the controller (which types the parameter
+     * `int`), so it answers the framework's 404 — not a 500 TypeError.
+     */
+    public function test_non_numeric_team_id_answers_404_from_route_constraint(): void
+    {
+        $admin = User::factory()->create();
+        $admin->assignRole('admin');
+        Sanctum::actingAs($admin);
+
+        $this->getJson('/api/admin/wfh/monitoring/teams/not-a-number')->assertNotFound();
     }
 
     private function addAttendance(WfhReport $report, string $session): void
