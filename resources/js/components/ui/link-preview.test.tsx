@@ -68,3 +68,47 @@ describe("LinkPreview", () => {
     }
   });
 });
+
+describe("LinkPreview — skema URL", () => {
+  /**
+   * Ship review #50 SecAudit50: buildPreviewSrc menyisipkan href mentah ke
+   * URL Microlink. Untuk `javascript:`/`data:` itu berarti menyerahkan
+   * eksekusi ke layanan pihak ketiga saat pengguna hover. Non-HTTP harus
+   * dirender sebagai anchor polos, tanpa kartu pratinjau.
+   */
+  it.each([
+    "javascript:alert(1)",
+    "data:text/html,<script>alert(1)</script>",
+    "mailto:a@b.test",
+    "ftp://files.example.test/bukti",
+  ])("skema non-HTTP (%s) dirender tanpa kartu pratinjau", async (href) => {
+    vi.useFakeTimers();
+    try {
+      render(<LinkPreview href={href} />);
+
+      const link = screen.getByRole("link", { name: href });
+      expect(link.tagName).toBe("A");
+      // React sendiri menolak `javascript:` sebagai href (diganti pesan
+      // blokir); yang penting skema itu tidak pernah sampai ke Microlink.
+      if (!href.startsWith("javascript:")) {
+        expect(link.getAttribute("href")).toBe(href);
+      }
+
+      link.dispatchEvent(new window.MouseEvent("mouseenter", { bubbles: true }));
+      await act(async () => {
+        vi.advanceTimersByTime(700);
+      });
+
+      expect(document.body.querySelector('img[src*="microlink"]')).toBeNull();
+      expect(document.head.querySelectorAll('link[rel="preload"]')).toHaveLength(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("http(s) tetap memakai kartu pratinjau", () => {
+    expect(isPreviewableUrl("https://example.test/a")).toBe(true);
+    expect(isPreviewableUrl("http://example.test/a")).toBe(true);
+    expect(isPreviewableUrl("javascript:alert(1)")).toBe(false);
+  });
+});

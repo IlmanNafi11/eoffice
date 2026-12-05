@@ -15,6 +15,7 @@ use Tests\TestCase;
 class OpenApiMonitoringTeamDetailContractTest extends TestCase
 {
     private const SPEC = 'postman/specs/openapi.yaml';
+
     private const PATH = '/api/admin/wfh/monitoring/teams/{team}';
 
     private function operation(): array
