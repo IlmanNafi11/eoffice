@@ -299,6 +299,36 @@ describe("TeamMonitoringDetailPage — stale data lintas tim/tanggal", () => {
     expect(alert.textContent).toBe("Terjadi kesalahan pada server.");
     expect(screen.queryByTestId("team-detail-table")).toBeNull();
   });
+
+  /**
+   * Ship review #52: separuh "tanggal" dari guard stale tidak terpin —
+   * test di atas hanya mengamati state AKHIR setelah fetch gagal, sehingga
+   * menghapus `|| detail.query.date !== date` tetap hijau. Test ini
+   * menahan fetch D2 (promise belum resolve) dan mengamati jendela
+   * in-flight: baris D1 TIDAK boleh tampak tanpa indikator, skeleton harus
+   * muncul. Baru setelah resolve, baris D2 menggantikan skeleton.
+   */
+  it("sukses tim A (D1) → navigasi D2 in-flight → skeleton, bukan baris D1", async () => {
+    const router = renderWithNavigation("/monitoring/teams/7?date=2026-12-01");
+    expect(await screen.findByText("Tim Aplikasi")).toBeTruthy();
+    expect(screen.getByTestId("team-detail-table")).toBeTruthy();
+
+    let resolve!: (value: MonitoringTeamDetail) => void;
+    mockedDetail.mockReturnValueOnce(
+      new Promise<MonitoringTeamDetail>((r) => {
+        resolve = r;
+      }),
+    );
+    await router.navigate("/monitoring/teams/7?date=2026-12-02");
+
+    // In-flight D2: skeleton, bukan baris D1 (tim sama, tanggal beda).
+    expect(await screen.findByTestId("team-detail-loading")).toBeTruthy();
+    expect(screen.queryByTestId("team-detail-table")).toBeNull();
+    expect(screen.queryByText("Tim Aplikasi")).toBeNull();
+
+    resolve({ ...detail, date: "2026-12-02" });
+    expect(await screen.findByTestId("team-detail-table")).toBeTruthy();
+  });
 });
 
 describe("TeamMonitoringDetailPage — route & label contracts", () => {

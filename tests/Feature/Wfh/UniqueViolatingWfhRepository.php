@@ -7,6 +7,7 @@ use App\Domains\Wfh\Models\WfhAttendance;
 use App\Domains\Wfh\Models\WfhReport;
 use App\Domains\Wfh\Models\WfhReportActivity;
 use App\Domains\Wfh\Repositories\WfhRepositoryInterface;
+use App\Models\Team;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\QueryException;
@@ -188,9 +189,9 @@ class UniqueViolatingWfhRepository implements RepositoryInterface, WfhRepository
         return $this->real->getMonitoringOverview($date, $teamId, $fieldId);
     }
 
-    public function getTeamMonitoringDetail(int $teamId, string $date): array
+    public function getTeamMonitoringDetail(Team $team, string $date): array
     {
-        return $this->real->getTeamMonitoringDetail($teamId, $date);
+        return $this->real->getTeamMonitoringDetail($team, $date);
     }
 
     public function insertOrIgnoreReminderSends(array $rows): array

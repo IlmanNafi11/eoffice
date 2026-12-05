@@ -40,11 +40,15 @@ export function hasRole(user: MaybeUser<RoleUser>, role: string): boolean {
  * True bila user boleh membuka halaman detail satu tim di papan monitoring.
  *
  * Cermin klien dari `ResolvesMonitoringScope::monitoringTeamAccess` (backend
- * tetap sumber kebenaran; helper ini hanya menyembunyikan tautan yang PASTI
- * berakhir 403). Tiga role itu yang punya cakupan detail tim: admin (semua
- * tim), kepala_bidang (tim di bidangnya), kepala_tim (tim pertama yang
- * dipimpin). Aktor lain — termasuk staf pemegang `wfh.monitoring.view` —
- * ditolak backend untuk setiap id eksplisit.
+ * tetap sumber kebenaran; helper ini hanya menyembunyikan tautan yang
+ * berakhir 403 menurut perkiraan role — role-holder yang kehilangan
+ * permission bisa masih melihat link yang 403). Role-role ini UMUMNYA
+ * punya cakupan detail tim: admin (semua tim), kepala_bidang (tim di
+ * bidang yang dipimpin), kepala_tim (tim pertama yang dipimpin) — tapi
+ * keanggotaan tim/bidang tetap disyaratkan backend: kepala tanpa
+ * tim/bidang yang bisa diresolvakan dijawab 403 untuk
+ * setiap id eksplisit. Aktor lain — termasuk staf pemegang
+ * `wfh.monitoring.view` — ditolak backend untuk setiap id eksplisit.
  */
 export function canViewTeamDetail(user: MaybeUser<RoleUser>): boolean {
   return (

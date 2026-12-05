@@ -82,7 +82,8 @@ trait ResolvesMonitoringScope
                 // closed: any other actor holding wfh.monitoring.view gets
                 // 403 for EVERY explicit id, own team included — the
                 // own-team board is the no-filter branch below.
-                if (($resp = $this->monitoringTeamAccess($request, $teamId)) !== null) {
+                [$_, $resp] = $this->monitoringTeamAccess($request, $teamId);
+                if ($resp !== null) {
                     return $resp;
                 }
             } elseif (FieldLeadership::isHeadOf($user, $actorFieldId)) {
@@ -107,14 +108,21 @@ trait ResolvesMonitoringScope
      * they head; kepala_tim → their first led team only
      * (`orderBy('id')`, the same resolution DashboardScope/remind use);
      * every other `wfh.monitoring.view` holder → 403 for every explicit id,
-     * own team included (the own-team board is the no-filter branch).
+     * own team included (the own-team board is the no-filter branch). The
+     * board ignores an explicit filter for admin entirely (full-field
+     * board), while the detail endpoint answers 403 for an unknown id even
+     * to admin — the resource contract requires a real team row.
      *
-     * Returns null when allowed, the 403 response otherwise. An unknown
-     * team id answers this same 403 — deliberately no `exists` rule and no
-     * route-model binding, so the endpoint is not a team-existence oracle
-     * (ship review #36). Validation stays with the caller.
+     * Returns the resolved team on allow (the caller reuses it instead of
+     * re-querying the same id), null-allow via return value is signalled by
+     * the array shape; an unknown team id answers the same 403 as an
+     * out-of-scope one — deliberately no `exists` rule and no route-model
+     * binding, so the endpoint is not a team-existence oracle (ship review
+     * #36). Validation stays with the caller.
+     *
+     * @return array{0: Team, 1: null}|array{0: null, 1: JsonResponse}
      */
-    private function monitoringTeamAccess(Request $request, int $teamId): ?JsonResponse
+    private function monitoringTeamAccess(Request $request, int $teamId): array
     {
         $user = $request->user();
 
@@ -126,11 +134,11 @@ trait ResolvesMonitoringScope
         // is still not a team-existence oracle (ship review #36, #49 B2).
         $team = Team::find($teamId);
         if ($team === null) {
-            return ApiResponse::fail('Tim tidak berada dalam cakupan monitoring Anda.', 403);
+            return [null, ApiResponse::fail('Tim tidak berada dalam cakupan monitoring Anda.', 403)];
         }
 
         if ($user->hasRole(Roles::ADMIN)) {
-            return null;
+            return [$team, null];
         }
 
         $actorFieldId = FieldLeadership::ledFieldId($user);
@@ -142,6 +150,8 @@ trait ResolvesMonitoringScope
                 default => false,
             };
 
-        return $allowed ? null : ApiResponse::fail('Tim tidak berada dalam cakupan monitoring Anda.', 403);
+        return $allowed
+            ? [$team, null]
+            : [null, ApiResponse::fail('Tim tidak berada dalam cakupan monitoring Anda.', 403)];
     }
 }

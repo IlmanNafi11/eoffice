@@ -5,9 +5,9 @@
  * (Sudah lapor / Belum lapor, warna `--chart-*`), lalu footer satu baris:
  * grup dua stat di kiri dan link "Lihat detail" ke halaman detail tim
  * untuk tanggal board (Task 5, plan wfh-monitoring-ux). Link detail hanya
- * untuk kepala bidang/kepala tim (ship review #49 B5): backend menegakkan
- * 403 untuk aktor lain, jadi staf tidak boleh melihat link yang selalu
- * berujung 403.
+ * untuk admin/kepala bidang/kepala tim (ship review #49 B5): backend
+ * menegakkan 403 untuk aktor lain, jadi staf tidak boleh melihat link yang
+ * selalu berujung 403.
  * Kepatuhan = laporan tersubmit; absensi informasional sehingga segmen atau
  * label "Tidak absen" tidak pernah muncul di sini.
  */
@@ -29,7 +29,7 @@ interface TeamComplianceCardProps {
   team: MonitoringTeam;
   date: string;
   canExportPdf: boolean;
-  /** Hanya kepala bidang/kepala tim punya cakupan detail tim di backend. */
+  /** Hanya admin/kepala bidang/kepala tim punya cakupan detail tim di backend. */
   canViewDetail: boolean;
 }
 

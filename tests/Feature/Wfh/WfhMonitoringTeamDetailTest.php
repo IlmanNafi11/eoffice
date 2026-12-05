@@ -297,19 +297,113 @@ class WfhMonitoringTeamDetailTest extends TestCase
 
     /**
      * Error-contract precedence: access (403) must win over validation
-     * (422) — an out-of-scope caller probing with a malformed date learns
-     * only "unauthorized", not that the request reached the validator.
-     * `monitoringTeamAccess()` runs before `validate()` in showTeam(); pin
-     * the ordering so a refactor cannot swap them.
+     * (422) — a permission holder outside the scope probing with a
+     * malformed date learns only "unauthorized", not that the request
+     * reached the validator. The actor HOLDS `wfh.monitoring.view` (the
+     * route middleware and authorize() both pass) and the team id names a
+     * real, resolvable team outside the actor's scope — so the ONLY gate
+     * that can produce the 403 is `monitoringTeamAccess()` inside
+     * showTeam(). A bare staf without the permission would be answered by
+     * the middleware before the controller runs, and swapping the ordering
+     * inside showTeam() would stay green (ship review #51 B1: the actor
+     * was exactly that bare staf).
      */
     public function test_403_precedes_date_validation(): void
     {
-        $staff = User::factory()->create();
-        $staff->assignRole('staf');
-        Sanctum::actingAs($staff);
+        $fieldA = Field::factory()->create();
+        $teamA1 = Team::factory()->create(['field_id' => $fieldA->id]);
+        $teamA2 = Team::factory()->create(['field_id' => $fieldA->id]);
 
-        $this->getJson('/api/admin/wfh/monitoring/teams/1?date=not-a-date')
+        $kepalaTim = User::factory()->create(['team_id' => $teamA1->id]);
+        $kepalaTim->assignRole('kepala_tim');
+        $teamA1->update(['leader_id' => $kepalaTim->id]);
+        $kepalaTim->givePermissionTo('wfh.monitoring.view');
+        Sanctum::actingAs($kepalaTim);
+
+        // Resolvable team, wrong scope: 403 from the access check, not the
+        // middleware and not the validator.
+        $this->getJson("/api/admin/wfh/monitoring/teams/{$teamA2->id}?date=not-a-date")
             ->assertStatus(403);
+    }
+
+    /**
+     * Mirror case: the SAME permission-holding actor opening an IN-SCOPE
+     * team with the same malformed date reaches the validator and answers
+     * 422 — pinning that the 403 above is scope-driven ordering, not a
+     * blanket date rejection.
+     */
+    public function test_422_for_in_scope_team_with_malformed_date(): void
+    {
+        $fieldA = Field::factory()->create();
+        $teamA1 = Team::factory()->create(['field_id' => $fieldA->id]);
+
+        $kepalaTim = User::factory()->create(['team_id' => $teamA1->id]);
+        $kepalaTim->assignRole('kepala_tim');
+        $teamA1->update(['leader_id' => $kepalaTim->id]);
+        $kepalaTim->givePermissionTo('wfh.monitoring.view');
+        Sanctum::actingAs($kepalaTim);
+
+        $this->getJson("/api/admin/wfh/monitoring/teams/{$teamA1->id}?date=not-a-date")
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('date');
+    }
+
+    /**
+     * The default-date path the client exercises when the board opens the
+     * detail page from a bare link: an omitted `?date=` must resolve to
+     * `now()` in the APP timezone (Asia/Jakarta) — pinned with
+     * `setTestNow` so a future default change (e.g. a UTC seam) cannot
+     * silently shift which day the endpoint answers (ship review #52
+     * recommended).
+     */
+    public function test_detail_defaults_date_to_now_in_app_timezone(): void
+    {
+        Carbon::setTestNow('2026-12-06 23:30:00');
+        $team = Team::factory()->create();
+        $member = User::factory()->create(['team_id' => $team->id]);
+
+        $admin = User::factory()->create();
+        $admin->assignRole('admin');
+        Sanctum::actingAs($admin);
+
+        $response = $this->getJson("/api/admin/wfh/monitoring/teams/{$team->id}")->assertOk();
+
+        $this->assertSame('2026-12-06', $response->json('data.date'));
+        // The members listed are for THAT resolved date, not a stale one.
+        $this->assertSame([$member->id], array_column($response->json('data.members'), 'id'));
+    }
+
+    /**
+     * The session chips must follow the configured session order
+     * (pagi→siang→sore), not the insert order of the attendance rows, and
+     * the unique index guarantee must hold even if a stray duplicate
+     * slipped in (ship review #52: `pluck()->filter()` returned insert
+     * order and a dupes pair would collide the React key).
+     */
+    public function test_detail_sessions_ordered_by_configured_session_order(): void
+    {
+        $team = Team::factory()->create();
+        $member = User::factory()->create(['team_id' => $team->id]);
+
+        $report = WfhReport::factory()->status('approved')->create([
+            'user_id' => $member->id,
+            'report_date' => now()->toDateString(),
+        ]);
+        // Insert in REVERSE order: the row order must not leak into the
+        // rendered chips.
+        $this->addAttendance($report, 'sore');
+        $this->addAttendance($report, 'pagi');
+        $this->addAttendance($report, 'siang');
+
+        $admin = User::factory()->create();
+        $admin->assignRole('admin');
+        Sanctum::actingAs($admin);
+
+        $response = $this->getJson("/api/admin/wfh/monitoring/teams/{$team->id}?date=".now()->toDateString())
+            ->assertOk();
+
+        $members = $response->json('data.members');
+        $this->assertSame(['pagi', 'siang', 'sore'], $members[0]['sessions']);
     }
 
     private function addAttendance(WfhReport $report, string $session): void

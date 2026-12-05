@@ -9,6 +9,7 @@ use App\Domains\Wfh\Models\WfhReminderSend;
 use App\Domains\Wfh\Models\WfhReport;
 use App\Domains\Wfh\Models\WfhReportActivity;
 use App\Exceptions\ApiException;
+use App\Models\Setting;
 use App\Models\Team;
 use App\Models\User;
 use App\Repositories\EloquentRepository;
@@ -201,11 +202,14 @@ class EloquentWfhRepository extends EloquentRepository implements WfhRepositoryI
      *
      * @return array<int, array{member: User, report: WfhReport|null}>
      */
-    private function teamMembersWithSelectedReport(int $teamId, string $date): array
-    {
+    private function teamMembersWithSelectedReport(
+        int $teamId,
+        string $date,
+        array $reportRelations = ['activities.links', 'attendances'],
+    ): array {
         $members = User::where('team_id', $teamId)->where('is_active', true)->orderBy('name')->get();
 
-        $reports = WfhReport::with(['activities.links', 'attendances'])
+        $reports = WfhReport::with($reportRelations)
             ->where('report_date', $date)
             ->whereHas('user', fn ($q) => $q->where('team_id', $teamId))
             ->get()
@@ -229,31 +233,39 @@ class EloquentWfhRepository extends EloquentRepository implements WfhRepositoryI
      * rule — live wins over rejected, drafts never selected), reduced to
      * a session list and an activity count. No photos, no URLs.
      *
-     * Access is the caller's job (trait `monitoringTeamAccess`); this runs
-     * only after that check, so the team lookup cannot become an oracle.
+     * `$team` is the row `monitoringTeamAccess` already resolved for the
+     * same id: re-querying it here was a second identical SELECT, and the
+     * lazy `activities.links` eager load only fed `count()` (ship review
+     * #51 B4 / #52 recommended).
      */
-    public function getTeamMonitoringDetail(int $teamId, string $date): array
+    public function getTeamMonitoringDetail(Team $team, string $date): array
     {
-        $members = collect($this->teamMembersWithSelectedReport($teamId, $date))
+        $sessionOrder = array_values((array) Setting::get('wfh_sessions', ['pagi', 'siang', 'sore']));
+
+        $members = collect($this->teamMembersWithSelectedReport($team->id, $date, ['activities', 'attendances']))
             ->map(fn (array $pair) => [
                 'id' => $pair['member']->id,
                 'name' => $pair['member']->name,
                 'nip' => $pair['member']->nip,
                 'report_status' => $pair['report']?->status,
+                // Ordered pagi→siang→sore (the configured list), not insert
+                // order: the chip order must match the attendance form, and
+                // `(report_id, session)` is unique so `unique()` only drops
+                // stray duplicates defensively.
                 'sessions' => $pair['report']
-                    ? $pair['report']->attendances->pluck('session')->filter()->values()->all()
+                    ? $pair['report']->attendances->pluck('session')->unique()
+                        ->sortBy(fn (string $session) => array_search($session, $sessionOrder, true))
+                        ->values()->all()
                     : [],
                 'activity_count' => $pair['report']?->activities->count() ?? 0,
             ])
             ->values()
             ->all();
 
-        $team = Team::find($teamId);
-
         return [
             'team' => [
-                'id' => $team?->id,
-                'name' => $team?->name,
+                'id' => $team->id,
+                'name' => $team->name,
                 // Members ARE the team's active roster (same query), so the
                 // header count can never disagree with the listed rows.
                 'member_count' => count($members),

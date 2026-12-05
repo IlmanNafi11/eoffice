@@ -4,6 +4,31 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/en/1.1.0).
 Rilis internal dibatasi oleh modul; lihat `SPEC-*.md` untuk kontrak tiap modul.
 
 ## [Unreleased]
+### Fixed (ship review #52 closeout — 2026-12-06)
+- Pin precedence 403-vs-422 di endpoint detail tim kini benar-benar
+  menguji urutan di dalam `showTeam()`: aktornya memegang
+  `wfh.monitoring.view` (middleware dan `authorize()` lolos) dan timnya
+  resolvable di luar cakupan, sehingga satu-satunya sumber 403 adalah
+  `monitoringTeamAccess()` — mutasi menukar urutan `validate()`/akses kini
+  MERAH (sebelumnya hijau di kedua urutan). Mirror case 422 untuk aktor
+  in-scope ditambahkan.
+- Halaman detail tim menampilkan skeleton selama refetch berjalan (bukan
+  hanya load pertama): `pending` menimpa `query`, sehingga baris tim/tanggal
+  lama tampil tanpa indikator selama fetch baru — dipin test in-flight
+  D1→D2 yang menahan promise.
+- `getTeamMonitoringDetail` menerima baris `Team` hasil pemeriksaan akses
+  (hapus SELECT duplikat per request) dan eager load hanya `activities` +
+  `attendances` (bukan `activities.links` yang tak pernah dibaca).
+- Chip sesi WFH terurut sesuai daftar sesi terkonfigurasi (pagi→siang→sore),
+  bukan urutan insert baris presensi.
+- `teamId` route di halaman detail divalidasi digit-murni (`/^\d+$/`) —
+  `Number.parseInt("12abc")` tadinya diam-diam men-fetch tim 12.
+- Default-date endpoint detail dipin nilainya (`data.date` = tanggal WIB
+  saat `setTestNow` 23:30) — seam WIB/UTC tak lagi tanpa pin.
+- Komentar kontrak kartu kepatuhan dan docblock `canViewTeamDetail`
+  kini menyertakan `admin` dan menyatakan keanggotaan tim/bidang tetap
+  disyaratkan backend (stale comments ship review #51 B2/B3).
+
 ### Added (full-stack, 2026-12-05 — WFH monitoring UX: sticky header, tabs, detail tim, CTA sidebar)
 - `GET /api/admin/wfh/monitoring/teams/{team}?date=YYYY-MM-DD` (OpenAPI
   **v6.19.0**, `wfh.monitoring.view`) — detail per anggota satu tim untuk

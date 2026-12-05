@@ -10,6 +10,9 @@
  *   atau absen jatuh ke hari ini — dan back link membawa tanggal EFEKTIF itu
  *   kembali ke papan agar supervisor tetap di tanggal yang sedang diperiksa.
  * - Tanpa `DateNavigation`: tanggal dipilih di papan, bukan di sini.
+ * - `?date=` dibaca pada setiap perubahan URL: mengedit tanggal manual di
+ *   URL di tengah sesi tetap dihormati karena `date` ikut dependency fetch
+ *   — berbeda dengan papan yang hanya membaca saat mount.
  * - Tabel glance: Nama (uppercase), NIP ("–" saat null), Sesi WFH (chip,
  *   "–" saat kosong), Kegiatan (jumlah), Status Laporan (badge; `null`
  *   dirender "Belum lapor" — tim tanpa laporan justru kasus yang dicari).
@@ -82,7 +85,11 @@ function MemberRow({ member }: { member: MonitoringTeamMember }) {
 export function TeamMonitoringDetailPage() {
   const dispatch = useAppDispatch();
   const { teamId } = useParams<{ teamId: string }>();
-  const id = Number.parseInt(teamId ?? "", 10);
+  // Strict digits: `Number.parseInt("12abc")` silently yields 12 and would
+  // fetch a team the URL never named. The route segment is the source of
+  // truth, so anything that is not a pure positive integer takes the
+  // "ID tim tidak valid" branch (ship review #52 nit).
+  const id = teamId && /^\d+$/.test(teamId) ? Number(teamId) : Number.NaN;
   const [searchParams] = useSearchParams();
   // Tanggal efektif: URL bila valid, selain itu hari ini. Dibaca sekali —
   // halaman tidak punya navigasi tanggal sendiri (design §7).
@@ -117,10 +124,16 @@ export function TeamMonitoringDetailPage() {
   // tersimpan di slice (ship review #49 B1 — sebelumnya guard hanya
   // membandingkan teamId dan error butuh `!detail.data`, sehingga fetch
   // tim/tanggal lain yang gagal merender baris data lama tanpa alert).
+  //
+  // Refetch yang MASIH BERJALAN juga: `pending` menimpa `query` dengan
+  // tim/tanggal baru, jadi `queryStale` sudah melonggarkan guard — tapi
+  // sebelumnya skeleton mensyaratkan `data === null`, sehingga baris
+  // tim/tanggal LAMA tampil tanpa indikator selama fetch baru berjalan
+  // (ship review #52: dipin test in-flight D1→D2; skeleton adalah satu-satunya
+  // sinyal karena header memakai tanggal URL, bukan `detail.data.date`).
   const queryStale =
     detail.query === null || detail.query.teamId !== id || detail.query.date !== date;
-  const firstLoad = detail.status === "loading" && detail.data === null;
-  if (queryStale || firstLoad) {
+  if (queryStale || detail.status === "loading") {
     return (
       <div className="space-y-2" data-testid="team-detail-loading">
         <Skeleton className="h-8 w-64" />

@@ -84,10 +84,10 @@ describe("TeamComplianceCard", () => {
     expect(link.tagName).toBe("A");
   });
 
-  it("hides the detail link for users outside kepala bidang/tim", () => {
-    // Ship review #49 B5: hanya kepala bidang/kepala tim yang punya cakupan
-    // detail tim (backend menegakkan 403 untuk staf); staf tidak boleh
-    // melihat link yang selalu berujung 403.
+  it("hides the detail link for users outside admin/kepala bidang/tim", () => {
+    // Ship review #49 B5: hanya admin/kepala bidang/kepala tim yang punya
+    // cakupan detail tim (backend menegakkan 403 untuk staf); staf tidak
+    // boleh melihat link yang selalu berujung 403.
     renderCard(team());
 
     expect(screen.queryByTestId("team-detail-3")).toBeNull();

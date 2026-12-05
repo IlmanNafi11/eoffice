@@ -6,6 +6,7 @@ use App\Domains\Shared\Contracts\RepositoryInterface;
 use App\Domains\Wfh\Models\WfhAttendance;
 use App\Domains\Wfh\Models\WfhReport;
 use App\Domains\Wfh\Models\WfhReportActivity;
+use App\Models\Team;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 
 interface WfhRepositoryInterface extends RepositoryInterface
@@ -121,15 +122,17 @@ interface WfhRepositoryInterface extends RepositoryInterface
      * rejected, newest first), reduced to `report_status`, filled
      * `sessions` and an `activity_count`. No photos, no URLs. The team
      * access rule lives with the controller (`ResolvesMonitoringScope::
-     * monitoringTeamAccess`); this runs only after that check passes.
+     * monitoringTeamAccess`); this runs only after that check passes, and
+     * `$team` is the row that check resolved (no second lookup here).
      *
+     * @param  Team  $team  The team row `monitoringTeamAccess` resolved.
      * @return array{
-     *     team: array{id:int|null,name:string|null,member_count:int},
+     *     team: array{id:int,name:string,member_count:int},
      *     date: string,
      *     members: list<array{id:int,name:string,nip:string|null,report_status:string|null,sessions:list<string>,activity_count:int}>
      * }
      */
-    public function getTeamMonitoringDetail(int $teamId, string $date): array;
+    public function getTeamMonitoringDetail(Team $team, string $date): array;
 
     // Per-row helpers
     public function addActivityToReport(WfhReport $report, array $data): WfhReportActivity;

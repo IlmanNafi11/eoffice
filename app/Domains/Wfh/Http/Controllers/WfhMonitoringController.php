@@ -60,8 +60,11 @@ class WfhMonitoringController extends Controller
 
         // One visibility rule for board filter and detail endpoint: the
         // extracted trait helper answers 403 for unknown and out-of-scope
-        // ids alike (no team-existence oracle, ship review #36).
-        if (($denied = $this->monitoringTeamAccess($request, $team)) !== null) {
+        // ids alike (no team-existence oracle, ship review #36) and hands
+        // back the resolved team, which the repository reuses instead of
+        // re-querying the same id (ship review #52 B4).
+        [$team, $denied] = $this->monitoringTeamAccess($request, $team);
+        if ($denied !== null) {
             return $denied;
         }
 
