@@ -26,6 +26,7 @@ import { WfhStatusBadge } from "@/components/wfh/status-badge";
 import { PdfDownloadButton } from "@/components/wfh/pdf-download";
 import { fetchAttendanceObjectUrl } from "@/components/wfh/attendance-upload";
 import { Button } from "@/components/ui/button";
+import { LinkPreview } from "@/components/ui/link-preview";
 import {
   Card,
   CardContent,
@@ -180,18 +181,14 @@ function MemberCard({ member }: { member: WfhTeamReportMember }) {
                   </span>{" "}
                   {act.activity}
                   {act.links.map((link, i) => (
-                    <a
+                    <LinkPreview
                       // Ship #23: key on index — two identical evidence URLs
                       // are two rows (the PDF numbers them individually);
                       // `key={link}` collided and warned React.
                       key={`${i}-${link}`}
                       href={link}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="block truncate text-sm text-primary underline underline-offset-4"
-                    >
-                      {link}
-                    </a>
+                      className="block truncate text-sm"
+                    />
                   ))}
                 </li>
               ))}

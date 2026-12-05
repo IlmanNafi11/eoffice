@@ -18,6 +18,7 @@ import { ArrowDown, ArrowUp, Pencil, Plus, Trash2 } from "lucide-react";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { LinkPreview } from "@/components/ui/link-preview";
 import { TimeInput } from "@/components/ui/time-input";
 import type { WfhReportActivity } from "@/api/types";
 
@@ -220,15 +221,11 @@ export function ActivitiesEditor({ activities, canEdit, onChange }: ActivitiesEd
                   ) : null}
                   {row.links?.map((link, li) =>
                     isClickableLink(link.url) ? (
-                      <a
+                      <LinkPreview
                         key={link.id ?? `link-${li}`}
                         href={link.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="text-xs text-primary underline"
-                      >
-                        {link.url}
-                      </a>
+                        className="block truncate"
+                      />
                     ) : (
                       <p key={link.id ?? `link-${li}`} className="text-xs text-muted-foreground">
                         {link.url}

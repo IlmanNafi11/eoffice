@@ -56,9 +56,9 @@ export function QueueCard({ queue }: { queue: DashboardQueue | undefined }) {
         <CardTitle>Menunggu Keputusan Anda</CardTitle>
         <CardDescription>Antrean yang boleh Anda putuskan saat ini.</CardDescription>
       </CardHeader>
-      <CardContent className="space-y-3">
+      <CardContent className="flex flex-col gap-3">
         {rows.map((row) => (
-          <div key={row.key} className="flex items-center justify-between gap-3">
+          <div key={row.key} className="grid grid-cols-[1fr_auto] items-center gap-3">
             <p className="text-sm">{row.text(row.count)}</p>
             <Button asChild variant="outline" size="sm">
               <Link to={row.to} data-testid="queue-link">

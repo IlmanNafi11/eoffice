@@ -1,5 +1,10 @@
 /**
- * DashboardPage — beranda SPA (modul dashboard, plan T6–T7).
+ * DashboardPage — beranda SPA (modul dashboard).
+ *
+ * Konsep & layout mengikuti frame "Dashboard Page" di Pencil: judul Beranda,
+ * satu kartu sambutan/status hari ini (TodayCards), Tren Kepatuhan, lalu
+ * baris dua kartu keputusan + perhatian, dan baris pintasan di bawah.
+ * Komponen tetap animate-ui/shadcn yang sudah dipakai proyek.
  *
  * Alur:
  * - mount → `fetchDashboard` sekali (satu endpoint `GET /dashboard`; seksi
@@ -7,10 +12,8 @@
  * - tab kembali terlihat (`visibilitychange` → visible) → refetch; selama
  *   refetch data lama tetap dirender dengan skeleton halus (opacity) di atas
  *   data lama, bukan blank (design §Refresh, keputusan 4);
- * - seksi opsional (`queue`/`trend`/`attention`) dirender hanya bila kuncinya
- *   ada; `ShortcutsRow` mengikuti permission peminta;
  * - fetch gagal → pesan error siap tampil; data lama (bila ada) tetap
- *   dirender di atasnya (refetch halus, slice T5 yang mempertahankannya).
+ *   dirender di atasnya (refetch halus).
  */
 import { lazy, Suspense, useEffect } from "react";
 import { Card, CardContent } from "@/components/ui/card";
@@ -38,6 +41,9 @@ export function DashboardPage() {
 
   // Skeleton halus: refetch berjalan di atas data lama (bukan fetch pertama).
   const refetching = status === "loading" && data != null;
+  // Dua kartu berdampingan hanya bila keduanya ada; satu kartu sendirian
+  // mengambil lebar penuh agar tidak menyisakan kolom kosong.
+  const sideBySide = Boolean(data?.queue && data?.attention);
 
   return (
     <div className="space-y-6">
@@ -53,7 +59,7 @@ export function DashboardPage() {
       )}
 
       <div className={refetching ? "space-y-6 opacity-60 transition-opacity" : "space-y-6"}>
-        <TodayCards section={data?.today} status={status} />
+        <TodayCards section={data?.today} status={status} user={user} />
         {data?.trend && (
           <Suspense
             fallback={<div data-testid="trend-chart-skeleton" className="h-64 animate-pulse rounded-lg bg-muted/50" />}
@@ -61,8 +67,10 @@ export function DashboardPage() {
             <TrendChart trend={data.trend} />
           </Suspense>
         )}
-        <QueueCard queue={data?.queue} />
-        <AttentionCard attention={data?.attention} />
+        <div className={sideBySide ? "grid gap-6 lg:grid-cols-2" : "grid gap-6"}>
+          <QueueCard queue={data?.queue} />
+          <AttentionCard attention={data?.attention} />
+        </div>
       </div>
 
       <ShortcutsRow user={user} />

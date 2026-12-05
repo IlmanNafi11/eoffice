@@ -4,6 +4,22 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/en/1.1.0).
 Rilis internal dibatasi oleh modul; lihat `SPEC-*.md` untuk kontrak tiap modul.
 
 ## [Unreleased]
+### Added (frontend, 2026-12-05 — dashboard Pencil + preview link card)
+- Beranda kini mengikuti konsep frame "Dashboard Page" di Pencil: judul
+  Beranda, satu kartu sambutan berisi sapaan + blok status hari ini
+  (absensi, laporan, rekap cakupan), Tren Kepatuhan, lalu baris dua kartu
+  "Menunggu Keputusan Anda" dan "Perlu Perhatian" yang berdampingan saat
+  keduanya ada, dengan baris pintasan di bawah. Komponen tetap
+  animate-ui/shadcn; tidak ada perubahan API.
+- `components/ui/link-preview` membungkus animate-ui `PreviewLinkCard`
+  (Base UI Preview Card + screenshot Microlink) dan dipakai di seluruh
+  tampilan link bukti kegiatan: editor kegiatan (`ActivitiesEditor`) dan
+  detail laporan tim (`TeamReportDetailPage`). Hover/fokus pada tautan
+  memunculkan kartu pratinjau; klik tetap membuka tab baru.
+- Dependency baru: `@base-ui/react` (peer wajib `PreviewLinkCard` animate-ui).
+- Gate: `tsc --noEmit` bersih, Vitest 1116/1116 lulus, `vite build` sukses;
+  verifikasi browser: dashboard staf/kepala bidang dan popup pratinjau link.
+
 ### Fixed (full-stack, 2026-12-04 — closeout ship review #48)
 - Docblock kelas `LOCK_TTL_SECONDS` kini menjelaskan DUA rezim lock: tanda
   tangan pointer-only dengan decode di luar, foto dengan kuota + store +
