@@ -15,6 +15,7 @@
 import { api, ApiError, decodeBlobEnvelope, httpClient, requireData } from "@/api/client";
 import {
   ListAdminReportsQuery,
+  MonitoringTeamDetail,
   PaginationMeta,
   RemindWfhQuery,
   WfhMonitoringData,
@@ -127,4 +128,24 @@ export async function remindWfhUsers(query: RemindWfhQuery): Promise<{ sent: num
 
   const res = await api.post<{ sent: number }>("/admin/wfh/remind", body);
   return requireData(res.data, "remindWfhUsers");
+}
+
+/**
+ * GET /admin/wfh/monitoring/teams/{team} — detail satu tim untuk tanggal
+ * board (envelope `{data}`). Aturan visibilitasnya sama persis dengan board:
+ * tim di luar scope (termasuk id tak dikenal) menjawab 403 seragam.
+ * `date` opsional — backend memakai hari ini bila tak dikirim.
+ */
+export async function getMonitoringTeamDetail(
+  teamId: number,
+  query: { date?: string } = {},
+): Promise<MonitoringTeamDetail> {
+  const params: Record<string, unknown> = {};
+  if (query.date !== undefined) params.date = query.date;
+
+  const res = await api.get<MonitoringTeamDetail>(
+    `/admin/wfh/monitoring/teams/${teamId}`,
+    Object.keys(params).length > 0 ? { params } : {},
+  );
+  return requireData(res.data, "getMonitoringTeamDetail");
 }

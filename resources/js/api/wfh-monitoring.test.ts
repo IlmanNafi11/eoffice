@@ -13,6 +13,7 @@ import {
   adminListWfhReports,
   exportTeamWfhPdf,
   remindWfhUsers,
+  getMonitoringTeamDetail,
 } from "@/api/wfh-monitoring";
 import { httpClient, setAuthToken } from "@/api/client";
 import type {
@@ -321,5 +322,76 @@ describe("api/wfh-monitoring — exportTeamWfhPdf (blob bypass unwrap)", () => {
       status: 500,
       message: "Gagal mengunduh PDF.",
     });
+  });
+});
+
+describe("api/wfh-monitoring — getMonitoringTeamDetail (envelope data)", () => {
+  it("GET /admin/wfh/monitoring/teams/{id} membawa date dan melepas envelope data", async () => {
+    ok({
+      success: true,
+      data: {
+        team: { id: 3, name: "Tim Aplikasi", member_count: 2 },
+        date: "2026-12-05",
+        members: [
+          {
+            id: 7,
+            name: "Ahmad Wijaya",
+            nip: "199207102022011005",
+            report_status: "approved",
+            sessions: ["pagi", "siang"],
+            activity_count: 1,
+          },
+          {
+            id: 8,
+            name: "Sari Dewi",
+            nip: null,
+            report_status: null,
+            sessions: [],
+            activity_count: 0,
+          },
+        ],
+      },
+      message: null,
+      meta: null,
+    });
+
+    const out = await getMonitoringTeamDetail(3, { date: "2026-12-05" });
+
+    expect(requests[0]?.method).toBe("get");
+    expect(requests[0]?.url).toBe("/admin/wfh/monitoring/teams/3");
+    expect(requests[0]?.params).toEqual({ date: "2026-12-05" });
+    expect(out.team).toEqual({ id: 3, name: "Tim Aplikasi", member_count: 2 });
+    expect(out.date).toBe("2026-12-05");
+    expect(out.members).toHaveLength(2);
+    // Member tanpa laporan tetap hadir dengan status null — halaman detail
+    // harus bisa merender "Belum lapor" tanpa baris yang hilang.
+    expect(out.members[1]?.report_status).toBeNull();
+    expect(out.members[1]?.sessions).toEqual([]);
+  });
+
+  it("tanpa date mengirim tanpa params (backend memakai hari ini)", async () => {
+    ok({
+      success: true,
+      data: {
+        team: { id: 3, name: "Tim Aplikasi", member_count: 0 },
+        date: "2026-12-05",
+        members: [],
+      },
+      message: null,
+      meta: null,
+    });
+
+    await getMonitoringTeamDetail(3);
+
+    expect(requests[0]?.url).toBe("/admin/wfh/monitoring/teams/3");
+    expect(requests[0]?.params).toBeUndefined();
+  });
+
+  it("envelope tanpa data dianggap bug dan gagal dengan nama operasi", async () => {
+    ok({ success: true, data: null, message: null, meta: null });
+
+    await expect(getMonitoringTeamDetail(3, { date: "2026-12-05" })).rejects.toThrow(
+      "getMonitoringTeamDetail",
+    );
   });
 });

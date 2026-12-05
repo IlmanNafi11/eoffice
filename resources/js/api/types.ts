@@ -448,6 +448,33 @@ export interface WfhMonitoringData {
   attention_total: number;
 }
 
+/**
+ * `#/components/schemas/MonitoringTeamMember` — baris glance halaman detail
+ * tim. `report_status` null = anggota tanpa laporan untuk tanggal itu
+ * ("Belum lapor"); laporan yang dipilih sama dengan seleksi PDF tim
+ * (live > rejected, draft tak pernah terpilih). `sessions` = nama sesi
+ * terisi, `activity_count` = jumlah kegiatan (0 tanpa laporan).
+ */
+export interface MonitoringTeamMember {
+  id: number;
+  name: string;
+  nip: string | null;
+  report_status: "pending" | "approved" | "rejected" | null;
+  sessions: string[];
+  activity_count: number;
+}
+
+/**
+ * `#/components/schemas/MonitoringTeamDetail` — `GET
+ * /admin/wfh/monitoring/teams/{team}`. `team.member_count` selalu sama
+ * dengan panjang `members` (keduanya roster aktif yang sama).
+ */
+export interface MonitoringTeamDetail {
+  team: { id: number; name: string; member_count: number };
+  date: string;
+  members: MonitoringTeamMember[];
+}
+
 /** Body `POST /admin/wfh/remind` — 1..100 user; `date` opsional. */
 export interface RemindWfhQuery {
   user_ids: number[];
