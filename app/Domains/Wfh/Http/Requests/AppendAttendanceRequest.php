@@ -2,7 +2,6 @@
 
 namespace App\Domains\Wfh\Http\Requests;
 
-use App\Models\Setting;
 use App\Rules\DecodedImageBudget;
 use Illuminate\Foundation\Http\FormRequest;
 
@@ -15,7 +14,7 @@ class AppendAttendanceRequest extends FormRequest
 
     public function rules(): array
     {
-        $sessions = Setting::get('wfh_sessions', ['pagi', 'siang', 'sore']);
+        $sessions = WfhSessions::configured();
 
         return [
             'photo' => ['required', 'image', 'mimes:jpg,jpeg,png', 'max:2048', new DecodedImageBudget],

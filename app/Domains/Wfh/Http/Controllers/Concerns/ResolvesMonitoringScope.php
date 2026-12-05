@@ -105,13 +105,16 @@ trait ResolvesMonitoringScope
      *
      * One rule for the board's `team_id` filter and the per-team detail
      * endpoint: admin → any id; kepala_bidang → a team inside the field
-     * they head; kepala_tim → their first led team only
-     * (`orderBy('id')`, the same resolution DashboardScope/remind use);
-     * every other `wfh.monitoring.view` holder → 403 for every explicit id,
-     * own team included (the own-team board is the no-filter branch). The
-     * board ignores an explicit filter for admin entirely (full-field
-     * board), while the detail endpoint answers 403 for an unknown id even
-     * to admin — the resource contract requires a real team row.
+     * they head (STRICT `fields.head_id`, the same authorization answer
+     * TeamReportScope gives — ship review #53: the old `ledFieldId` match
+     * let a headless kepala_bidang read every team of their OWN team's
+     * field); kepala_tim → their first led team only (`orderBy('id')`, the
+     * same resolution DashboardScope/remind use); every other
+     * `wfh.monitoring.view` holder → 403 for every explicit id, own team
+     * included (the own-team board is the no-filter branch). The board
+     * ignores an explicit filter for admin entirely (full-field board),
+     * while the detail endpoint answers 403 for an unknown id even to
+     * admin — the resource contract requires a real team row.
      *
      * Returns the resolved team on allow (the caller reuses it instead of
      * re-querying the same id), null-allow via return value is signalled by

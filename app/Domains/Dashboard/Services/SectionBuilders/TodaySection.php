@@ -7,7 +7,6 @@ use App\Domains\Dashboard\Services\WorkdayWindow;
 use App\Domains\Wfh\Models\WfhAttendance;
 use App\Domains\Wfh\Models\WfhReport;
 use App\Domains\Wfh\Models\WfhTeamReport;
-use App\Models\Setting;
 use App\Models\User;
 
 /**
@@ -86,7 +85,7 @@ class TodaySection implements SectionBuilder
      */
     private function attendance(User $user): array
     {
-        $sessions = array_values((array) Setting::get('wfh_sessions', ['pagi', 'siang', 'sore']));
+        $sessions = WfhSessions::configured();
 
         $done = WfhAttendance::query()
             ->where('user_id', $user->id)

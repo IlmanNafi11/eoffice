@@ -9,6 +9,7 @@ use App\Models\Team;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
@@ -112,6 +113,53 @@ class WfhMonitoringTeamDetailTest extends TestCase
         Sanctum::actingAs($staf);
         $this->getJson("/api/admin/wfh/monitoring/teams/{$teamA1->id}")->assertForbidden();
         $this->getJson('/api/admin/wfh/monitoring/teams/999999')->assertForbidden();
+    }
+
+    /**
+     * Ship review #53 (security LOW): `monitoringTeamAccess` used the
+     * SCOPE-RESOLUTION field (`ledFieldId`, with its "own team's field"
+     * fallback) for the kepala_bidang AUTHORIZATION branch, so a
+     * kepala_bidang WITHOUT any field headship — a mis-provisioned role —
+     * could open every team of the field their own team sits in. The
+     * strict `head_id` rule (TeamReportScope's answer) must apply instead:
+     * own team included, every explicit id is 403.
+     */
+    public function test_headless_kepala_bidang_is_denied_every_explicit_id(): void
+    {
+        $fieldA = Field::factory()->create();
+        $teamA1 = Team::factory()->create(['field_id' => $fieldA->id]);
+        $teamA2 = Team::factory()->create(['field_id' => $fieldA->id]);
+
+        $headlessKepalaBidang = User::factory()->create(['team_id' => $teamA1->id]);
+        $headlessKepalaBidang->assignRole('kepala_bidang');
+        $headlessKepalaBidang->givePermissionTo('wfh.monitoring.view');
+
+        Sanctum::actingAs($headlessKepalaBidang);
+        $this->getJson("/api/admin/wfh/monitoring/teams/{$teamA2->id}")->assertForbidden();
+        $this->getJson("/api/admin/wfh/monitoring/teams/{$teamA1->id}")->assertForbidden();
+        $this->getJson('/api/admin/wfh/monitoring/teams/999999')->assertForbidden();
+    }
+
+    /**
+     * A kepala_tim who ALSO heads a field must keep working through the
+     * kepala_tim branch: strict `head_id` on kepala_bidang must not let the
+     * headship widen a kepala_tim's scope beyond their first led team.
+     */
+    public function test_kepala_tim_with_field_headship_still_limited_to_first_led_team(): void
+    {
+        $fieldA = Field::factory()->create();
+        $teamA1 = Team::factory()->create(['field_id' => $fieldA->id]);
+        $teamA2 = Team::factory()->create(['field_id' => $fieldA->id]);
+
+        $kepalaTim = User::factory()->create(['team_id' => $teamA1->id]);
+        $kepalaTim->assignRole('kepala_tim');
+        $teamA1->update(['leader_id' => $kepalaTim->id]);
+        $fieldA->update(['head_id' => $kepalaTim->id]);
+        $kepalaTim->givePermissionTo('wfh.monitoring.view');
+
+        Sanctum::actingAs($kepalaTim);
+        $this->getJson("/api/admin/wfh/monitoring/teams/{$teamA1->id}")->assertOk();
+        $this->getJson("/api/admin/wfh/monitoring/teams/{$teamA2->id}")->assertForbidden();
     }
 
     public function test_detail_lists_members_of_team_without_any_report(): void
@@ -244,6 +292,25 @@ class WfhMonitoringTeamDetailTest extends TestCase
     public function test_unauthenticated_401(): void
     {
         $this->getJson('/api/admin/wfh/monitoring/teams/1')->assertStatus(401);
+    }
+
+    /**
+     * Ship review #53 G4: the middleware layer was only pinned by the
+     * unauthenticated case. An authenticated actor WITHOUT
+     * `wfh.monitoring.view` must be answered by the route middleware
+     * (403) before the controller — even for their own team's id, and the
+     * answer must not depend on the id being real (no existence probing
+     * through a permission error).
+     */
+    public function test_actor_without_permission_answers_403_before_controller(): void
+    {
+        $team = Team::factory()->create();
+        $actor = User::factory()->create(['team_id' => $team->id]);
+        $actor->assignRole('staf');
+        Sanctum::actingAs($actor);
+
+        $this->getJson("/api/admin/wfh/monitoring/teams/{$team->id}")->assertForbidden();
+        $this->getJson('/api/admin/wfh/monitoring/teams/999999')->assertForbidden();
     }
 
     /**
@@ -442,6 +509,34 @@ class WfhMonitoringTeamDetailTest extends TestCase
             ->assertOk();
 
         $this->assertSame(['siang', 'sore'], $response->json('data.members.0.sessions'));
+    }
+
+    /**
+     * Ship review #53 F3: `getTeamMonitoringDetail(Team $team, ...)` takes
+     * the row `monitoringTeamAccess` already resolved — re-querying
+     * `Team::find` inside the repository would be a second identical SELECT
+     * per request, and no other test would notice. Pinned by query log:
+     * exactly ONE `teams` read may run per detail request.
+     */
+    public function test_detail_resolves_team_with_a_single_select(): void
+    {
+        $team = Team::factory()->create();
+        $member = User::factory()->create(['team_id' => $team->id]);
+
+        $admin = User::factory()->create();
+        $admin->assignRole('admin');
+        Sanctum::actingAs($admin);
+
+        DB::enableQueryLog();
+        DB::flushQueryLog();
+        $this->getJson("/api/admin/wfh/monitoring/teams/{$team->id}?date=".now()->toDateString())
+            ->assertOk();
+
+        $teamSelects = collect(DB::getQueryLog())
+            ->filter(fn (array $entry) => str_contains($entry['query'], 'from "teams"')
+                || str_contains($entry['query'], 'from `teams`'));
+
+        $this->assertCount(1, $teamSelects, 'Exactly one teams SELECT per detail request.');
     }
 
     private function addAttendance(WfhReport $report, string $session): void

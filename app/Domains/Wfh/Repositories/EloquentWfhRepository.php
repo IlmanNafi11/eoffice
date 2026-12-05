@@ -9,11 +9,11 @@ use App\Domains\Wfh\Models\WfhReminderSend;
 use App\Domains\Wfh\Models\WfhReport;
 use App\Domains\Wfh\Models\WfhReportActivity;
 use App\Exceptions\ApiException;
-use App\Models\Setting;
 use App\Models\Team;
 use App\Models\User;
 use App\Repositories\EloquentRepository;
 use App\Support\Constants\WfhReportStatus;
+use App\Support\Constants\WfhSessions;
 use App\Support\Http\Concerns\SortsLists;
 use App\Support\Media\PrivateMediaPath;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
@@ -240,7 +240,7 @@ class EloquentWfhRepository extends EloquentRepository implements WfhRepositoryI
      */
     public function getTeamMonitoringDetail(Team $team, string $date): array
     {
-        $sessionOrder = array_values((array) Setting::get('wfh_sessions', ['pagi', 'siang', 'sore']));
+        $sessionOrder = WfhSessions::configured();
 
         $members = collect($this->teamMembersWithSelectedReport($team->id, $date, ['activities', 'attendances']))
             ->map(fn (array $pair) => [

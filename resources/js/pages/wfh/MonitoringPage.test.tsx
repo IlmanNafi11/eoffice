@@ -538,6 +538,25 @@ describe("MonitoringPage — tautan detail tim (gate per role)", () => {
     expect(screen.getByTestId("team-detail-3")).toBeTruthy();
   });
 
+  /**
+   * Ship review #53 INFO: the gate now requires the PERMISSION
+   * (`wfh.monitoring.view`) AND the role. A role-holder whose permission
+   * was revoked must not see a link whose every open ends 403 — the two
+   * existing "kepala melihat tautan" tests carry the permission, so this
+   * half of the conjunction needs its own actors.
+   */
+  it("kepala TANPA monitoring.view tidak melihat tautan detail tim", async () => {
+    renderPageAs({ ...userViewOnly, permissions: [] });
+    await screen.findByTestId("team-compliance-3");
+    expect(screen.queryByTestId("team-detail-3")).toBeNull();
+
+    cleanup();
+    renderPageAs({ ...userKepalaTim, permissions: [] });
+    await screen.findByTestId("team-compliance-3");
+    expect(screen.queryByTestId("team-detail-3")).toBeNull();
+  });
+
+
   it("staf pemegang monitoring.view tidak melihat tautan yang selalu 403", async () => {
     renderPageAs(userStafViewer);
     const card = await screen.findByTestId("team-compliance-3");

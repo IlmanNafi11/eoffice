@@ -20,7 +20,7 @@ class AttendanceController extends Controller
     public function sessionConfig(): JsonResponse
     {
         return ApiResponse::ok([
-            'sessions' => Setting::get('wfh_sessions', ['pagi', 'siang', 'sore']),
+            'sessions' => WfhSessions::configured(),
             'allowed_days' => Setting::get('wfh_allowed_days', [1, 2, 3, 4, 5]),
         ]);
     }

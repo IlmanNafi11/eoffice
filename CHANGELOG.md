@@ -4,6 +4,36 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/en/1.1.0).
 Rilis internal dibatasi oleh modul; lihat `SPEC-*.md` untuk kontrak tiap modul.
 
 ## [Unreleased]
+### Fixed (ship review #53 findings closeout — 2026-12-06)
+- **Keamanan (Low)**: cabang kepala_bidang di `monitoringTeamAccess`
+  kini memakai semantik otorisasi strict (`FieldLeadership::isHeadOf`,
+  `fields.head_id`) alih-alih semantik scope resolution (`ledFieldId`
+  dengan fallback "field tim sendiri") — kepala_bidang tanpa headship
+  (salah provisioning role) tidak lagi bisa membuka setiap tim se-bidang
+  via filter papan atau endpoint detail. Kepala_tim yang juga mengepalai
+  field tetap dibatasi tim pertama yang dipimpin. Dipin dua test;
+  mutasi kembali ke `ledFieldId` MERAH.
+- **Keamanan (INFO)**: pembagian id tim yang dipimpin tidak lagi memakai
+  cast `(int)` atas null (0 === 0 untuk segmen "0") — perbandingan
+  null-safe langsung.
+- **Kontrak FE**: `canViewTeamDetail` kini mensyaratkan permission
+  `wfh.monitoring.view` DAN role (admin/kepala_bidang/kepala_tim) —
+  pemegang role yang permissionnya dicabut tidak lagi melihat link yang
+  setiap bukannya 403. Dipin test di MonitoringPage; mutasi penghapusan
+  permission check MERAH.
+- **Konsistensi**: literal default `['pagi','siang','sore']` yang
+  tersebar di 6 tempat disatukan ke `WfhSessions::configured()` /
+  `WfhSessions::DEFAULT` (form absensi, rule validasi, kartu dashboard,
+  data PDF, urutan chip detail, guard settings).
+- **Test**: pin satu-SELECT per request detail (query log); in-flight
+  skeleton untuk perubahan TIM dan jalur rejection in-flight (menutup
+  gap arah tim & error window); aktor terautentikasi TANPA
+  `wfh.monitoring.view` dijawab middleware 403 sebelum controller.
+- **Keputusan throttle**: endpoint detail TIDAK diberi bucket khusus —
+  limiter global `api` 60/min sudah berlaku, jawaban uniform-403 tidak
+  memberi sinyal enumerasi, dan endpoint read-only 3-query tidak
+  berbahaya seperti `remind` (email) atau upload (CPU).
+
 ### Fixed (ship review #53 closeout — 2026-12-06)
 - Pin default-date endpoint detail kini menggigit seam WIB/UTC:
   `setTestNow` 23:30 (16:30 UTC) menjawab tanggal kalender yang sama di

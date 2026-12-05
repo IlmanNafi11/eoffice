@@ -329,6 +329,46 @@ describe("TeamMonitoringDetailPage — stale data lintas tim/tanggal", () => {
     resolve({ ...detail, date: "2026-12-02" });
     expect(await screen.findByTestId("team-detail-table")).toBeTruthy();
   });
+
+  /**
+   * Ship review #53 G3: the D1→D2 in-flight window was only pinned for a
+   * DATE change. A TEAM change takes the same slice path (pending
+   * overwrites the query), so the same guard disjunct must keep the D1
+   * table hidden while team B's fetch is in flight.
+   */
+  it("sukses tim A → navigasi tim B in-flight → skeleton, bukan baris tim A", async () => {
+    const router = renderWithNavigation("/monitoring/teams/7?date=2026-12-01");
+    expect(await screen.findByText("Tim Aplikasi")).toBeTruthy();
+    expect(screen.getByTestId("team-detail-table")).toBeTruthy();
+
+    mockedDetail.mockReturnValueOnce(new Promise<MonitoringTeamDetail>(() => {}));
+    await router.navigate("/monitoring/teams/9?date=2026-12-01");
+
+    expect(await screen.findByTestId("team-detail-loading")).toBeTruthy();
+    expect(screen.queryByTestId("team-detail-table")).toBeNull();
+    expect(screen.queryByText("Tim Aplikasi")).toBeNull();
+  });
+
+  /**
+   * The in-flight REJECTION path shares the same disjunct: a failed refetch
+   * must land on the error branch, never flash the old rows back as if
+   * nothing happened.
+   */
+  it("sukses tim A → refetch D2 gagal in-flight → error, bukan baris D1", async () => {
+    const router = renderWithNavigation("/monitoring/teams/7?date=2026-12-01");
+    expect(await screen.findByText("Tim Aplikasi")).toBeTruthy();
+    expect(screen.getByTestId("team-detail-table")).toBeTruthy();
+
+    mockedDetail.mockRejectedValueOnce(
+      new ApiError("http", "Request failed with status code 500", { status: 500 }),
+    );
+    await router.navigate("/monitoring/teams/7?date=2026-12-02");
+
+    const alert = await screen.findByTestId("team-detail-error");
+    expect(alert.textContent).toBe("Terjadi kesalahan pada server.");
+    expect(screen.queryByTestId("team-detail-table")).toBeNull();
+    expect(screen.queryByText("Tim Aplikasi")).toBeNull();
+  });
 });
 
 describe("TeamMonitoringDetailPage — route & label contracts", () => {

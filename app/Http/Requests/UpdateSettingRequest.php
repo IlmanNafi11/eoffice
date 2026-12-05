@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests;
 
+use App\Support\Constants\WfhSessions;
 use Illuminate\Foundation\Http\FormRequest;
 
 class UpdateSettingRequest extends FormRequest
@@ -78,7 +79,7 @@ class UpdateSettingRequest extends FormRequest
     /** `wfh_sessions` — array subset {pagi, siang, sore}, boleh kosong (= sesi WFH nonaktif). */
     private function guardSessions(mixed $value, \Closure $fail): void
     {
-        $allowed = ['pagi', 'siang', 'sore'];
+        $allowed = WfhSessions::DEFAULT;
 
         if (! is_array($value) || array_is_list($value) === false) {
             $fail('Sesi absensi WFH harus berupa daftar nama sesi yang valid.');

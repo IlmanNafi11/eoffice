@@ -4,7 +4,6 @@ namespace App\Domains\Wfh\Services;
 
 use App\Domains\Wfh\Models\WfhReport;
 use App\Domains\Wfh\Repositories\WfhRepositoryInterface;
-use App\Models\Setting;
 use App\Models\Team;
 use App\Models\User;
 use App\Support\Media\PrivateMediaPath;
@@ -89,7 +88,7 @@ class WfhReportPdfData
         ], $teamData);
 
         $sessions = [];
-        $sessionNames = Setting::get('wfh_sessions', ['pagi', 'siang', 'sore']);
+        $sessionNames = WfhSessions::configured();
         foreach ($sessionNames as $sessionName) {
             $entries = [];
             foreach ($teamData as $i => $member) {
